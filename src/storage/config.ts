@@ -1,0 +1,242 @@
+import {
+  CONFIG_LIMITS,
+  CONFIG_STORAGE_KEY,
+  DEFAULT_CONFIG,
+  WALLPAPER_STORAGE_KEY,
+  ZEN_SCHEMES,
+} from '../constants';
+import type { BeautifyConfig, FxPalette, StorageBackend, ThemeId, ZenPreset } from '../types';
+import { THEMES } from '../themes';
+import { idbGetWallpaper, idbSetWallpaper } from './idb';
+
+const LEGACY_THEME_MAP: Record<string, ThemeId> = {
+  acrylic: 'woodfish',
+  aurora: 'emerald-abyss',
+  catppuccin: 'sakura-twilight',
+  nord: 'emerald-abyss',
+  cyber: 'cyber-grid',
+  paper: 'ivory-silk',
+};
+
+export function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+export function sanitizeConfig(raw: unknown): BeautifyConfig {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  let theme: ThemeId = DEFAULT_CONFIG.theme;
+  if (typeof input.theme === 'string') {
+    if (input.theme in THEMES) {
+      theme = input.theme as ThemeId;
+    } else if (input.theme in LEGACY_THEME_MAP) {
+      theme = LEGACY_THEME_MAP[input.theme];
+    }
+  }
+
+  const numOr = (v: unknown, fallback: number): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  const validZenIds = new Set<string>(ZEN_SCHEMES.map((s) => s.id));
+  let zenPreset: ZenPreset = DEFAULT_CONFIG.zenPreset;
+  if (typeof input.zenPreset === 'string' && validZenIds.has(input.zenPreset)) {
+    zenPreset = input.zenPreset as ZenPreset;
+  } else if (typeof input.zenMode === 'boolean') {
+    zenPreset = input.zenMode ? 'clean' : 'off';
+  }
+
+  const fxPalette: FxPalette =
+    input.fxPalette === 'gold' || input.fxPalette === 'rainbow'
+      ? input.fxPalette
+      : DEFAULT_CONFIG.fxPalette;
+
+  return {
+    enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_CONFIG.enabled,
+    theme,
+    chatWidth: clamp(
+      numOr(input.chatWidth, DEFAULT_CONFIG.chatWidth),
+      CONFIG_LIMITS.chatWidth.min,
+      CONFIG_LIMITS.chatWidth.max
+    ),
+    blurPx: clamp(
+      numOr(input.blurPx, DEFAULT_CONFIG.blurPx),
+      CONFIG_LIMITS.blurPx.min,
+      CONFIG_LIMITS.blurPx.max
+    ),
+    fontSize: clamp(
+      numOr(input.fontSize, DEFAULT_CONFIG.fontSize),
+      CONFIG_LIMITS.fontSize.min,
+      CONFIG_LIMITS.fontSize.max
+    ),
+    cardOpacity: clamp(
+      numOr(input.cardOpacity, DEFAULT_CONFIG.cardOpacity),
+      CONFIG_LIMITS.cardOpacity.min,
+      CONFIG_LIMITS.cardOpacity.max
+    ),
+    zenPreset,
+    hideDownloadApp:
+      typeof input.hideDownloadApp === 'boolean'
+        ? input.hideDownloadApp
+        : DEFAULT_CONFIG.hideDownloadApp,
+    rainbowText:
+      typeof input.rainbowText === 'boolean' ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
+    glowHalo: typeof input.glowHalo === 'boolean' ? input.glowHalo : DEFAULT_CONFIG.glowHalo,
+    typingFx: typeof input.typingFx === 'boolean' ? input.typingFx : DEFAULT_CONFIG.typingFx,
+    mouseTrail:
+      typeof input.mouseTrail === 'boolean' ? input.mouseTrail : DEFAULT_CONFIG.mouseTrail,
+    fxPalette,
+    wallpaperDim: clamp(
+      numOr(input.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
+      CONFIG_LIMITS.wallpaperDim.min,
+      CONFIG_LIMITS.wallpaperDim.max
+    ),
+  };
+}
+
+export function createDefaultBackend(): StorageBackend {
+  return {
+    get<T>(key: string): T | null {
+      try {
+        if (typeof GM_getValue === 'function') {
+          const val = GM_getValue<T | null>(key, null);
+          if (val !== null && val !== undefined) return val;
+        }
+      } catch {
+        // ignore GM access failure
+      }
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const raw = window.localStorage.getItem(key);
+          if (raw) return JSON.parse(raw) as T;
+        }
+      } catch {
+        // ignore localStorage access failure
+      }
+      return null;
+    },
+    set<T>(key: string, value: T): void {
+      try {
+        if (typeof GM_setValue === 'function') {
+          GM_setValue(key, value);
+        }
+      } catch {
+        // ignore GM write failure
+      }
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(key, JSON.stringify(value));
+        }
+      } catch {
+        // ignore localStorage quota/access failure
+      }
+    },
+    remove(key: string): void {
+      try {
+        if (typeof GM_deleteValue === 'function') {
+          GM_deleteValue(key);
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.removeItem(key);
+        }
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
+
+/**
+ * 同步读取配置并兼容迁移 v1.0.0 中内嵌在配置对象里的 wallpaperDataUrl，
+ * 避免大容量 Base64 长期占用 localStorage 配额。
+ */
+export function loadConfigAndMigrateWallpaper(
+  backend: StorageBackend = createDefaultBackend()
+): { config: BeautifyConfig; syncWallpaper: string; migratedFromConfig: boolean } {
+  const raw = backend.get<Record<string, unknown>>(CONFIG_STORAGE_KEY);
+  const config = sanitizeConfig(raw);
+
+  let syncWallpaper = '';
+  try {
+    if (typeof GM_getValue === 'function') {
+      const gmWall = GM_getValue<string>(WALLPAPER_STORAGE_KEY, '');
+      if (typeof gmWall === 'string' && gmWall) {
+        syncWallpaper = gmWall;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  let migratedFromConfig = false;
+  if (raw && typeof raw.wallpaperDataUrl === 'string' && raw.wallpaperDataUrl) {
+    if (!syncWallpaper) {
+      syncWallpaper = raw.wallpaperDataUrl;
+    }
+    migratedFromConfig = true;
+    saveConfig(config, backend);
+    try {
+      if (typeof GM_setValue === 'function') {
+        GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
+      }
+    } catch {
+      // ignore
+    }
+    void idbSetWallpaper(syncWallpaper);
+  }
+
+  return { config, syncWallpaper, migratedFromConfig };
+}
+
+export function saveConfig(
+  config: BeautifyConfig,
+  backend: StorageBackend = createDefaultBackend()
+): void {
+  backend.set(CONFIG_STORAGE_KEY, sanitizeConfig(config));
+}
+
+export async function loadWallpaperAsync(): Promise<string> {
+  try {
+    if (typeof GM_getValue === 'function') {
+      const gmWall = GM_getValue<string>(WALLPAPER_STORAGE_KEY, '');
+      if (typeof gmWall === 'string' && gmWall) {
+        return gmWall;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return idbGetWallpaper();
+}
+
+/**
+ * 专用壁纸持久化：优先写入 GM_setValue + IndexedDB，绝不写入 localStorage，
+ * 防止大图触发 5MB QuotaExceededError。
+ */
+export async function saveWallpaper(dataUrl: string): Promise<{ ok: boolean; via: string }> {
+  let gmOk = false;
+  try {
+    if (typeof GM_setValue === 'function') {
+      if (dataUrl) {
+        GM_setValue(WALLPAPER_STORAGE_KEY, dataUrl);
+      } else if (typeof GM_deleteValue === 'function') {
+        GM_deleteValue(WALLPAPER_STORAGE_KEY);
+      } else {
+        GM_setValue(WALLPAPER_STORAGE_KEY, '');
+      }
+      gmOk = true;
+    }
+  } catch {
+    gmOk = false;
+  }
+
+  const idbOk = await idbSetWallpaper(dataUrl);
+  if (gmOk && idbOk) return { ok: true, via: 'GM + IndexedDB' };
+  if (gmOk) return { ok: true, via: 'GM_storage' };
+  if (idbOk) return { ok: true, via: 'IndexedDB' };
+  return { ok: false, via: 'none' };
+}

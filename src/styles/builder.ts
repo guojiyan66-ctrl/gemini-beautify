@@ -1,0 +1,505 @@
+import {
+  CONFIG_LIMITS,
+  FONT_STACK,
+  MONO_FONT_STACK,
+  UI_HOST_ID,
+} from '../constants';
+import { clamp } from '../storage';
+import { getThemePreset } from '../themes';
+import type { BeautifyConfig } from '../types';
+import { scaleCssAlpha } from './color';
+import { buildEffectsCss } from './effects';
+import { buildZenCss } from './zen';
+
+export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
+  if (!cfg.enabled) {
+    return `
+      #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
+    `;
+  }
+
+  const t = getThemePreset(cfg.theme);
+  const blur = clamp(Number(cfg.blurPx) || 0, CONFIG_LIMITS.blurPx.min, CONFIG_LIMITS.blurPx.max);
+  const width = clamp(
+    Number(cfg.chatWidth) || 940,
+    CONFIG_LIMITS.chatWidth.min,
+    CONFIG_LIMITS.chatWidth.max
+  );
+  const fontSize = clamp(
+    Number(cfg.fontSize) || 15,
+    CONFIG_LIMITS.fontSize.min,
+    CONFIG_LIMITS.fontSize.max
+  );
+  const cardOpacity = clamp(
+    Number(cfg.cardOpacity) || 100,
+    CONFIG_LIMITS.cardOpacity.min,
+    CONFIG_LIMITS.cardOpacity.max
+  );
+  const dimAlpha =
+    clamp(
+      Number(cfg.wallpaperDim) || 45,
+      CONFIG_LIMITS.wallpaperDim.min,
+      CONFIG_LIMITS.wallpaperDim.max
+    ) / 100;
+
+  const surface = scaleCssAlpha(t.surface, cardOpacity);
+  const surfaceElevated = scaleCssAlpha(t.surfaceElevated, cardOpacity);
+  const userBubble = scaleCssAlpha(t.userBubble, cardOpacity);
+  const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
+  const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
+
+  const hasWallpaper = Boolean(wallpaperDataUrl);
+  const dimRgb = t.mode === 'light' ? '248, 245, 238' : '8, 11, 18';
+  const backdropRule = hasWallpaper
+    ? `linear-gradient(rgba(${dimRgb}, ${dimAlpha}), rgba(${dimRgb}, ${dimAlpha})), url("${wallpaperDataUrl}") center / cover no-repeat fixed`
+    : t.backdrop;
+
+  const isLight = t.mode === 'light';
+  const backdropSizeRule =
+    !hasWallpaper && t.id === 'cyber-grid'
+      ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
+      : 'background-size: cover !important;';
+  const cardSheen = isLight
+    ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.42) 0%, transparent 46%)'
+    : 'linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)';
+  const bubbleShadow = isLight
+    ? '0 4px 16px rgba(55, 45, 30, 0.08)'
+    : '0 6px 20px rgba(0, 0, 0, 0.22)';
+  const cardShadow = isLight
+    ? '0 6px 20px rgba(55, 45, 30, 0.06)'
+    : '0 8px 26px rgba(0, 0, 0, 0.18)';
+  const quoteWash = isLight ? 'rgba(60, 52, 40, 0.04)' : 'rgba(255, 255, 255, 0.035)';
+  const tableHeaderBg = isLight ? 'rgba(60, 52, 40, 0.05)' : 'rgba(255, 255, 255, 0.045)';
+  const tableHoverBg = isLight ? 'rgba(60, 52, 40, 0.03)' : 'rgba(255, 255, 255, 0.025)';
+  const scrollThumb = isLight ? 'rgba(60, 52, 40, 0.22)' : 'rgba(150, 165, 190, 0.26)';
+  const scrollThumbHover = isLight ? 'rgba(60, 52, 40, 0.42)' : 'rgba(150, 165, 190, 0.48)';
+
+  const zenRules = buildZenCss(cfg.zenPreset);
+  const effectsRules = buildEffectsCss(cfg, isLight);
+
+  const downloadAppRules = cfg.hideDownloadApp
+    ? `
+      /* 屏蔽顶部「下载应用」引导按钮 */
+      html body [data-ga-hidden="download-app"],
+      :root [data-ga-hidden="download-app"],
+      [data-test-id*="download-app"],
+      [data-test-id*="get-app"],
+      [data-testid*="download-app"],
+      [data-testid*="get-app"],
+      a[href*="gemini.google/download"],
+      a[href*="play.google.com/store/apps/details?id=com.google.android.apps.bard"],
+      a[href*="apps.apple.com"],
+      button[aria-label*="下载应用"],
+      a[aria-label*="下载应用"],
+      button[aria-label*="Get app" i],
+      a[aria-label*="Get app" i],
+      button[aria-label*="Download app" i],
+      a[aria-label*="Download app" i] {
+        display: none !important;
+      }
+    `
+    : '';
+
+  const darkModeContrastRules = !isLight
+    ? `
+      /* 深色主题文字与占位符对比度兜底（适配浅色原生状态） */
+      bard-sidenav,
+      mat-sidenav,
+      .sidenav-container,
+      .mat-drawer {
+        color: var(--ga-text) !important;
+      }
+
+      bard-sidenav a,
+      mat-sidenav a,
+      bard-sidenav mat-icon,
+      mat-sidenav mat-icon,
+      .conversation-title,
+      .sidenav-section-title {
+        color: var(--ga-text) !important;
+      }
+
+      .ql-editor.ql-blank::before,
+      input::placeholder,
+      textarea::placeholder {
+        color: var(--ga-text-muted) !important;
+        opacity: 0.85 !important;
+      }
+    `
+    : '';
+
+  return `
+    :root {
+      --ga-bg: ${t.bg};
+      --ga-surface: ${surface};
+      --ga-surface-elevated: ${surfaceElevated};
+      --ga-user-bubble: ${userBubble};
+      --ga-model-card: ${modelCard};
+      --ga-border: ${t.border};
+      --ga-border-hover: ${t.borderHover};
+      --ga-border-glow: ${t.borderGlow};
+      --ga-text: ${t.text};
+      --ga-text-muted: ${t.textMuted};
+      --ga-accent: ${t.accent};
+      --ga-accent-secondary: ${t.accentSecondary};
+      --ga-inline-code-bg: ${t.inlineCodeBg};
+      --ga-inline-code-text: ${t.inlineCodeText};
+      --ga-code-bg: ${codeBg};
+      --ga-specular: ${t.specular};
+      --ga-shadow: ${t.shadow};
+      --ga-blur: blur(${blur}px);
+      --ga-chat-width: ${width}px;
+      --ga-font-size: ${fontSize}px;
+    }
+
+    /* 1. 全局背景与渲染质感 */
+    html, body {
+      color-scheme: ${t.mode};
+      background: ${backdropRule} !important;
+      ${backdropSizeRule}
+      background-attachment: fixed !important;
+      background-color: var(--ga-bg) !important;
+      color: var(--ga-text) !important;
+      font-family: ${FONT_STACK} !important;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    chat-app,
+    bard-sidenav-container,
+    mat-sidenav-container,
+    mat-sidenav-content,
+    .mat-drawer-container,
+    .mat-drawer-content,
+    main,
+    [data-test-id="main-container"] {
+      background: transparent !important;
+      background-color: transparent !important;
+    }
+
+    /* 2. 侧边栏烟熏磨砂玻璃 */
+    bard-sidenav,
+    mat-sidenav,
+    .sidenav-container,
+    .mat-drawer,
+    nav[aria-label],
+    macro-scroller {
+      background: var(--ga-surface) !important;
+      backdrop-filter: blur(${Math.max(12, blur)}px) saturate(155%) !important;
+      -webkit-backdrop-filter: blur(${Math.max(12, blur)}px) saturate(155%) !important;
+      border-right: 1px solid var(--ga-border) !important;
+      box-shadow: var(--ga-specular) !important;
+    }
+
+    /* 3. 顶部栏发丝分割与透明融合 */
+    header,
+    [role="banner"],
+    top-bar-actions,
+    .top-bar-container {
+      background: transparent !important;
+      backdrop-filter: blur(${Math.min(14, blur)}px) saturate(130%) !important;
+      -webkit-backdrop-filter: blur(${Math.min(14, blur)}px) saturate(130%) !important;
+    }
+
+    /* 4. 宽屏居中对话区 */
+    .conversation-container,
+    .gemini-conversation-container,
+    chat-window-content .conversation-container,
+    .input-area-container,
+    .bottom-container > .input-area-container {
+      max-width: var(--ga-chat-width) !important;
+      width: 100% !important;
+      margin-left: auto !important;
+      margin-right: auto !important;
+      background: transparent !important;
+    }
+
+    /* 5. 用户提问气泡（亚克力透光 + 顶部高光） */
+    user-query .user-query-bubble-with-background,
+    user-query .query-content,
+    .user-query-bubble-with-background {
+      background: var(--ga-user-bubble) !important;
+      backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.7))}px) saturate(145%) !important;
+      -webkit-backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.7))}px) saturate(145%) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 16px !important;
+      box-shadow: ${bubbleShadow}, var(--ga-specular) !important;
+      color: var(--ga-text) !important;
+    }
+
+    /* 6. 模型回复面板（烟熏亚克力 + 编辑级排版） */
+    model-response,
+    generative-ui-response,
+    .response-container {
+      background-color: transparent !important;
+      background: ${cardSheen}, var(--ga-model-card) !important;
+      backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.65))}px) saturate(140%) !important;
+      -webkit-backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.65))}px) saturate(140%) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 18px !important;
+      padding: 18px 24px !important;
+      margin-bottom: 14px !important;
+      box-shadow: ${cardShadow}, var(--ga-specular) !important;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+    }
+
+    model-response:hover,
+    generative-ui-response:hover,
+    .response-container:hover {
+      border-color: var(--ga-border-hover) !important;
+    }
+
+    message-content,
+    .markdown,
+    .markdown p,
+    .markdown li,
+    .query-text {
+      font-size: var(--ga-font-size) !important;
+      line-height: 1.74 !important;
+      color: var(--ga-text) !important;
+    }
+
+    .markdown h1,
+    .markdown h2,
+    .markdown h3,
+    .markdown h4 {
+      color: var(--ga-text) !important;
+      font-weight: 600 !important;
+      letter-spacing: -0.015em !important;
+      margin-top: 1.15em !important;
+      margin-bottom: 0.55em !important;
+    }
+
+    .markdown h1,
+    .markdown h2 {
+      padding-bottom: 6px !important;
+      border-bottom: 1px solid var(--ga-border) !important;
+    }
+
+    .markdown a {
+      color: var(--ga-accent) !important;
+      text-decoration-thickness: 1px !important;
+      text-underline-offset: 3px !important;
+    }
+
+    .markdown li {
+      margin-bottom: 5px !important;
+    }
+
+    .markdown li::marker {
+      color: var(--ga-accent) !important;
+      font-weight: 600 !important;
+    }
+
+    /* 引用/提示条：参考终端流光侧竖线卡片 */
+    .markdown blockquote {
+      background: ${quoteWash} !important;
+      border-left: 3px solid var(--ga-accent-secondary) !important;
+      border-radius: 0 10px 10px 0 !important;
+      color: var(--ga-text) !important;
+      padding: 10px 16px !important;
+      margin: 12px 0 !important;
+    }
+
+    .markdown blockquote p {
+      color: var(--ga-text) !important;
+      margin-bottom: 0 !important;
+    }
+
+    .markdown hr {
+      border: none !important;
+      border-top: 1px solid var(--ga-border) !important;
+      margin: 16px 0 !important;
+    }
+
+    /* 行内代码青色微光胶囊 */
+    .markdown :not(pre) > code,
+    message-content :not(pre) > code {
+      background: var(--ga-inline-code-bg) !important;
+      color: var(--ga-inline-code-text) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 6px !important;
+      padding: 1.5px 6px !important;
+      font-family: ${MONO_FONT_STACK} !important;
+      font-size: 0.89em !important;
+    }
+
+    /* 表格精修 */
+    .markdown table {
+      width: 100% !important;
+      border-collapse: separate !important;
+      border-spacing: 0 !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 12px !important;
+      overflow: hidden !important;
+      margin: 12px 0 !important;
+    }
+
+    .markdown th {
+      background: ${tableHeaderBg} !important;
+      color: var(--ga-text) !important;
+      font-weight: 600 !important;
+      text-align: left !important;
+    }
+
+    .markdown th,
+    .markdown td {
+      padding: 8px 12px !important;
+      border-bottom: 1px solid var(--ga-border) !important;
+      border-right: 1px solid var(--ga-border) !important;
+    }
+
+    .markdown th:last-child,
+    .markdown td:last-child {
+      border-right: none !important;
+    }
+
+    .markdown tr:last-child td {
+      border-bottom: none !important;
+    }
+
+    .markdown tbody tr:hover td {
+      background: ${tableHoverBg} !important;
+    }
+
+    /* 7. 代码块透光烟熏精修 */
+    code-block,
+    .code-block {
+      background: var(--ga-code-bg) !important;
+      backdrop-filter: blur(10px) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 14px !important;
+      overflow: hidden !important;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.20), var(--ga-specular) !important;
+    }
+
+    code-block .code-block-decoration,
+    .code-block .code-block-decoration {
+      border-bottom: 1px solid var(--ga-border) !important;
+      background: transparent !important;
+    }
+
+    code-block pre,
+    code-block code,
+    .code-block pre,
+    .code-block code {
+      font-family: ${MONO_FONT_STACK} !important;
+      font-size: calc(var(--ga-font-size) - 1.5px) !important;
+      line-height: 1.64 !important;
+      font-variant-ligatures: contextual !important;
+    }
+
+    /* 8. 悬浮烟熏玻璃输入坞 */
+    input-area-v2,
+    input-area,
+    .input-area,
+    .text-input-field,
+    .input-box-wrapper {
+      background: var(--ga-surface-elevated) !important;
+      backdrop-filter: blur(${Math.max(16, blur)}px) saturate(160%) !important;
+      -webkit-backdrop-filter: blur(${Math.max(16, blur)}px) saturate(160%) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 22px !important;
+      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
+      transition: border-color 0.22s ease, box-shadow 0.22s ease !important;
+    }
+
+    input-area-v2:focus-within,
+    input-area:focus-within,
+    .text-input-field:focus-within {
+      border-color: var(--ga-border-glow) !important;
+      box-shadow:
+        var(--ga-shadow),
+        var(--ga-specular),
+        0 0 0 1px var(--ga-border-glow),
+        0 0 26px -6px var(--ga-border-glow) !important;
+    }
+
+    rich-textarea,
+    .ql-editor,
+    div[contenteditable="true"],
+    textarea {
+      background: transparent !important;
+      color: var(--ga-text) !important;
+      font-size: var(--ga-font-size) !important;
+    }
+
+    .bottom-container {
+      background: transparent !important;
+    }
+
+    .bottom-container::before,
+    .bottom-container::after {
+      background: transparent !important;
+    }
+
+    /* 9. 推荐提示词卡片 & 弹出菜单 */
+    suggestion-chip,
+    .suggestion-chip {
+      background: var(--ga-surface) !important;
+      backdrop-filter: blur(12px) saturate(140%) !important;
+      -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 14px !important;
+      box-shadow: var(--ga-specular) !important;
+      transition: transform 0.18s ease, border-color 0.18s ease, opacity 0.18s ease !important;
+    }
+
+    suggestion-chip:hover {
+      transform: translateY(-2px) !important;
+      border-color: var(--ga-border-glow) !important;
+    }
+
+    .mat-mdc-menu-panel,
+    .mdc-menu-surface,
+    mdc-dialog-container,
+    .mat-mdc-dialog-surface {
+      background: var(--ga-surface-elevated) !important;
+      backdrop-filter: blur(24px) saturate(160%) !important;
+      -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 16px !important;
+      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
+    }
+
+    /* 10. 细长滚动条 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: ${scrollThumb};
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: ${scrollThumbHover};
+    }
+
+    ${darkModeContrastRules}
+    ${zenRules}
+    ${effectsRules}
+    ${downloadAppRules}
+
+    @media (prefers-reduced-motion: reduce) {
+      model-response,
+      generative-ui-response,
+      .response-container,
+      suggestion-chip,
+      input-area-v2,
+      input-area,
+      bard-sidenav,
+      mat-sidenav,
+      .mat-drawer,
+      header,
+      [role="banner"],
+      top-bar-actions,
+      .top-bar-container {
+        transition: none !important;
+      }
+    }
+  `;
+}

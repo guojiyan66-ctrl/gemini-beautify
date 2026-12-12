@@ -1,0 +1,380 @@
+import { APP_VERSION, CONFIG_LIMITS, FONT_STACK, UI_HOST_ID, ZEN_SCHEMES } from '../constants';
+import { THEMES } from '../themes';
+import type { BeautifyConfig, FxPalette, ThemeId, ZenPreset } from '../types';
+import { el } from './dom';
+import { buildPanelCss } from './panel-styles';
+import { formatBytes, processWallpaperFile } from './wallpaper';
+
+export interface PanelController {
+  mount(): void;
+  toggleDrawer(): void;
+  refreshTheme(): void;
+  refreshWallpaperStatus(): void;
+}
+
+export interface PanelDependencies {
+  getConfig(): BeautifyConfig;
+  updateConfig(patch: Partial<BeautifyConfig>): void;
+  getWallpaper(): string;
+  setWallpaper(dataUrl: string): Promise<{ ok: boolean; via: string }>;
+}
+
+export function createPanelController(deps: PanelDependencies): PanelController {
+  let uiStyleEl: HTMLStyleElement | null = null;
+  let drawerEl: HTMLDivElement | null = null;
+  let statusElRef: HTMLDivElement | null = null;
+
+  function refreshTheme(): void {
+    if (uiStyleEl) {
+      uiStyleEl.textContent = buildPanelCss(deps.getConfig());
+    }
+  }
+
+  function refreshWallpaperStatus(): void {
+    if (statusElRef && statusElRef.className === 'status') {
+      statusElRef.textContent = deps.getWallpaper()
+        ? '当前已应用本地自定义壁纸'
+        : '当前使用主题极光渐变背景';
+    }
+  }
+
+  function makeSlider(
+    labelText: string,
+    min: number,
+    max: number,
+    step: number,
+    unit: string,
+    getVal: () => number,
+    onChange: (nextVal: number) => void
+  ): HTMLDivElement {
+    const valSpan = el('span', { class: 'val' }, [`${getVal()}${unit}`]);
+    const range = el('input', {
+      type: 'range',
+      min: String(min),
+      max: String(max),
+      step: String(step),
+      value: String(getVal()),
+    });
+    range.addEventListener('input', () => {
+      const num = Number(range.value);
+      valSpan.textContent = `${num}${unit}`;
+      onChange(num);
+    });
+    return el('div', { class: 'row' }, [
+      el('div', { class: 'row-inline' }, [el('label', {}, [labelText]), valSpan]),
+      range,
+    ]);
+  }
+
+  function mount(): void {
+    if (document.getElementById(UI_HOST_ID)) return;
+
+    const cfg = deps.getConfig();
+    const host = el('div', {
+      id: UI_HOST_ID,
+      style: {
+        position: 'fixed',
+        top: '50%',
+        right: '0',
+        transform: 'translateY(-50%)',
+        zIndex: '2147483640',
+        fontFamily: FONT_STACK,
+      },
+    });
+
+    const shadow = host.attachShadow({ mode: 'open' });
+    uiStyleEl = el('style', {}, [buildPanelCss(cfg)]);
+
+    const fab = el('button', { class: 'fab', title: '打开 Gemini 美化面板' }, ['✦']);
+    const drawer = el('div', { class: 'drawer' });
+    drawerEl = drawer;
+
+    const closeBtn = el('button', { class: 'close-btn', title: '收起' }, ['✕']);
+    const header = el('div', { class: 'header' }, [
+      el('span', { class: 'title' }, [`✦ Aurora 美化控制台 v${APP_VERSION}`]),
+      closeBtn,
+    ]);
+
+    const enabledCheck = el('input', { type: 'checkbox' });
+    enabledCheck.checked = cfg.enabled;
+    enabledCheck.addEventListener('change', () => {
+      deps.updateConfig({ enabled: enabledCheck.checked });
+      refreshTheme();
+    });
+
+    const zenGrid = el('div', { class: 'zen-grid' });
+    const currentZenScheme =
+      ZEN_SCHEMES.find((s) => s.id === cfg.zenPreset) ?? ZEN_SCHEMES[0];
+    const zenDescEl = el('div', { class: 'hint' }, [currentZenScheme.description]);
+    const zenButtons: Partial<Record<ZenPreset, HTMLButtonElement>> = {};
+
+    for (const scheme of ZEN_SCHEMES) {
+      const btn = el(
+        'button',
+        {
+          class: `zen-btn${cfg.zenPreset === scheme.id ? ' active' : ''}`,
+          title: scheme.description,
+          onClick: () => {
+            deps.updateConfig({ zenPreset: scheme.id });
+            (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(
+              ([k, b]) => {
+                b.className = `zen-btn${k === scheme.id ? ' active' : ''}`;
+              }
+            );
+            zenDescEl.textContent = scheme.description;
+          },
+        },
+        [scheme.label]
+      );
+      zenButtons[scheme.id] = btn;
+      zenGrid.appendChild(btn);
+    }
+
+    const hideDownloadCheck = el('input', { type: 'checkbox' });
+    hideDownloadCheck.checked = cfg.hideDownloadApp;
+    hideDownloadCheck.addEventListener('change', () => {
+      deps.updateConfig({ hideDownloadApp: hideDownloadCheck.checked });
+    });
+
+    const rainbowTextCheck = el('input', { type: 'checkbox' });
+    rainbowTextCheck.checked = cfg.rainbowText;
+    rainbowTextCheck.addEventListener('change', () => {
+      deps.updateConfig({ rainbowText: rainbowTextCheck.checked });
+    });
+
+    const glowHaloCheck = el('input', { type: 'checkbox' });
+    glowHaloCheck.checked = cfg.glowHalo;
+    glowHaloCheck.addEventListener('change', () => {
+      deps.updateConfig({ glowHalo: glowHaloCheck.checked });
+    });
+
+    const typingFxCheck = el('input', { type: 'checkbox' });
+    typingFxCheck.checked = cfg.typingFx;
+    typingFxCheck.addEventListener('change', () => {
+      deps.updateConfig({ typingFx: typingFxCheck.checked });
+    });
+
+    const mouseTrailCheck = el('input', { type: 'checkbox' });
+    mouseTrailCheck.checked = cfg.mouseTrail;
+    mouseTrailCheck.addEventListener('change', () => {
+      deps.updateConfig({ mouseTrail: mouseTrailCheck.checked });
+    });
+
+    const fxPaletteRow = el('div', { class: 'btn-row' });
+    const paletteOptions: Array<{ id: FxPalette; label: string }> = [
+      { id: 'rainbow', label: '七彩霓虹粒子' },
+      { id: 'gold', label: '鎏金星尘粒子' },
+    ];
+    const paletteButtons: Partial<Record<FxPalette, HTMLButtonElement>> = {};
+    for (const opt of paletteOptions) {
+      const btn = el(
+        'button',
+        {
+          class: `zen-btn${cfg.fxPalette === opt.id ? ' active' : ''}`,
+          style: { flex: '1' },
+          onClick: () => {
+            deps.updateConfig({ fxPalette: opt.id });
+            (Object.entries(paletteButtons) as Array<[FxPalette, HTMLButtonElement]>).forEach(
+              ([k, b]) => {
+                b.className = `zen-btn${k === opt.id ? ' active' : ''}`;
+              }
+            );
+          },
+        },
+        [opt.label]
+      );
+      paletteButtons[opt.id] = btn;
+      fxPaletteRow.appendChild(btn);
+    }
+
+    const themeGrid = el('div', { class: 'theme-grid' });
+    const themeButtons: Partial<Record<ThemeId, HTMLButtonElement>> = {};
+    for (const [key, item] of Object.entries(THEMES) as Array<[ThemeId, (typeof THEMES)[ThemeId]]>) {
+      const btn = el(
+        'button',
+        {
+          class: `theme-btn${cfg.theme === key ? ' active' : ''}`,
+          onClick: () => {
+            deps.updateConfig({ theme: key });
+            (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(
+              ([k, b]) => {
+                b.className = `theme-btn${k === key ? ' active' : ''}`;
+              }
+            );
+            refreshTheme();
+          },
+        },
+        [
+          el('span', {
+            class: 'swatch',
+            style: {
+              background: `linear-gradient(135deg, ${item.bg} 0%, ${item.accent} 58%, ${item.accentSecondary} 100%)`,
+            },
+          }),
+          el('span', { class: 'theme-meta' }, [
+            el('span', { class: 'theme-name' }, [item.name]),
+            el('span', { class: 'theme-tag' }, [item.tag]),
+          ]),
+        ]
+      );
+      themeButtons[key] = btn;
+      themeGrid.appendChild(btn);
+    }
+
+    const widthSlider = makeSlider(
+      '对话区宽度',
+      CONFIG_LIMITS.chatWidth.min,
+      1440,
+      CONFIG_LIMITS.chatWidth.step,
+      'px',
+      () => deps.getConfig().chatWidth,
+      (v) => deps.updateConfig({ chatWidth: v })
+    );
+    const blurSlider = makeSlider(
+      '毛玻璃模糊度',
+      CONFIG_LIMITS.blurPx.min,
+      CONFIG_LIMITS.blurPx.max,
+      CONFIG_LIMITS.blurPx.step,
+      'px',
+      () => deps.getConfig().blurPx,
+      (v) => deps.updateConfig({ blurPx: v })
+    );
+    const opacitySlider = makeSlider(
+      '卡片透明度',
+      CONFIG_LIMITS.cardOpacity.min,
+      CONFIG_LIMITS.cardOpacity.max,
+      CONFIG_LIMITS.cardOpacity.step,
+      '%',
+      () => deps.getConfig().cardOpacity,
+      (v) => deps.updateConfig({ cardOpacity: v })
+    );
+    const fontSlider = makeSlider(
+      '正文字号',
+      CONFIG_LIMITS.fontSize.min,
+      19,
+      CONFIG_LIMITS.fontSize.step,
+      'px',
+      () => deps.getConfig().fontSize,
+      (v) => deps.updateConfig({ fontSize: v })
+    );
+    const dimSlider = makeSlider(
+      '壁纸暗度遮罩',
+      10,
+      85,
+      CONFIG_LIMITS.wallpaperDim.step,
+      '%',
+      () => deps.getConfig().wallpaperDim,
+      (v) => deps.updateConfig({ wallpaperDim: v })
+    );
+
+    const statusEl = el('div', { class: 'status' }, [
+      deps.getWallpaper() ? '当前已应用本地自定义壁纸' : '当前使用主题极光渐变背景',
+    ]);
+    statusElRef = statusEl;
+
+    const setStatus = (msg: string, tone: 'neutral' | 'ok' | 'err' = 'neutral') => {
+      statusEl.textContent = msg;
+      statusEl.className = tone === 'neutral' ? 'status' : `status ${tone}`;
+    };
+
+    const fileInput = el('input', {
+      type: 'file',
+      accept: 'image/*',
+      style: { display: 'none' },
+    });
+    const uploadBtn = el('button', { class: 'btn', onClick: () => fileInput.click() }, [
+      '上传本地壁纸',
+    ]);
+    const clearWallBtn = el(
+      'button',
+      {
+        class: 'btn',
+        onClick: async () => {
+          fileInput.value = '';
+          const res = await deps.setWallpaper('');
+          setStatus(
+            res.ok ? '已恢复主题极光渐变背景' : '已清除当前壁纸（持久化清理失败）',
+            res.ok ? 'ok' : 'err'
+          );
+        },
+      },
+      ['恢复极光渐变']
+    );
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+
+      uploadBtn.disabled = true;
+      setStatus('正在优化并保存壁纸…');
+      try {
+        const processed = await processWallpaperFile(file);
+        const saveRes = await deps.setWallpaper(processed.dataUrl);
+        if (!saveRes.ok) {
+          setStatus('壁纸已临时预览，但浏览器拒绝持久化写入', 'err');
+          return;
+        }
+        const detail = processed.compressed
+          ? `${formatBytes(processed.originalBytes)} → ${formatBytes(processed.finalBytes)}`
+          : formatBytes(processed.finalBytes);
+        setStatus(`壁纸已保存 (${detail}, ${saveRes.via})`, 'ok');
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '壁纸处理失败';
+        setStatus(message, 'err');
+      } finally {
+        uploadBtn.disabled = false;
+        fileInput.value = '';
+      }
+    });
+
+    drawer.append(
+      header,
+      el('div', { class: 'row-inline' }, [el('label', {}, ['启用界面美化']), enabledCheck]),
+      el('div', { class: 'row-inline' }, [
+        el('label', {}, ['屏蔽顶部「下载应用」']),
+        hideDownloadCheck,
+      ]),
+      el('div', { class: 'row-inline' }, [el('label', {}, ['彩虹流光回复文字']), rainbowTextCheck]),
+      el('div', { class: 'row-inline' }, [el('label', {}, ['流光旋转光环（侧栏/输入坞）']), glowHaloCheck]),
+      el('div', { class: 'row-inline' }, [el('label', {}, ['打字光点粒子与输入拖尾']), typingFxCheck]),
+      el('div', { class: 'row-inline' }, [el('label', {}, ['鼠标指针流光拖尾']), mouseTrailCheck]),
+      fxPaletteRow,
+      el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
+      el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
+      widthSlider,
+      blurSlider,
+      opacitySlider,
+      fontSlider,
+      dimSlider,
+      el('div', { class: 'row' }, [
+        el('label', {}, ['自定义背景壁纸']),
+        el('div', { class: 'btn-row' }, [uploadBtn, clearWallBtn, fileInput]),
+        statusEl,
+      ])
+    );
+
+    fab.addEventListener('click', () => {
+      drawer.classList.toggle('open');
+    });
+    closeBtn.addEventListener('click', () => {
+      drawer.classList.remove('open');
+    });
+
+    shadow.append(uiStyleEl, fab, drawer);
+    (document.body || document.documentElement).appendChild(host);
+  }
+
+  function toggleDrawer(): void {
+    if (drawerEl) {
+      drawerEl.classList.toggle('open');
+      return;
+    }
+    const host = document.getElementById(UI_HOST_ID);
+    const drawer = host?.shadowRoot?.querySelector('.drawer');
+    if (drawer) {
+      drawer.classList.toggle('open');
+    }
+  }
+
+  return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus };
+}

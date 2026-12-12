@@ -1,0 +1,143 @@
+import type { ZenPreset } from '../types';
+
+const CLEAN_RULES = `
+  /* 轻度精简：隐藏底部免责声明与推广提示，收紧底部留白 */
+  .bottom-container .disclaimer-container,
+  .bottom-container [class*="disclaimer"],
+  hallucination-disclaimer,
+  .hallucination-disclaimer,
+  .upsell-container,
+  [data-test-id*="upsell"],
+  [data-testid*="upsell"],
+  [data-test-id*="promo"] {
+    display: none !important;
+  }
+
+  .bottom-container {
+    padding-bottom: 10px !important;
+  }
+`;
+
+const FOCUS_RULES = `
+  /* 专注阅读：平时淡化边栏/顶栏与推荐卡片，悬停恢复 */
+  bard-sidenav,
+  mat-sidenav,
+  .mat-drawer,
+  header,
+  [role="banner"],
+  top-bar-actions,
+  .top-bar-container {
+    opacity: 0.30 !important;
+    transition: opacity 0.22s ease !important;
+  }
+
+  bard-sidenav:hover,
+  bard-sidenav:focus-within,
+  mat-sidenav:hover,
+  mat-sidenav:focus-within,
+  .mat-drawer:hover,
+  .mat-drawer:focus-within,
+  header:hover,
+  header:focus-within,
+  [role="banner"]:hover,
+  [role="banner"]:focus-within,
+  top-bar-actions:hover,
+  top-bar-actions:focus-within,
+  .top-bar-container:hover,
+  .top-bar-container:focus-within {
+    opacity: 1 !important;
+  }
+
+  suggestion-chip,
+  .suggestion-chip {
+    opacity: 0.42 !important;
+  }
+
+  suggestion-chip:hover,
+  .suggestion-chip:hover {
+    opacity: 1 !important;
+  }
+`;
+
+const PURE_LAYOUT_RULES = `
+  /* 极致纯享：折叠侧边栏并重置内容居中，隐藏推荐卡片，顶栏悬停显形 */
+  bard-sidenav,
+  mat-sidenav,
+  .mat-drawer {
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    opacity: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+    border: none !important;
+  }
+
+  mat-sidenav-content,
+  .mat-drawer-content {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  .mat-drawer-backdrop {
+    display: none !important;
+  }
+
+  suggestion-chip,
+  .suggestion-chip,
+  .suggestion-chips-container {
+    display: none !important;
+  }
+
+  header,
+  [role="banner"],
+  top-bar-actions,
+  .top-bar-container {
+    opacity: 0 !important;
+    transition: opacity 0.22s ease !important;
+  }
+
+  header:hover,
+  header:focus-within,
+  [role="banner"]:hover,
+  [role="banner"]:focus-within,
+  top-bar-actions:hover,
+  top-bar-actions:focus-within,
+  .top-bar-container:hover,
+  .top-bar-container:focus-within {
+    opacity: 1 !important;
+  }
+`;
+
+const CINEMA_EXTRA_RULES = `
+  /* 剧场宽屏：释放横向对话视野，提升长文与代码阅读体验 */
+  .conversation-container,
+  .gemini-conversation-container,
+  chat-window-content .conversation-container,
+  .input-area-container,
+  .bottom-container > .input-area-container {
+    max-width: max(var(--ga-chat-width), min(92vw, 1380px)) !important;
+  }
+
+  message-content,
+  .markdown,
+  .markdown p,
+  .markdown li {
+    line-height: 1.78 !important;
+  }
+`;
+
+export function buildZenCss(preset: ZenPreset): string {
+  switch (preset) {
+    case 'off':
+      return '';
+    case 'clean':
+      return CLEAN_RULES;
+    case 'focus':
+      return `${CLEAN_RULES}\n${FOCUS_RULES}`;
+    case 'pure':
+      return `${CLEAN_RULES}\n${PURE_LAYOUT_RULES}`;
+    case 'cinema':
+      return `${CLEAN_RULES}\n${PURE_LAYOUT_RULES}\n${CINEMA_EXTRA_RULES}`;
+  }
+}

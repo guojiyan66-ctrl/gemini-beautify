@@ -1,0 +1,319 @@
+import { UI_HOST_ID } from '../constants';
+
+export const HIDDEN_ATTR = 'data-ga-hidden';
+export const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
+export const DOWNLOAD_APP_HIDDEN_VALUE = 'download-app';
+export const ACTIVE_CONV_ATTR = 'data-ga-active-conv';
+
+const DOWNLOAD_APP_EXACT_LABELS = new Set([
+  '下载应用',
+  '下载应用程序',
+  '下載應用程式',
+  '下載應用',
+  '获取应用',
+  '獲取應用',
+  '下载 gemini 应用',
+  'get app',
+  'download app',
+  'get gemini app',
+  'download gemini app',
+]);
+
+const DOWNLOAD_APP_PHRASES = [
+  '下载应用',
+  '下載應用',
+  '下载应用程序',
+  '下載應用程式',
+  '下载 gemini 应用',
+  'get gemini app',
+  'download gemini app',
+  'get app',
+  'download app',
+];
+
+const ICON_LIGATURE_PREFIX =
+  /^(?:download|file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new)\s+/i;
+
+const SKIP_ICON_TAGS = new Set(['MAT-ICON', 'SVG', 'I']);
+const SKIP_CLASS_FRAGMENTS = [
+  'google-symbols',
+  'material-symbols',
+  'material-icons',
+  'visually-hidden',
+  'sr-only',
+];
+
+const CONTAINER_CUSTOM_TAGS = new Set([
+  'CHAT-APP',
+  'BARD-SIDENAV-CONTAINER',
+  'BARD-SIDENAV',
+  'MAT-SIDENAV-CONTAINER',
+  'MAT-SIDENAV-CONTENT',
+  'MAT-SIDENAV',
+  'TOP-BAR-ACTIONS',
+]);
+
+const CANDIDATE_SELECTOR = 'button, a, [role="button"], mat-chip, [tabindex]';
+const MAX_LABEL_LENGTH = 32;
+
+export function normalizeLabel(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function shouldSkipElement(elem: Element): boolean {
+  if (SKIP_ICON_TAGS.has(elem.tagName.toUpperCase())) return true;
+  if (elem.getAttribute('aria-hidden') === 'true') return true;
+
+  const cls = elem.getAttribute('class');
+  if (cls) {
+    const lowerCls = cls.toLowerCase();
+    for (const frag of SKIP_CLASS_FRAGMENTS) {
+      if (lowerCls.includes(frag)) return true;
+    }
+  }
+  return false;
+}
+
+export function getVisibleLabel(root: Element): string {
+  const parts: string[] = [];
+
+  const walk = (node: Node): void => {
+    // 3 = TEXT_NODE, 1 = ELEMENT_NODE
+    if (node.nodeType === 3) {
+      if (node.textContent) parts.push(node.textContent);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+
+    const elem = node as Element;
+    if (shouldSkipElement(elem)) return;
+
+    for (let i = 0; i < elem.childNodes.length; i += 1) {
+      walk(elem.childNodes[i]);
+    }
+  };
+
+  walk(root);
+  return normalizeLabel(parts.join('')).replace(ICON_LIGATURE_PREFIX, '');
+}
+
+function matchesDownloadAppLabel(raw: string): boolean {
+  const label = normalizeLabel(raw).replace(ICON_LIGATURE_PREFIX, '');
+  if (!label || label.length > MAX_LABEL_LENGTH) return false;
+  if (DOWNLOAD_APP_EXACT_LABELS.has(label)) return true;
+
+  for (const phrase of DOWNLOAD_APP_PHRASES) {
+    if (label.includes(phrase)) return true;
+  }
+  return false;
+}
+
+export function isDownloadAppElement(elem: Element): boolean {
+  if (
+    typeof elem.closest === 'function' &&
+    elem.closest(`#${UI_HOST_ID}, model-response, user-query, .markdown`) !== null
+  ) {
+    return false;
+  }
+
+  const aria = elem.getAttribute('aria-label');
+  if (aria && matchesDownloadAppLabel(aria)) return true;
+
+  const title = elem.getAttribute('title');
+  if (title && matchesDownloadAppLabel(title)) return true;
+
+  const visibleText = getVisibleLabel(elem);
+  if (visibleText && matchesDownloadAppLabel(visibleText)) return true;
+
+  return false;
+}
+
+function resolveHideTarget(elem: Element): Element {
+  const parent = elem.parentElement;
+  if (
+    parent &&
+    parent.tagName.includes('-') &&
+    !CONTAINER_CUSTOM_TAGS.has(parent.tagName.toUpperCase()) &&
+    parent.children.length === 1
+  ) {
+    return parent;
+  }
+  return elem;
+}
+
+function collectRoots(root: ParentNode): ParentNode[] {
+  const roots: ParentNode[] = [root];
+  const visited = new Set<ParentNode>([root]);
+  const queue: ParentNode[] = [root];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const allElems = current.querySelectorAll?.('*');
+    if (!allElems) continue;
+    allElems.forEach((el) => {
+      const sr = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+      if (sr && el.id !== UI_HOST_ID && !visited.has(sr)) {
+        visited.add(sr);
+        roots.push(sr);
+        queue.push(sr);
+      }
+    });
+  }
+
+  return roots;
+}
+
+function applyHide(target: Element): void {
+  if (target.getAttribute(HIDDEN_ATTR) !== DOWNLOAD_APP_HIDDEN_VALUE) {
+    target.setAttribute(HIDDEN_ATTR, DOWNLOAD_APP_HIDDEN_VALUE);
+  }
+  const styled = target as Element & { style?: CSSStyleDeclaration };
+  if (styled.style && typeof styled.style.setProperty === 'function') {
+    if (!target.hasAttribute(PREV_DISPLAY_ATTR)) {
+      target.setAttribute(PREV_DISPLAY_ATTR, styled.style.display || '');
+    }
+    if (styled.style.display !== 'none') {
+      styled.style.setProperty('display', 'none', 'important');
+    }
+  }
+}
+
+function restoreHide(target: Element): void {
+  target.removeAttribute(HIDDEN_ATTR);
+  const styled = target as Element & { style?: CSSStyleDeclaration };
+  if (styled.style && typeof styled.style.removeProperty === 'function') {
+    const prev = target.getAttribute(PREV_DISPLAY_ATTR);
+    if (prev) {
+      styled.style.display = prev;
+    } else {
+      styled.style.removeProperty('display');
+    }
+  }
+  target.removeAttribute(PREV_DISPLAY_ATTR);
+}
+
+export function syncDownloadAppVisibility(
+  shouldHide: boolean,
+  root: ParentNode | null = typeof document !== 'undefined' ? document : null
+): void {
+  if (!root) return;
+
+  const roots = collectRoots(root);
+
+  if (!shouldHide) {
+    for (const r of roots) {
+      const hiddenNodes = r.querySelectorAll(`[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"]`);
+      hiddenNodes.forEach((node) => restoreHide(node));
+    }
+    return;
+  }
+
+  for (const r of roots) {
+    const candidates = r.querySelectorAll(CANDIDATE_SELECTOR);
+    candidates.forEach((candidate) => {
+      if (isDownloadAppElement(candidate)) {
+        applyHide(resolveHideTarget(candidate));
+      }
+    });
+  }
+}
+
+export function syncActiveConversationTag(
+  enabled: boolean,
+  root: ParentNode | null = typeof document !== 'undefined' ? document : null,
+  currentPathname: string = typeof window !== 'undefined' ? window.location.pathname : ''
+): void {
+  if (!root) return;
+
+  const existing = root.querySelectorAll(`[${ACTIVE_CONV_ATTR}="true"]`);
+  if (!enabled) {
+    existing.forEach((node) => node.removeAttribute(ACTIVE_CONV_ATTR));
+    return;
+  }
+
+  const sidebar = root.querySelector('bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer');
+  if (!sidebar) return;
+
+  const normalizedPath = currentPathname.replace(/\/+$/, '');
+  const isSpecificChat = normalizedPath.startsWith('/app/') && normalizedPath.length > 5;
+
+  existing.forEach((node) => node.removeAttribute(ACTIVE_CONV_ATTR));
+
+  if (!isSpecificChat) return;
+
+  const links = sidebar.querySelectorAll('a[href]');
+  links.forEach((link) => {
+    const href = link.getAttribute('href') ?? '';
+    const hrefPath = href.split('?')[0].replace(/\/+$/, '');
+    if (hrefPath === normalizedPath) {
+      const target = link.closest('.conversation, [role="listitem"], mat-list-item') ?? link;
+      target.setAttribute(ACTIVE_CONV_ATTR, 'true');
+    }
+  });
+}
+
+export function observeDownloadAppCleanup(shouldHide: () => boolean, shouldGlowConv: () => boolean = () => true): void {
+  let scheduled = false;
+
+  const runAllSync = () => {
+    syncDownloadAppVisibility(shouldHide());
+    syncActiveConversationTag(shouldGlowConv());
+  };
+
+  const scheduleSync = () => {
+    if (scheduled) return;
+    scheduled = true;
+    const run = () => {
+      scheduled = false;
+      runAllSync();
+    };
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(run);
+    } else {
+      setTimeout(run, 100);
+    }
+  };
+
+  const runStaggeredSync = () => {
+    scheduleSync();
+    setTimeout(runAllSync, 300);
+    setTimeout(runAllSync, 1000);
+    setTimeout(runAllSync, 2500);
+  };
+
+  const startObserver = () => {
+    runStaggeredSync();
+    if (!document.body) return;
+
+    const observer = new MutationObserver((mutations) => {
+      if (!shouldHide() && !shouldGlowConv()) return;
+      for (const m of mutations) {
+        if (m.type === 'childList' && m.addedNodes.length === 0) continue;
+        if (
+          m.target instanceof Element &&
+          m.target.closest(`#${UI_HOST_ID}, model-response, user-query, .conversation-container`)
+        ) {
+          continue;
+        }
+        scheduleSync();
+        break;
+      }
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-label', 'title', 'class'],
+    });
+
+    window.addEventListener('popstate', runStaggeredSync);
+    window.addEventListener('click', () => setTimeout(runAllSync, 120), true);
+  };
+
+  if (document.body) {
+    startObserver();
+  } else {
+    window.addEventListener('DOMContentLoaded', startObserver, { once: true });
+  }
+}
