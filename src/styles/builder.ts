@@ -1,10 +1,11 @@
 import {
   CONFIG_LIMITS,
+  DEFAULT_CONFIG,
   FONT_STACK,
   MONO_FONT_STACK,
   UI_HOST_ID,
 } from '../constants';
-import { clamp } from '../storage';
+import { clamp, sanitizeWallpaperDataUrl } from '../storage';
 import { getThemePreset } from '../themes';
 import type { BeautifyConfig } from '../types';
 import { scaleCssAlpha } from './color';
@@ -18,26 +19,35 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     `;
   }
 
+  const numOr = (v: unknown, fallback: number): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
   const t = getThemePreset(cfg.theme);
-  const blur = clamp(Number(cfg.blurPx) || 0, CONFIG_LIMITS.blurPx.min, CONFIG_LIMITS.blurPx.max);
+  const blur = clamp(
+    numOr(cfg.blurPx, DEFAULT_CONFIG.blurPx),
+    CONFIG_LIMITS.blurPx.min,
+    CONFIG_LIMITS.blurPx.max
+  );
   const width = clamp(
-    Number(cfg.chatWidth) || 940,
+    numOr(cfg.chatWidth, DEFAULT_CONFIG.chatWidth),
     CONFIG_LIMITS.chatWidth.min,
     CONFIG_LIMITS.chatWidth.max
   );
   const fontSize = clamp(
-    Number(cfg.fontSize) || 15,
+    numOr(cfg.fontSize, DEFAULT_CONFIG.fontSize),
     CONFIG_LIMITS.fontSize.min,
     CONFIG_LIMITS.fontSize.max
   );
   const cardOpacity = clamp(
-    Number(cfg.cardOpacity) || 100,
+    numOr(cfg.cardOpacity, DEFAULT_CONFIG.cardOpacity),
     CONFIG_LIMITS.cardOpacity.min,
     CONFIG_LIMITS.cardOpacity.max
   );
   const dimAlpha =
     clamp(
-      Number(cfg.wallpaperDim) || 45,
+      numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
       CONFIG_LIMITS.wallpaperDim.min,
       CONFIG_LIMITS.wallpaperDim.max
     ) / 100;
@@ -48,11 +58,22 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
   const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
   const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
 
-  const hasWallpaper = Boolean(wallpaperDataUrl);
+  const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
+  const hasWallpaper = Boolean(safeWallpaperUrl);
   const dimRgb = t.mode === 'light' ? '248, 245, 238' : '8, 11, 18';
   const backdropRule = hasWallpaper
-    ? `linear-gradient(rgba(${dimRgb}, ${dimAlpha}), rgba(${dimRgb}, ${dimAlpha})), url("${wallpaperDataUrl}") center / cover no-repeat fixed`
+    ? `linear-gradient(rgba(${dimRgb}, ${dimAlpha}), rgba(${dimRgb}, ${dimAlpha})), url("${safeWallpaperUrl}") center / cover no-repeat fixed`
     : t.backdrop;
+
+  const glassFilter = (px: number, saturatePct: number): string =>
+    px <= 0 ? 'none' : `blur(${px}px) saturate(${saturatePct}%)`;
+  const sidebarGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 155);
+  const topbarGlass = glassFilter(Math.min(14, blur), 130);
+  const bubbleGlass = glassFilter(blur === 0 ? 0 : Math.max(2, Math.round(blur * 0.7)), 145);
+  const cardGlass = glassFilter(blur === 0 ? 0 : Math.max(2, Math.round(blur * 0.65)), 140);
+  const codeGlass = blur === 0 ? 'none' : `blur(${Math.min(10, Math.max(2, Math.round(blur * 0.5)))}px)`;
+  const inputGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 160);
+  const popupGlass = glassFilter(blur === 0 ? 0 : Math.max(8, blur), 160);
 
   const isLight = t.mode === 'light';
   const backdropSizeRule =
@@ -147,7 +168,6 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       --ga-code-bg: ${codeBg};
       --ga-specular: ${t.specular};
       --ga-shadow: ${t.shadow};
-      --ga-blur: blur(${blur}px);
       --ga-chat-width: ${width}px;
       --ga-font-size: ${fontSize}px;
     }
@@ -185,8 +205,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     nav[aria-label],
     macro-scroller {
       background: var(--ga-surface) !important;
-      backdrop-filter: blur(${Math.max(12, blur)}px) saturate(155%) !important;
-      -webkit-backdrop-filter: blur(${Math.max(12, blur)}px) saturate(155%) !important;
+      backdrop-filter: ${sidebarGlass} !important;
+      -webkit-backdrop-filter: ${sidebarGlass} !important;
       border-right: 1px solid var(--ga-border) !important;
       box-shadow: var(--ga-specular) !important;
     }
@@ -197,8 +217,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     top-bar-actions,
     .top-bar-container {
       background: transparent !important;
-      backdrop-filter: blur(${Math.min(14, blur)}px) saturate(130%) !important;
-      -webkit-backdrop-filter: blur(${Math.min(14, blur)}px) saturate(130%) !important;
+      backdrop-filter: ${topbarGlass} !important;
+      -webkit-backdrop-filter: ${topbarGlass} !important;
     }
 
     /* 4. 宽屏居中对话区 */
@@ -219,8 +239,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     user-query .query-content,
     .user-query-bubble-with-background {
       background: var(--ga-user-bubble) !important;
-      backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.7))}px) saturate(145%) !important;
-      -webkit-backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.7))}px) saturate(145%) !important;
+      backdrop-filter: ${bubbleGlass} !important;
+      -webkit-backdrop-filter: ${bubbleGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: ${bubbleShadow}, var(--ga-specular) !important;
@@ -233,8 +253,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     .response-container {
       background-color: transparent !important;
       background: ${cardSheen}, var(--ga-model-card) !important;
-      backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.65))}px) saturate(140%) !important;
-      -webkit-backdrop-filter: blur(${Math.max(8, Math.round(blur * 0.65))}px) saturate(140%) !important;
+      backdrop-filter: ${cardGlass} !important;
+      -webkit-backdrop-filter: ${cardGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 18px !important;
       padding: 18px 24px !important;
@@ -366,8 +386,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     code-block,
     .code-block {
       background: var(--ga-code-bg) !important;
-      backdrop-filter: blur(10px) !important;
-      -webkit-backdrop-filter: blur(10px) !important;
+      backdrop-filter: ${codeGlass} !important;
+      -webkit-backdrop-filter: ${codeGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 14px !important;
       overflow: hidden !important;
@@ -397,8 +417,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     .text-input-field,
     .input-box-wrapper {
       background: var(--ga-surface-elevated) !important;
-      backdrop-filter: blur(${Math.max(16, blur)}px) saturate(160%) !important;
-      -webkit-backdrop-filter: blur(${Math.max(16, blur)}px) saturate(160%) !important;
+      backdrop-filter: ${inputGlass} !important;
+      -webkit-backdrop-filter: ${inputGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 22px !important;
       box-shadow: var(--ga-shadow), var(--ga-specular) !important;
@@ -438,8 +458,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     suggestion-chip,
     .suggestion-chip {
       background: var(--ga-surface) !important;
-      backdrop-filter: blur(12px) saturate(140%) !important;
-      -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+      backdrop-filter: ${cardGlass} !important;
+      -webkit-backdrop-filter: ${cardGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 14px !important;
       box-shadow: var(--ga-specular) !important;
@@ -456,8 +476,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     mdc-dialog-container,
     .mat-mdc-dialog-surface {
       background: var(--ga-surface-elevated) !important;
-      backdrop-filter: blur(24px) saturate(160%) !important;
-      -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
+      backdrop-filter: ${popupGlass} !important;
+      -webkit-backdrop-filter: ${popupGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: var(--ga-shadow), var(--ga-specular) !important;

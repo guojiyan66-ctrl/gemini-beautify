@@ -101,49 +101,51 @@ export function buildEffectsCss(cfg: BeautifyConfig, isLight: boolean): string {
   }
 
   if (cfg.rainbowText) {
+    // 200% 宽度内铺满完整双周期高辨识度彩虹色谱，确保单行文字也能呈现明显流光渐变
     const textGradient = isLight
-      ? 'linear-gradient(96deg, #be185d 0%, #b45309 26%, #047857 52%, #1d4ed8 76%, #6d28d9 100%)'
-      : 'linear-gradient(96deg, #fbcfe8 0%, #fde68a 26%, #a7f3d0 52%, #93c5fd 76%, #ddd6fe 100%)';
+      ? 'linear-gradient(95deg, #db2777 0%, #d97706 10%, #059669 20%, #2563eb 30%, #7c3aed 40%, #db2777 50%, #d97706 60%, #059669 70%, #2563eb 80%, #7c3aed 90%, #db2777 100%)'
+      : 'linear-gradient(95deg, #ff8fab 0%, #ffd166 10%, #5eead4 20%, #60a5fa 30%, #c084fc 40%, #ff8fab 50%, #ffd166 60%, #5eead4 70%, #60a5fa 80%, #c084fc 90%, #ff8fab 100%)';
+
+    const replyTarget =
+      ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown';
 
     parts.push(`
-      /* AI 回复柔和粉彩彩虹文字 */
+      /* AI 回复高辨识度彩虹流光文字 */
       @supports (-webkit-background-clip: text) {
-        model-response .markdown p,
-        model-response .markdown li,
-        model-response .markdown h1,
-        model-response .markdown h2,
-        model-response .markdown h3,
-        model-response .markdown h4,
-        generative-ui-response .markdown p,
-        generative-ui-response .markdown li {
+        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote) {
           background-image: ${textGradient} !important;
-          background-size: 220% 100% !important;
+          background-size: 200% 100% !important;
           -webkit-background-clip: text !important;
           background-clip: text !important;
           -webkit-text-fill-color: transparent !important;
-          animation: ga-rainbow-flow 14s ease-in-out infinite alternate;
+          color: transparent !important;
+          animation: ga-rainbow-flow 8s linear infinite;
         }
 
-        model-response .markdown :is(code, pre, mat-icon, svg, button),
-        generative-ui-response .markdown :is(code, pre, mat-icon, svg, button) {
+        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(a *):not(button *) {
+          -webkit-text-fill-color: inherit !important;
+        }
+
+        ${replyTarget} :is(code, pre, mat-icon, svg, button) {
           background-image: none !important;
           -webkit-background-clip: border-box !important;
           background-clip: border-box !important;
-          -webkit-text-fill-color: currentColor !important;
+          color: var(--ga-text) !important;
+          -webkit-text-fill-color: var(--ga-text) !important;
           animation: none !important;
         }
 
-        model-response .markdown :not(pre) > code,
-        generative-ui-response .markdown :not(pre) > code {
+        ${replyTarget} :not(pre) > code {
           -webkit-text-fill-color: var(--ga-inline-code-text) !important;
+          color: var(--ga-inline-code-text) !important;
         }
 
-        model-response .markdown a,
-        generative-ui-response .markdown a {
+        ${replyTarget} a {
           background-image: none !important;
           -webkit-background-clip: border-box !important;
           background-clip: border-box !important;
           -webkit-text-fill-color: var(--ga-accent) !important;
+          color: var(--ga-accent) !important;
           animation: none !important;
         }
       }
@@ -162,14 +164,7 @@ export function buildEffectsCss(cfg: BeautifyConfig, isLight: boolean): string {
         bard-sidenav [aria-selected="true"]::after,
         mat-sidenav [aria-current="page"]::after,
         mat-sidenav .mdc-list-item--activated::after,
-        model-response .markdown p,
-        model-response .markdown li,
-        model-response .markdown h1,
-        model-response .markdown h2,
-        model-response .markdown h3,
-        model-response .markdown h4,
-        generative-ui-response .markdown p,
-        generative-ui-response .markdown li {
+        :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
           animation: none !important;
         }
       }

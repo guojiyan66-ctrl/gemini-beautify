@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ACTIVE_CONV_ATTR,
   DOWNLOAD_APP_HIDDEN_VALUE,
   HIDDEN_ATTR,
   getVisibleLabel,
   isDownloadAppElement,
+  syncActiveConversationTag,
   syncDownloadAppVisibility,
 } from '../src/core';
 
@@ -149,5 +151,26 @@ describe('syncDownloadAppVisibility', () => {
 
     syncDownloadAppVisibility(false, mockRoot);
     assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), null);
+  });
+});
+
+describe('syncActiveConversationTag', () => {
+  it('matches both relative and full Gemini URLs for the active conversation', () => {
+    const row = makeEl('div', { attrs: { class: 'conversation' } });
+    const link = makeEl('a', {
+      attrs: { href: 'https://gemini.google.com/app/abc123?hl=zh-CN' },
+    });
+    link.closest = (selector: string) => (selector.includes('.conversation') ? row : null);
+
+    const sidebar = {
+      querySelectorAll: () => [link],
+    };
+    const mockRoot = {
+      querySelector: () => sidebar,
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+
+    syncActiveConversationTag(true, mockRoot, '/app/abc123/');
+    assert.equal(row.getAttribute?.(ACTIVE_CONV_ATTR), 'true');
   });
 });

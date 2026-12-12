@@ -1,6 +1,7 @@
 export {
   clamp,
   sanitizeConfig,
+  sanitizeWallpaperDataUrl,
   createDefaultBackend,
   loadConfigAndMigrateWallpaper,
   saveConfig,

@@ -18,6 +18,16 @@ const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   paper: 'ivory-silk',
 };
 
+const SAFE_WALLPAPER_DATA_URL_RE =
+  /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9=._-]+)*,[a-z0-9+/=%_-]+$/i;
+
+export function sanitizeWallpaperDataUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return SAFE_WALLPAPER_DATA_URL_RE.test(trimmed) ? trimmed : '';
+}
+
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
@@ -131,22 +141,6 @@ export function createDefaultBackend(): StorageBackend {
         // ignore localStorage quota/access failure
       }
     },
-    remove(key: string): void {
-      try {
-        if (typeof GM_deleteValue === 'function') {
-          GM_deleteValue(key);
-        }
-      } catch {
-        // ignore
-      }
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.removeItem(key);
-        }
-      } catch {
-        // ignore
-      }
-    },
   };
 }
 
@@ -164,9 +158,7 @@ export function loadConfigAndMigrateWallpaper(
   try {
     if (typeof GM_getValue === 'function') {
       const gmWall = GM_getValue<string>(WALLPAPER_STORAGE_KEY, '');
-      if (typeof gmWall === 'string' && gmWall) {
-        syncWallpaper = gmWall;
-      }
+      syncWallpaper = sanitizeWallpaperDataUrl(gmWall);
     }
   } catch {
     // ignore
@@ -174,19 +166,22 @@ export function loadConfigAndMigrateWallpaper(
 
   let migratedFromConfig = false;
   if (raw && typeof raw.wallpaperDataUrl === 'string' && raw.wallpaperDataUrl) {
-    if (!syncWallpaper) {
-      syncWallpaper = raw.wallpaperDataUrl;
+    const legacyWall = sanitizeWallpaperDataUrl(raw.wallpaperDataUrl);
+    if (!syncWallpaper && legacyWall) {
+      syncWallpaper = legacyWall;
     }
     migratedFromConfig = true;
     saveConfig(config, backend);
-    try {
-      if (typeof GM_setValue === 'function') {
-        GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
+    if (syncWallpaper) {
+      try {
+        if (typeof GM_setValue === 'function') {
+          GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+      void idbSetWallpaper(syncWallpaper);
     }
-    void idbSetWallpaper(syncWallpaper);
   }
 
   return { config, syncWallpaper, migratedFromConfig };
@@ -202,15 +197,15 @@ export function saveConfig(
 export async function loadWallpaperAsync(): Promise<string> {
   try {
     if (typeof GM_getValue === 'function') {
-      const gmWall = GM_getValue<string>(WALLPAPER_STORAGE_KEY, '');
-      if (typeof gmWall === 'string' && gmWall) {
+      const gmWall = sanitizeWallpaperDataUrl(GM_getValue<string>(WALLPAPER_STORAGE_KEY, ''));
+      if (gmWall) {
         return gmWall;
       }
     }
   } catch {
     // ignore
   }
-  return idbGetWallpaper();
+  return sanitizeWallpaperDataUrl(await idbGetWallpaper());
 }
 
 /**
@@ -218,11 +213,12 @@ export async function loadWallpaperAsync(): Promise<string> {
  * 防止大图触发 5MB QuotaExceededError。
  */
 export async function saveWallpaper(dataUrl: string): Promise<{ ok: boolean; via: string }> {
+  const safeUrl = sanitizeWallpaperDataUrl(dataUrl);
   let gmOk = false;
   try {
     if (typeof GM_setValue === 'function') {
-      if (dataUrl) {
-        GM_setValue(WALLPAPER_STORAGE_KEY, dataUrl);
+      if (safeUrl) {
+        GM_setValue(WALLPAPER_STORAGE_KEY, safeUrl);
       } else if (typeof GM_deleteValue === 'function') {
         GM_deleteValue(WALLPAPER_STORAGE_KEY);
       } else {
@@ -234,7 +230,7 @@ export async function saveWallpaper(dataUrl: string): Promise<{ ok: boolean; via
     gmOk = false;
   }
 
-  const idbOk = await idbSetWallpaper(dataUrl);
+  const idbOk = await idbSetWallpaper(safeUrl);
   if (gmOk && idbOk) return { ok: true, via: 'GM + IndexedDB' };
   if (gmOk) return { ok: true, via: 'GM_storage' };
   if (idbOk) return { ok: true, via: 'IndexedDB' };

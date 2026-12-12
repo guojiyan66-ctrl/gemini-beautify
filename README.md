@@ -10,15 +10,15 @@ src/
 ├── env.d.ts            # Tampermonkey GM_* API 类型声明
 ├── main.ts             # 脚本入口与生命周期协调
 ├── types.ts            # 核心配置与主题类型定义
-├── core/               # 样式注入与 DOM 完整性观察器
+├── core/               # 样式注入、DOM 清理与 Canvas 打字/拖尾特效引擎
 ├── storage/            # 分层持久化（GM_storage + localStorage + IndexedDB 壁纸库）
-├── styles/             # CSS 生成器与 rgba 透明度动态缩放
-├── themes/             # 5 套内置审美主题预设
+├── styles/             # 主题/沉浸模式/流光 CSS 生成器与 rgba 透明度动态缩放
+├── themes/             # 7 套高区分度内置审美主题预设（深色 + 浅色）
 └── ui/                 # 零 innerHTML 安全控制台（Shadow DOM + 主题联动 + 壁纸压缩）
 scripts/
 ├── build.mjs           # 打包单文件 dist/gemini-aurora-beautify.user.js
 └── test.mjs            # 编译并运行 Node 单元测试
-tests/                  # 样式生成、透明度缩放、配置迁移单元测试
+tests/                  # 样式生成、透明度缩放、配置迁移、DOM 清理与特效单元测试
 ```
 
 ## 常用命令

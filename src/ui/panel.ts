@@ -224,7 +224,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const widthSlider = makeSlider(
       '对话区宽度',
       CONFIG_LIMITS.chatWidth.min,
-      1440,
+      CONFIG_LIMITS.chatWidth.max,
       CONFIG_LIMITS.chatWidth.step,
       'px',
       () => deps.getConfig().chatWidth,
@@ -251,7 +251,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const fontSlider = makeSlider(
       '正文字号',
       CONFIG_LIMITS.fontSize.min,
-      19,
+      CONFIG_LIMITS.fontSize.max,
       CONFIG_LIMITS.fontSize.step,
       'px',
       () => deps.getConfig().fontSize,
@@ -259,8 +259,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     );
     const dimSlider = makeSlider(
       '壁纸暗度遮罩',
-      10,
-      85,
+      CONFIG_LIMITS.wallpaperDim.min,
+      CONFIG_LIMITS.wallpaperDim.max,
       CONFIG_LIMITS.wallpaperDim.step,
       '%',
       () => deps.getConfig().wallpaperDim,

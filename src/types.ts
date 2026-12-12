@@ -61,13 +61,7 @@ export interface BeautifyConfig {
   wallpaperDim: number;
 }
 
-export interface FullState {
-  config: BeautifyConfig;
-  wallpaperDataUrl: string;
-}
-
 export interface StorageBackend {
   get<T>(key: string): T | null;
   set<T>(key: string, value: T): void;
-  remove?(key: string): void;
 }

@@ -1,7 +1,7 @@
 import { UI_HOST_ID } from '../constants';
 import type { FxPalette } from '../types';
 
-export const FX_CANVAS_ID = 'gemini-aurora-fx-canvas';
+const FX_CANVAS_ID = 'gemini-aurora-fx-canvas';
 
 const PALETTES: Record<FxPalette, string[]> = {
   rainbow: ['#fbbf24', '#f472b6', '#c084fc', '#38bdf8', '#34d399', '#fde68a'],
@@ -44,7 +44,7 @@ export interface TypingFxOptions {
   getPalette: () => FxPalette;
 }
 
-export function pickFxColors(palette: FxPalette): string[] {
+function pickFxColors(palette: FxPalette): string[] {
   return PALETTES[palette] ?? PALETTES.rainbow;
 }
 
@@ -177,9 +177,19 @@ export function stepTrailNodes(nodes: TrailNode[], decay = 0.026): TrailNode[] {
   return next;
 }
 
+function getDeepActiveElement(): Element | null {
+  let active: Element | null = document.activeElement;
+  while (active && active.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active;
+}
+
 function getDeepSelection(target: HTMLElement): Selection | null {
   const root = typeof target.getRootNode === 'function' ? target.getRootNode() : null;
-  const shadow = root as (ShadowRoot & { getSelection?: () => Selection | null }) | null;
+  const shadow = (root instanceof ShadowRoot ? root : target.shadowRoot) as
+    | (ShadowRoot & { getSelection?: () => Selection | null })
+    | null;
   if (shadow && typeof shadow.getSelection === 'function') {
     const shadowSel = shadow.getSelection();
     if (shadowSel && shadowSel.rangeCount > 0) return shadowSel;
@@ -478,6 +488,15 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     context.clearRect(0, 0, w, h);
 
     const colors = pickFxColors(options.getPalette());
+    const fxEnabled = options.isEnabled();
+    if (!fxEnabled) {
+      targetCaret = null;
+      visualHead = null;
+      targetStream = null;
+      streamHead = null;
+      headGlowAlpha = 0;
+      streamGlowAlpha = 0;
+    }
 
     // 1. Composer caret trail
     const caretStep = stepChaser(targetCaret, visualHead, caretNodes);
@@ -644,7 +663,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   document.addEventListener(
     'selectionchange',
     () => {
-      const active = document.activeElement;
+      const active = getDeepActiveElement();
       if (isComposerElement(active)) {
         updateCaret(active, 0);
       }

@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG } from '../src/constants';
-import { loadConfigAndMigrateWallpaper, sanitizeConfig } from '../src/storage';
+import {
+  loadConfigAndMigrateWallpaper,
+  sanitizeConfig,
+  sanitizeWallpaperDataUrl,
+} from '../src/storage';
 import type { StorageBackend } from '../src/types';
 
 function createMemoryBackend(initial: Record<string, unknown> = {}): StorageBackend {
@@ -12,9 +16,6 @@ function createMemoryBackend(initial: Record<string, unknown> = {}): StorageBack
     },
     set<T>(key: string, value: T): void {
       store.set(key, value);
-    },
-    remove(key: string): void {
-      store.delete(key);
     },
   };
 }
@@ -92,5 +93,17 @@ describe('loadConfigAndMigrateWallpaper', () => {
       assert.fail('expected savedConfig to be defined');
     }
     assert.equal('wallpaperDataUrl' in savedConfig, false);
+  });
+});
+
+describe('sanitizeWallpaperDataUrl', () => {
+  it('accepts valid image data URLs and rejects malformed or non-image inputs', () => {
+    assert.equal(
+      sanitizeWallpaperDataUrl('data:image/webp;base64,QUFB'),
+      'data:image/webp;base64,QUFB'
+    );
+    assert.equal(sanitizeWallpaperDataUrl('data:image/png;base64,abc"),url(evil'), '');
+    assert.equal(sanitizeWallpaperDataUrl('javascript:alert(1)'), '');
+    assert.equal(sanitizeWallpaperDataUrl('https://example.com/a.png'), '');
   });
 });

@@ -21,6 +21,7 @@ function bootstrap(): void {
   const initial = loadConfigAndMigrateWallpaper();
   let config: BeautifyConfig = initial.config;
   let wallpaperDataUrl: string = initial.syncWallpaper;
+  let wallpaperModified = false;
 
   const shouldHideDownloadApp = (): boolean => config.enabled && config.hideDownloadApp;
   const shouldGlowActiveConv = (): boolean => config.enabled && config.glowHalo;
@@ -40,6 +41,7 @@ function bootstrap(): void {
     },
     getWallpaper: () => wallpaperDataUrl,
     setWallpaper: async (dataUrl) => {
+      wallpaperModified = true;
       wallpaperDataUrl = dataUrl;
       applyTheme();
       return saveWallpaper(dataUrl);
@@ -57,7 +59,7 @@ function bootstrap(): void {
 
   if (!wallpaperDataUrl) {
     void loadWallpaperAsync().then((loaded) => {
-      if (loaded && !wallpaperDataUrl) {
+      if (loaded && !wallpaperDataUrl && !wallpaperModified) {
         wallpaperDataUrl = loaded;
         applyTheme();
         panel.refreshWallpaperStatus();

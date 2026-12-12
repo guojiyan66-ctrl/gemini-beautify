@@ -102,6 +102,23 @@ describe('buildThemeCss', () => {
     assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
     assert.match(css, /rgba\(248, 245, 238, 0\.3\)/);
   });
+
+  it('respects zero blurPx, zero wallpaperDim, rejects unsafe wallpaper URLs, and keeps excluded elements visible', () => {
+    const css = buildThemeCss(
+      { ...DEFAULT_CONFIG, theme: 'ivory-silk', blurPx: 0, wallpaperDim: 0, rainbowText: true },
+      'data:image/png;base64,broken")alert('
+    );
+    assert.match(css, /backdrop-filter:\s*none !important;/);
+    assert.doesNotMatch(css, /--ga-blur:/);
+    assert.doesNotMatch(css, /broken"\)/);
+
+    const zeroDimCss = buildThemeCss(
+      { ...DEFAULT_CONFIG, theme: 'ivory-silk', wallpaperDim: 0 },
+      'data:image/webp;base64,AAAA'
+    );
+    assert.match(zeroDimCss, /rgba\(248, 245, 238, 0\)/);
+    assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
+  });
 });
 
 describe('buildPanelCss', () => {

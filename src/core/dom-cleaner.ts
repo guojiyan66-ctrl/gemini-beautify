@@ -1,7 +1,7 @@
 import { UI_HOST_ID } from '../constants';
 
 export const HIDDEN_ATTR = 'data-ga-hidden';
-export const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
+const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
 export const DOWNLOAD_APP_HIDDEN_VALUE = 'download-app';
 export const ACTIVE_CONV_ATTR = 'data-ga-active-conv';
 
@@ -56,7 +56,7 @@ const CONTAINER_CUSTOM_TAGS = new Set([
 const CANDIDATE_SELECTOR = 'button, a, [role="button"], mat-chip, [tabindex]';
 const MAX_LABEL_LENGTH = 32;
 
-export function normalizeLabel(text: string): string {
+function normalizeLabel(text: string): string {
   return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
@@ -241,10 +241,21 @@ export function syncActiveConversationTag(
 
   if (!isSpecificChat) return;
 
+  const extractPathname = (rawHref: string): string => {
+    const trimmed = rawHref.trim();
+    if (!trimmed) return '';
+    try {
+      const parsed = new URL(trimmed, 'https://gemini.google.com');
+      if (parsed.origin !== 'https://gemini.google.com') return '';
+      return parsed.pathname.replace(/\/+$/, '');
+    } catch {
+      return trimmed.split('?')[0].split('#')[0].replace(/\/+$/, '');
+    }
+  };
+
   const links = sidebar.querySelectorAll('a[href]');
   links.forEach((link) => {
-    const href = link.getAttribute('href') ?? '';
-    const hrefPath = href.split('?')[0].replace(/\/+$/, '');
+    const hrefPath = extractPathname(link.getAttribute('href') ?? '');
     if (hrefPath === normalizedPath) {
       const target = link.closest('.conversation, [role="listitem"], mat-list-item') ?? link;
       target.setAttribute(ACTIVE_CONV_ATTR, 'true');
@@ -256,6 +267,7 @@ export function observeDownloadAppCleanup(shouldHide: () => boolean, shouldGlowC
   let scheduled = false;
 
   const runAllSync = () => {
+    if (!shouldHide() && !shouldGlowConv()) return;
     syncDownloadAppVisibility(shouldHide());
     syncActiveConversationTag(shouldGlowConv());
   };
@@ -308,7 +320,21 @@ export function observeDownloadAppCleanup(shouldHide: () => boolean, shouldGlowC
     });
 
     window.addEventListener('popstate', runStaggeredSync);
-    window.addEventListener('click', () => setTimeout(runAllSync, 120), true);
+    window.addEventListener(
+      'click',
+      (e) => {
+        if (!shouldHide() && !shouldGlowConv()) return;
+        const target = e.target;
+        if (
+          target instanceof Element &&
+          target.closest(`#${UI_HOST_ID}, model-response, user-query`)
+        ) {
+          return;
+        }
+        setTimeout(runAllSync, 120);
+      },
+      true
+    );
   };
 
   if (document.body) {

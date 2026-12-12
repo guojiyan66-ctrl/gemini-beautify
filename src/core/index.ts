@@ -10,8 +10,6 @@ export {
   syncDownloadAppVisibility,
 } from './dom-cleaner';
 export {
-  FX_CANVAS_ID,
-  pickFxColors,
   resolveCaretFromSelection,
   startTypingFxEngine,
   stepTrailNodes,
