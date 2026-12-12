@@ -85,10 +85,6 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       CONFIG_LIMITS.cardOpacity.max
     ),
     zenPreset,
-    hideDownloadApp:
-      typeof input.hideDownloadApp === 'boolean'
-        ? input.hideDownloadApp
-        : DEFAULT_CONFIG.hideDownloadApp,
     rainbowText:
       typeof input.rainbowText === 'boolean' ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
     glowHalo: typeof input.glowHalo === 'boolean' ? input.glowHalo : DEFAULT_CONFIG.glowHalo,

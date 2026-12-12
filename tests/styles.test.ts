@@ -60,11 +60,13 @@ describe('buildThemeCss', () => {
     assert.match(cinemaCss, /min\(92vw,\s*1380px\)/);
   });
 
-  it('includes download app hiding rules when hideDownloadApp is enabled', () => {
-    const hiddenCss = buildThemeCss({ ...DEFAULT_CONFIG, hideDownloadApp: true });
-    const visibleCss = buildThemeCss({ ...DEFAULT_CONFIG, hideDownloadApp: false });
-    assert.match(hiddenCss, /\[data-ga-hidden="download-app"\]/);
-    assert.doesNotMatch(visibleCss, /\[data-ga-hidden="download-app"\]/);
+  it('includes download app hiding rules inside clean and higher zenPreset schemes', () => {
+    const offCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'off' });
+    const cleanCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'clean' });
+    const cinemaCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'cinema' });
+    assert.doesNotMatch(offCss, /\[data-ga-hidden="download-app"\]/);
+    assert.match(cleanCss, /\[data-ga-hidden="download-app"\]/);
+    assert.match(cinemaCss, /\[data-ga-hidden="download-app"\]/);
   });
 
   it('generates rotating halo and pastel rainbow text rules when FX options are enabled', () => {

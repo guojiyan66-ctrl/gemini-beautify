@@ -130,12 +130,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       zenGrid.appendChild(btn);
     }
 
-    const hideDownloadCheck = el('input', { type: 'checkbox' });
-    hideDownloadCheck.checked = cfg.hideDownloadApp;
-    hideDownloadCheck.addEventListener('change', () => {
-      deps.updateConfig({ hideDownloadApp: hideDownloadCheck.checked });
-    });
-
     const rainbowTextCheck = el('input', { type: 'checkbox' });
     rainbowTextCheck.checked = cfg.rainbowText;
     rainbowTextCheck.addEventListener('change', () => {
@@ -330,10 +324,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     drawer.append(
       header,
       el('div', { class: 'row-inline' }, [el('label', {}, ['启用界面美化']), enabledCheck]),
-      el('div', { class: 'row-inline' }, [
-        el('label', {}, ['屏蔽顶部「下载应用」']),
-        hideDownloadCheck,
-      ]),
       el('div', { class: 'row-inline' }, [el('label', {}, ['彩虹流光回复文字']), rainbowTextCheck]),
       el('div', { class: 'row-inline' }, [el('label', {}, ['流光旋转光环（侧栏/输入坞）']), glowHaloCheck]),
       el('div', { class: 'row-inline' }, [el('label', {}, ['打字光点粒子与输入拖尾']), typingFxCheck]),

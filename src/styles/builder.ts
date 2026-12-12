@@ -98,29 +98,6 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
   const zenRules = buildZenCss(cfg.zenPreset);
   const effectsRules = buildEffectsCss(cfg, isLight);
 
-  const downloadAppRules = cfg.hideDownloadApp
-    ? `
-      /* 屏蔽顶部「下载应用」引导按钮 */
-      html body [data-ga-hidden="download-app"],
-      :root [data-ga-hidden="download-app"],
-      [data-test-id*="download-app"],
-      [data-test-id*="get-app"],
-      [data-testid*="download-app"],
-      [data-testid*="get-app"],
-      a[href*="gemini.google/download"],
-      a[href*="play.google.com/store/apps/details?id=com.google.android.apps.bard"],
-      a[href*="apps.apple.com"],
-      button[aria-label*="下载应用"],
-      a[aria-label*="下载应用"],
-      button[aria-label*="Get app" i],
-      a[aria-label*="Get app" i],
-      button[aria-label*="Download app" i],
-      a[aria-label*="Download app" i] {
-        display: none !important;
-      }
-    `
-    : '';
-
   const darkModeContrastRules = !isLight
     ? `
       /* 深色主题文字与占位符对比度兜底（适配浅色原生状态） */
@@ -502,7 +479,6 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     ${darkModeContrastRules}
     ${zenRules}
     ${effectsRules}
-    ${downloadAppRules}
 
     @media (prefers-reduced-motion: reduce) {
       model-response,

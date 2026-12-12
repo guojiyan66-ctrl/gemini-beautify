@@ -1,7 +1,22 @@
 import type { ZenPreset } from '../types';
 
 const CLEAN_RULES = `
-  /* 轻度精简：隐藏底部免责声明与推广提示，收紧底部留白 */
+  /* 轻度精简：隐藏顶部「下载应用」、底部免责声明与推广提示，收紧底部留白 */
+  html body [data-ga-hidden="download-app"],
+  :root [data-ga-hidden="download-app"],
+  [data-test-id*="download-app"],
+  [data-test-id*="get-app"],
+  [data-testid*="download-app"],
+  [data-testid*="get-app"],
+  a[href*="gemini.google/download"],
+  a[href*="play.google.com/store/apps/details?id=com.google.android.apps.bard"],
+  a[href*="apps.apple.com"],
+  button[aria-label*="下载应用"],
+  a[aria-label*="下载应用"],
+  button[aria-label*="Get app" i],
+  a[aria-label*="Get app" i],
+  button[aria-label*="Download app" i],
+  a[aria-label*="Download app" i],
   .bottom-container .disclaimer-container,
   .bottom-container [class*="disclaimer"],
   hallucination-disclaimer,

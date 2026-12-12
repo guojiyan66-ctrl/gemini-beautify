@@ -23,7 +23,7 @@ function bootstrap(): void {
   let wallpaperDataUrl: string = initial.syncWallpaper;
   let wallpaperModified = false;
 
-  const shouldHideDownloadApp = (): boolean => config.enabled && config.hideDownloadApp;
+  const shouldHideDownloadApp = (): boolean => config.enabled && config.zenPreset !== 'off';
   const shouldGlowActiveConv = (): boolean => config.enabled && config.glowHalo;
 
   const applyTheme = (): void => {

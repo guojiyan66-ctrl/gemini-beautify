@@ -52,7 +52,6 @@ export interface BeautifyConfig {
   fontSize: number;
   cardOpacity: number;
   zenPreset: ZenPreset;
-  hideDownloadApp: boolean;
   rainbowText: boolean;
   glowHalo: boolean;
   typingFx: boolean;
