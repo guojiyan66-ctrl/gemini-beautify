@@ -3,6 +3,7 @@ import { UI_HOST_ID } from '../constants';
 export const HIDDEN_ATTR = 'data-ga-hidden';
 const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
 export const DOWNLOAD_APP_HIDDEN_VALUE = 'download-app';
+export const SHARE_HIDDEN_VALUE = 'share-button';
 export const ACTIVE_CONV_ATTR = 'data-ga-active-conv';
 
 const DOWNLOAD_APP_EXACT_LABELS = new Set([
@@ -31,8 +32,25 @@ const DOWNLOAD_APP_PHRASES = [
   'download app',
 ];
 
+const SHARE_EXACT_LABELS = new Set([
+  '分享',
+  '分享对话',
+  '分享此对话',
+  '分享当前对话',
+  '共享',
+  'share',
+  'share chat',
+  'share conversation',
+  'share this conversation',
+]);
+
+const SHARE_PROTECTED_ANCESTORS =
+  `#${UI_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
+
+const TOP_BAR_ANCESTORS = 'header, [role="banner"], top-bar-actions, .top-bar-container';
+
 const ICON_LIGATURE_PREFIX =
-  /^(?:download|file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new)\s+/i;
+  /^(?:download|file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new|share|ios_share)\s+/i;
 
 const SKIP_ICON_TAGS = new Set(['MAT-ICON', 'SVG', 'I']);
 const SKIP_CLASS_FRAGMENTS = [
@@ -128,6 +146,38 @@ export function isDownloadAppElement(elem: Element): boolean {
   return false;
 }
 
+function matchesShareLabel(raw: string): boolean {
+  const label = normalizeLabel(raw).replace(ICON_LIGATURE_PREFIX, '');
+  if (!label || label.length > MAX_LABEL_LENGTH) return false;
+  return SHARE_EXACT_LABELS.has(label);
+}
+
+export function isTopShareElement(elem: Element): boolean {
+  if (typeof elem.closest === 'function') {
+    if (elem.closest(SHARE_PROTECTED_ANCESTORS) !== null) {
+      return false;
+    }
+    const inTopBar = elem.closest(TOP_BAR_ANCESTORS) !== null;
+    if (!inTopBar && typeof elem.getBoundingClientRect === 'function') {
+      const rect = elem.getBoundingClientRect();
+      if (rect.height > 0 && rect.top > 160) {
+        return false;
+      }
+    }
+  }
+
+  const aria = elem.getAttribute('aria-label');
+  if (aria && matchesShareLabel(aria)) return true;
+
+  const title = elem.getAttribute('title');
+  if (title && matchesShareLabel(title)) return true;
+
+  const visibleText = getVisibleLabel(elem);
+  if (visibleText && matchesShareLabel(visibleText)) return true;
+
+  return false;
+}
+
 function resolveHideTarget(elem: Element): Element {
   const parent = elem.parentElement;
   if (
@@ -163,9 +213,9 @@ function collectRoots(root: ParentNode): ParentNode[] {
   return roots;
 }
 
-function applyHide(target: Element): void {
-  if (target.getAttribute(HIDDEN_ATTR) !== DOWNLOAD_APP_HIDDEN_VALUE) {
-    target.setAttribute(HIDDEN_ATTR, DOWNLOAD_APP_HIDDEN_VALUE);
+function applyHide(target: Element, reason: string): void {
+  if (target.getAttribute(HIDDEN_ATTR) !== reason) {
+    target.setAttribute(HIDDEN_ATTR, reason);
   }
   const styled = target as Element & { style?: CSSStyleDeclaration };
   if (styled.style && typeof styled.style.setProperty === 'function') {
@@ -192,7 +242,7 @@ function restoreHide(target: Element): void {
   target.removeAttribute(PREV_DISPLAY_ATTR);
 }
 
-export function syncDownloadAppVisibility(
+export function syncCleanUiVisibility(
   shouldHide: boolean,
   root: ParentNode | null = typeof document !== 'undefined' ? document : null
 ): void {
@@ -202,7 +252,9 @@ export function syncDownloadAppVisibility(
 
   if (!shouldHide) {
     for (const r of roots) {
-      const hiddenNodes = r.querySelectorAll(`[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"]`);
+      const hiddenNodes = r.querySelectorAll(
+        `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`
+      );
       hiddenNodes.forEach((node) => restoreHide(node));
     }
     return;
@@ -212,7 +264,9 @@ export function syncDownloadAppVisibility(
     const candidates = r.querySelectorAll(CANDIDATE_SELECTOR);
     candidates.forEach((candidate) => {
       if (isDownloadAppElement(candidate)) {
-        applyHide(resolveHideTarget(candidate));
+        applyHide(resolveHideTarget(candidate), DOWNLOAD_APP_HIDDEN_VALUE);
+      } else if (isTopShareElement(candidate)) {
+        applyHide(resolveHideTarget(candidate), SHARE_HIDDEN_VALUE);
       }
     });
   }
@@ -263,12 +317,12 @@ export function syncActiveConversationTag(
   });
 }
 
-export function observeDownloadAppCleanup(shouldHide: () => boolean, shouldGlowConv: () => boolean = () => true): void {
+export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () => boolean = () => true): void {
   let scheduled = false;
 
   const runAllSync = () => {
     if (!shouldHide() && !shouldGlowConv()) return;
-    syncDownloadAppVisibility(shouldHide());
+    syncCleanUiVisibility(shouldHide());
     syncActiveConversationTag(shouldGlowConv());
   };
 

@@ -4,10 +4,12 @@ import {
   ACTIVE_CONV_ATTR,
   DOWNLOAD_APP_HIDDEN_VALUE,
   HIDDEN_ATTR,
+  SHARE_HIDDEN_VALUE,
   getVisibleLabel,
   isDownloadAppElement,
+  isTopShareElement,
   syncActiveConversationTag,
-  syncDownloadAppVisibility,
+  syncCleanUiVisibility,
 } from '../src/core';
 
 interface MockNode {
@@ -123,34 +125,50 @@ describe('getVisibleLabel & isDownloadAppElement', () => {
   });
 });
 
-describe('syncDownloadAppVisibility', () => {
-  it('tags single-child custom wrapper and restores attributes when disabled', () => {
-    const btn = makeEl('button', {
+describe('syncCleanUiVisibility & isTopShareElement', () => {
+  it('matches top-right Share button, ignores protected regions, and restores when disabled', () => {
+    const downloadBtn = makeEl('button', {
       children: [
         makeEl('svg', { children: [makeText('icon')] }),
         makeEl('span', { children: [makeText('下载应用')] }),
       ],
     });
-    const wrapper = makeEl('download-app-cta', { children: [btn] });
-    const allElements = [wrapper, btn];
+    const wrapper = makeEl('download-app-cta', { children: [downloadBtn] });
+    const shareBtn = makeEl('button', {
+      children: [
+        makeEl('mat-icon', { children: [makeText('share')] }),
+        makeEl('span', { children: [makeText(' 分享 ')] }),
+      ],
+    });
+    const protectedShareBtn = makeEl('button', {
+      children: [makeText('分享')],
+      inProtected: true,
+    });
 
+    assert.equal(isTopShareElement(shareBtn as unknown as Element), true);
+    assert.equal(isTopShareElement(protectedShareBtn as unknown as Element), false);
+
+    const allElements = [wrapper, downloadBtn, shareBtn];
     const mockRoot = {
       querySelectorAll(selector: string) {
         if (selector === '*') return allElements;
         if (selector.includes(HIDDEN_ATTR)) {
-          return allElements.filter(
-            (n) => n.getAttribute?.(HIDDEN_ATTR) === DOWNLOAD_APP_HIDDEN_VALUE
-          );
+          return allElements.filter((n) => {
+            const val = n.getAttribute?.(HIDDEN_ATTR);
+            return val === DOWNLOAD_APP_HIDDEN_VALUE || val === SHARE_HIDDEN_VALUE;
+          });
         }
-        return [btn];
+        return [downloadBtn, shareBtn];
       },
     } as unknown as ParentNode;
 
-    syncDownloadAppVisibility(true, mockRoot);
+    syncCleanUiVisibility(true, mockRoot);
     assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), DOWNLOAD_APP_HIDDEN_VALUE);
+    assert.equal(shareBtn.getAttribute?.(HIDDEN_ATTR), SHARE_HIDDEN_VALUE);
 
-    syncDownloadAppVisibility(false, mockRoot);
+    syncCleanUiVisibility(false, mockRoot);
     assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), null);
+    assert.equal(shareBtn.getAttribute?.(HIDDEN_ATTR), null);
   });
 });
 

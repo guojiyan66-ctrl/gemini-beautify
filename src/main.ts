@@ -1,10 +1,10 @@
 import {
   injectStyle,
+  observeDomCleanup,
   observeDomIntegrity,
-  observeDownloadAppCleanup,
   startTypingFxEngine,
   syncActiveConversationTag,
-  syncDownloadAppVisibility,
+  syncCleanUiVisibility,
 } from './core';
 import {
   loadConfigAndMigrateWallpaper,
@@ -23,12 +23,12 @@ function bootstrap(): void {
   let wallpaperDataUrl: string = initial.syncWallpaper;
   let wallpaperModified = false;
 
-  const shouldHideDownloadApp = (): boolean => config.enabled && config.zenPreset !== 'off';
+  const shouldHideTopDistractions = (): boolean => config.enabled && config.zenPreset !== 'off';
   const shouldGlowActiveConv = (): boolean => config.enabled && config.glowHalo;
 
   const applyTheme = (): void => {
     injectStyle(buildThemeCss(config, wallpaperDataUrl));
-    syncDownloadAppVisibility(shouldHideDownloadApp());
+    syncCleanUiVisibility(shouldHideTopDistractions());
     syncActiveConversationTag(shouldGlowActiveConv());
   };
 
@@ -50,7 +50,7 @@ function bootstrap(): void {
 
   applyTheme();
   observeDomIntegrity(applyTheme, () => panel.mount());
-  observeDownloadAppCleanup(shouldHideDownloadApp, shouldGlowActiveConv);
+  observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
   startTypingFxEngine({
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,

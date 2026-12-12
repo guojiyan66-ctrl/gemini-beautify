@@ -3,11 +3,13 @@ export {
   ACTIVE_CONV_ATTR,
   DOWNLOAD_APP_HIDDEN_VALUE,
   HIDDEN_ATTR,
+  SHARE_HIDDEN_VALUE,
   getVisibleLabel,
   isDownloadAppElement,
-  observeDownloadAppCleanup,
+  isTopShareElement,
+  observeDomCleanup,
   syncActiveConversationTag,
-  syncDownloadAppVisibility,
+  syncCleanUiVisibility,
 } from './dom-cleaner';
 export {
   resolveCaretFromSelection,

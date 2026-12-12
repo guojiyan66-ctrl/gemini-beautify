@@ -1,9 +1,11 @@
 import type { ZenPreset } from '../types';
 
 const CLEAN_RULES = `
-  /* 轻度精简：隐藏顶部「下载应用」、底部免责声明与推广提示，收紧底部留白 */
+  /* 轻度精简：隐藏顶部「下载应用」「分享」、底部免责声明与推广提示，收紧底部留白 */
   html body [data-ga-hidden="download-app"],
   :root [data-ga-hidden="download-app"],
+  html body [data-ga-hidden="share-button"],
+  :root [data-ga-hidden="share-button"],
   [data-test-id*="download-app"],
   [data-test-id*="get-app"],
   [data-testid*="download-app"],
@@ -17,6 +19,12 @@ const CLEAN_RULES = `
   a[aria-label*="Get app" i],
   button[aria-label*="Download app" i],
   a[aria-label*="Download app" i],
+  top-bar-actions [data-test-id*="share"],
+  top-bar-actions [data-testid*="share"],
+  header [data-test-id*="share"],
+  [role="banner"] [data-test-id*="share"],
+  top-bar-actions button[aria-label*="分享"],
+  top-bar-actions button[aria-label*="Share" i],
   .bottom-container .disclaimer-container,
   .bottom-container [class*="disclaimer"],
   hallucination-disclaimer,
