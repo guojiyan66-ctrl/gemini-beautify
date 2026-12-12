@@ -1,0 +1,115 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_CONFIG } from '../src/constants';
+import { buildThemeCss, scaleCssAlpha } from '../src/styles';
+import { buildPanelCss } from '../src/ui/panel-styles';
+
+describe('scaleCssAlpha', () => {
+  it('scales single rgba alpha proportionally', () => {
+    assert.equal(scaleCssAlpha('rgba(18, 24, 38, 0.6)', 50), 'rgba(18, 24, 38, 0.3)');
+    assert.equal(scaleCssAlpha('rgba(18, 24, 38, 0.6)', 100), 'rgba(18, 24, 38, 0.6)');
+  });
+
+  it('scales multiple rgba stops inside linear-gradient', () => {
+    const grad = 'linear-gradient(135deg, rgba(80, 120, 255, 0.4), rgba(140, 90, 255, 0.2))';
+    const scaled = scaleCssAlpha(grad, 50);
+    assert.equal(scaled, 'linear-gradient(135deg, rgba(80, 120, 255, 0.2), rgba(140, 90, 255, 0.1))');
+  });
+});
+
+describe('buildThemeCss', () => {
+  it('applies cardOpacity to surface, modelCard, and userBubble variables', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'emerald-abyss', cardOpacity: 50 });
+    assert.match(css, /--ga-surface:\s*rgba\(7, 26, 23, 0\.32\)/);
+    assert.match(css, /--ga-model-card:\s*rgba\(6, 23, 20, 0\.23\)/);
+  });
+
+  it('uses theme-aware borderHover for ivory-silk light theme instead of white', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'ivory-silk' });
+    assert.match(css, /color-scheme:\s*light/);
+    assert.match(css, /--ga-border-hover:\s*rgba\(37, 99, 235, 0\.32\)/);
+    assert.match(css, /border-color:\s*var\(--ga-border-hover\)/);
+  });
+
+  it('renders 48px micro-grid background size for cyber-grid preset', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'cyber-grid', cardOpacity: 100 });
+    assert.match(css, /background-size:\s*48px 48px, 48px 48px/);
+    assert.match(css, /--ga-accent:\s*#00f5d4/);
+    assert.match(css, /--ga-accent-secondary:\s*#ff2a85/);
+    assert.match(css, /\.markdown table/);
+  });
+
+  it('applies progressive rules across all zenPreset schemes', () => {
+    const offCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'off' });
+    const cleanCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'clean' });
+    const focusCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'focus' });
+    const pureCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'pure' });
+    const cinemaCss = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'cinema' });
+
+    assert.doesNotMatch(offCss, /hallucination-disclaimer/);
+    assert.match(cleanCss, /hallucination-disclaimer/);
+    assert.doesNotMatch(cleanCss, /opacity:\s*0\.30/);
+
+    assert.match(focusCss, /hallucination-disclaimer/);
+    assert.match(focusCss, /opacity:\s*0\.30/);
+
+    assert.match(pureCss, /margin-left:\s*0 !important/);
+    assert.doesNotMatch(pureCss, /min\(92vw,\s*1380px\)/);
+
+    assert.match(cinemaCss, /margin-left:\s*0 !important/);
+    assert.match(cinemaCss, /min\(92vw,\s*1380px\)/);
+  });
+
+  it('includes download app hiding rules when hideDownloadApp is enabled', () => {
+    const hiddenCss = buildThemeCss({ ...DEFAULT_CONFIG, hideDownloadApp: true });
+    const visibleCss = buildThemeCss({ ...DEFAULT_CONFIG, hideDownloadApp: false });
+    assert.match(hiddenCss, /\[data-ga-hidden="download-app"\]/);
+    assert.doesNotMatch(visibleCss, /\[data-ga-hidden="download-app"\]/);
+  });
+
+  it('generates rotating halo and pastel rainbow text rules when FX options are enabled', () => {
+    const fxOn = buildThemeCss({
+      ...DEFAULT_CONFIG,
+      theme: 'woodfish',
+      glowHalo: true,
+      rainbowText: true,
+    });
+    const fxOff = buildThemeCss({
+      ...DEFAULT_CONFIG,
+      theme: 'woodfish',
+      glowHalo: false,
+      rainbowText: false,
+    });
+
+    assert.match(fxOn, /@keyframes ga-halo-spin/);
+    assert.match(fxOn, /data-ga-active-conv="true"/);
+    assert.match(fxOn, /-webkit-background-clip:\s*text/);
+    assert.doesNotMatch(fxOff, /@keyframes ga-halo-spin/);
+    assert.doesNotMatch(fxOff, /-webkit-background-clip:\s*text/);
+  });
+
+  it('returns minimal CSS when beautification is disabled', () => {
+    const disabledCss = buildThemeCss({ ...DEFAULT_CONFIG, enabled: false });
+    assert.doesNotMatch(disabledCss, /--ga-bg:/);
+    assert.match(disabledCss, /#gemini-aurora-beautify-ui/);
+  });
+
+  it('embeds wallpaper url with dim overlay when wallpaperDataUrl is provided', () => {
+    const css = buildThemeCss(
+      { ...DEFAULT_CONFIG, theme: 'ivory-silk', wallpaperDim: 30 },
+      'data:image/webp;base64,AAAA'
+    );
+    assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
+    assert.match(css, /rgba\(248, 245, 238, 0\.3\)/);
+  });
+});
+
+describe('buildPanelCss', () => {
+  it('adapts drawer and fab colors for light ivory-silk and dark woodfish themes', () => {
+    const lightPanel = buildPanelCss({ ...DEFAULT_CONFIG, theme: 'ivory-silk', enabled: true });
+    const darkPanel = buildPanelCss({ ...DEFAULT_CONFIG, theme: 'woodfish', enabled: true });
+    assert.match(lightPanel, /rgba\(255, 253, 249, 0\.92\)/);
+    assert.match(lightPanel, /#1c1917/);
+    assert.match(darkPanel, /#fdf4f7/);
+  });
+});

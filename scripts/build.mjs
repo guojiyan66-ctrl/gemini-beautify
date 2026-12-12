@@ -1,0 +1,56 @@
+import { build, context } from 'esbuild';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = resolve(__dirname, '..');
+const pkg = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8'));
+
+const isWatch = process.argv.includes('--watch');
+const outfile = resolve(rootDir, 'dist', 'gemini-aurora-beautify.user.js');
+
+const userScriptBanner = `// ==UserScript==
+// @name         Gemini Aurora Beautify - 界面美化套件
+// @namespace    https://gemini.google.com/
+// @version      ${pkg.version}
+// @description  ${pkg.description}
+// @author       Antigravity
+// @match        https://gemini.google.com/*
+// @run-at       document-start
+// @grant        GM_addStyle
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_registerMenuCommand
+// ==/UserScript==
+`;
+
+mkdirSync(dirname(outfile), { recursive: true });
+
+/** @type {import('esbuild').BuildOptions} */
+const buildOptions = {
+  entryPoints: [resolve(rootDir, 'src/main.ts')],
+  bundle: true,
+  outfile,
+  format: 'iife',
+  target: ['chrome110', 'edge110'],
+  charset: 'utf8',
+  minify: false,
+  legalComments: 'inline',
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
+  banner: {
+    js: userScriptBanner,
+  },
+};
+
+if (isWatch) {
+  const ctx = await context(buildOptions);
+  await ctx.watch();
+  console.log('[watch] Watching src/ for changes -> dist/gemini-aurora-beautify.user.js');
+} else {
+  await build(buildOptions);
+  console.log(`[build] Built dist/gemini-aurora-beautify.user.js (v${pkg.version})`);
+}

@@ -1,0 +1,170 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveCaretFromSelection, stepTrailNodes } from '../src/core';
+
+describe('resolveCaretFromSelection', () => {
+  it('falls back to previous char bounding rect when collapsed TextNode getClientRects is empty', () => {
+    const textNode = { nodeType: 3, textContent: 'hello' } as unknown as Node;
+
+    const baseRange = {
+      startContainer: textNode,
+      startOffset: 5,
+      collapse() {},
+      cloneRange() {
+        return {
+          startContainer: textNode,
+          startOffset: 5,
+          collapse() {},
+          getClientRects() {
+            return [] as unknown as DOMRectList;
+          },
+          getBoundingClientRect() {
+            return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } as DOMRect;
+          },
+        } as unknown as Range;
+      },
+    } as unknown as Range;
+
+    const sel = {
+      rangeCount: 1,
+      getRangeAt: () => baseRange,
+    };
+
+    let measuredStart = -1;
+    let measuredEnd = -1;
+    const createMockRange = () =>
+      ({
+        setStart(_node: Node, s: number) {
+          measuredStart = s;
+        },
+        setEnd(_node: Node, e: number) {
+          measuredEnd = e;
+        },
+        getBoundingClientRect() {
+          return {
+            left: 200,
+            right: 212,
+            top: 500,
+            bottom: 520,
+            width: 12,
+            height: 20,
+          } as DOMRect;
+        },
+      }) as unknown as Range;
+
+    const caret = resolveCaretFromSelection(sel, createMockRange);
+    assert.deepEqual(caret, { x: 212, y: 510, height: 20 });
+    assert.equal(measuredStart, 4);
+    assert.equal(measuredEnd, 5);
+  });
+
+  it('uses first char left edge when offset is 0 in non-empty TextNode', () => {
+    const textNode = { nodeType: 3, textContent: 'abc' } as unknown as Node;
+    const baseRange = {
+      cloneRange() {
+        return {
+          startContainer: textNode,
+          startOffset: 0,
+          collapse() {},
+          getClientRects() {
+            return [] as unknown as DOMRectList;
+          },
+          getBoundingClientRect() {
+            return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } as DOMRect;
+          },
+        } as unknown as Range;
+      },
+    } as unknown as Range;
+
+    const sel = { rangeCount: 1, getRangeAt: () => baseRange };
+    const createMockRange = () =>
+      ({
+        setStart() {},
+        setEnd() {},
+        getBoundingClientRect() {
+          return {
+            left: 120,
+            right: 130,
+            top: 400,
+            bottom: 418,
+            width: 10,
+            height: 18,
+          } as DOMRect;
+        },
+      }) as unknown as Range;
+
+    const caret = resolveCaretFromSelection(sel, createMockRange);
+    assert.deepEqual(caret, { x: 120, y: 409, height: 18 });
+  });
+
+  it('measures TextNode child when startContainer is a Quill paragraph Element', () => {
+    const textChild = { nodeType: 3, textContent: 'world' } as unknown as Node;
+    const pElem = {
+      nodeType: 1,
+      tagName: 'P',
+      childNodes: [textChild],
+      getBoundingClientRect() {
+        return { left: 50, top: 500, width: 400, height: 22 } as DOMRect;
+      },
+    } as unknown as Element;
+
+    const baseRange = {
+      cloneRange() {
+        return {
+          startContainer: pElem,
+          startOffset: 1,
+          collapse() {},
+          getClientRects() {
+            return [] as unknown as DOMRectList;
+          },
+          getBoundingClientRect() {
+            return { left: 0, top: 0, width: 0, height: 0 } as DOMRect;
+          },
+        } as unknown as Range;
+      },
+    } as unknown as Range;
+
+    let startIdx = -1;
+    let endIdx = -1;
+    const sel = { rangeCount: 1, getRangeAt: () => baseRange };
+    const createMockRange = () =>
+      ({
+        setStart(_node: Node, s: number) {
+          startIdx = s;
+        },
+        setEnd(_node: Node, e: number) {
+          endIdx = e;
+        },
+        getBoundingClientRect() {
+          return {
+            left: 300,
+            right: 314,
+            top: 500,
+            bottom: 520,
+            width: 14,
+            height: 20,
+          } as DOMRect;
+        },
+      }) as unknown as Range;
+
+    const caret = resolveCaretFromSelection(sel, createMockRange);
+    assert.deepEqual(caret, { x: 314, y: 510, height: 20 });
+    assert.equal(startIdx, 4);
+    assert.equal(endIdx, 5);
+  });
+});
+
+describe('stepTrailNodes', () => {
+  it('decays alpha and removes faded nodes', () => {
+    const next = stepTrailNodes(
+      [
+        { x: 10, y: 20, height: 18, alpha: 0.04 },
+        { x: 20, y: 20, height: 18, alpha: 0.5 },
+      ],
+      0.05
+    );
+    assert.equal(next.length, 1);
+    assert.equal(next[0].x, 20);
+    assert.ok(Math.abs(next[0].alpha - 0.45) < 1e-6);
+  });
+});

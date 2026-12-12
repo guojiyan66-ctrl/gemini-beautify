@@ -1,0 +1,153 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DOWNLOAD_APP_HIDDEN_VALUE,
+  HIDDEN_ATTR,
+  getVisibleLabel,
+  isDownloadAppElement,
+  syncDownloadAppVisibility,
+} from '../src/core';
+
+interface MockNode {
+  nodeType: number;
+  textContent: string | null;
+  tagName?: string;
+  attrs?: Map<string, string>;
+  childNodes: MockNode[];
+  children?: MockNode[];
+  parentElement?: MockNode | null;
+  closestSelectorMatch?: string | null;
+  getAttribute?(name: string): string | null;
+  setAttribute?(name: string, value: string): void;
+  removeAttribute?(name: string): void;
+  closest?(selector: string): MockNode | null;
+}
+
+function makeText(text: string): MockNode {
+  return { nodeType: 3, textContent: text, childNodes: [] };
+}
+
+function makeEl(
+  tagName: string,
+  options: {
+    attrs?: Record<string, string>;
+    children?: MockNode[];
+    inProtected?: boolean;
+  } = {}
+): MockNode {
+  const attrs = new Map<string, string>(Object.entries(options.attrs ?? {}));
+  const childNodes = options.children ?? [];
+  const elem: MockNode = {
+    nodeType: 1,
+    tagName: tagName.toUpperCase(),
+    textContent: null,
+    attrs,
+    childNodes,
+    children: childNodes.filter((c) => c.nodeType === 1),
+    parentElement: null,
+    closestSelectorMatch: options.inProtected ? '#protected' : null,
+    getAttribute(name: string) {
+      return attrs.get(name) ?? null;
+    },
+    setAttribute(name: string, value: string) {
+      attrs.set(name, value);
+    },
+    removeAttribute(name: string) {
+      attrs.delete(name);
+    },
+    closest() {
+      return options.inProtected ? elem : null;
+    },
+  };
+  for (const child of childNodes) {
+    if (child.nodeType === 1) {
+      child.parentElement = elem;
+    }
+  }
+  return elem;
+}
+
+describe('getVisibleLabel & isDownloadAppElement', () => {
+  it('ignores MAT-ICON ligature text and matches 下载应用 button', () => {
+    const btn = makeEl('button', {
+      children: [
+        makeEl('mat-icon', { children: [makeText('download')] }),
+        makeEl('span', { children: [makeText(' 下载应用 ')] }),
+      ],
+    });
+
+    assert.equal(getVisibleLabel(btn as unknown as Element), '下载应用');
+    assert.equal(isDownloadAppElement(btn as unknown as Element), true);
+  });
+
+  it('ignores google-symbols / material-symbols spans and ligature prefixes', () => {
+    const symbolBtn = makeEl('button', {
+      children: [
+        makeEl('span', {
+          attrs: { class: 'google-symbols notranslate' },
+          children: [makeText('download')],
+        }),
+        makeEl('span', { children: [makeText('下载应用')] }),
+      ],
+    });
+    const ligatureBtn = makeEl('button', {
+      children: [makeText('download 下载应用')],
+    });
+
+    assert.equal(getVisibleLabel(symbolBtn as unknown as Element), '下载应用');
+    assert.equal(isDownloadAppElement(symbolBtn as unknown as Element), true);
+    assert.equal(isDownloadAppElement(ligatureBtn as unknown as Element), true);
+  });
+
+  it('matches English Get app aria-label and ignores unrelated buttons', () => {
+    const getAppBtn = makeEl('a', {
+      attrs: { 'aria-label': 'Get app' },
+      children: [makeEl('span', { children: [makeText('Get app')] })],
+    });
+    const chatBtn = makeEl('button', {
+      children: [makeEl('span', { children: [makeText('发起新对话')] })],
+    });
+
+    assert.equal(isDownloadAppElement(getAppBtn as unknown as Element), true);
+    assert.equal(isDownloadAppElement(chatBtn as unknown as Element), false);
+  });
+
+  it('never matches elements inside protected chat or panel regions', () => {
+    const quotedBtn = makeEl('button', {
+      children: [makeText('下载应用')],
+      inProtected: true,
+    });
+    assert.equal(isDownloadAppElement(quotedBtn as unknown as Element), false);
+  });
+});
+
+describe('syncDownloadAppVisibility', () => {
+  it('tags single-child custom wrapper and restores attributes when disabled', () => {
+    const btn = makeEl('button', {
+      children: [
+        makeEl('svg', { children: [makeText('icon')] }),
+        makeEl('span', { children: [makeText('下载应用')] }),
+      ],
+    });
+    const wrapper = makeEl('download-app-cta', { children: [btn] });
+    const allElements = [wrapper, btn];
+
+    const mockRoot = {
+      querySelectorAll(selector: string) {
+        if (selector === '*') return allElements;
+        if (selector.includes(HIDDEN_ATTR)) {
+          return allElements.filter(
+            (n) => n.getAttribute?.(HIDDEN_ATTR) === DOWNLOAD_APP_HIDDEN_VALUE
+          );
+        }
+        return [btn];
+      },
+    } as unknown as ParentNode;
+
+    syncDownloadAppVisibility(true, mockRoot);
+    assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), DOWNLOAD_APP_HIDDEN_VALUE);
+
+    syncDownloadAppVisibility(false, mockRoot);
+    assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), null);
+  });
+});
