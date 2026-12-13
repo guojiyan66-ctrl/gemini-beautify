@@ -10,6 +10,7 @@ import {
   syncStreamingTag,
 } from './core';
 import {
+  bindWallpaperToTheme,
   getActiveWallpaperUrl,
   loadConfigAndMigrateWallpaper,
   loadWallpaperAsync,
@@ -20,6 +21,7 @@ import {
   saveWallpaper,
   saveWallpaperLibrary,
   selectWallpaperPreset,
+  syncLibraryForTheme,
   upsertWallpaperPreset,
 } from './storage';
 import { buildThemeCss } from './styles';
@@ -30,7 +32,12 @@ function bootstrap(): void {
   const initial = loadConfigAndMigrateWallpaper();
   let config: BeautifyConfig = initial.config;
   let wallpaperDataUrl: string = initial.syncWallpaper;
-  let galleryState: WallpaperLibraryState = { presets: [], activeId: null };
+  let galleryState: WallpaperLibraryState = {
+    presets: [],
+    activeId: null,
+    themeBindings: {},
+    auroraMode: false,
+  };
   let wallpaperModified = false;
 
   const shouldHideTopDistractions = (): boolean => config.enabled && config.zenPreset !== 'off';
@@ -77,9 +84,22 @@ function bootstrap(): void {
   const panel = createPanelController({
     getConfig: () => config,
     updateConfig: (patch) => {
+      const prevTheme = config.theme;
       config = sanitizeConfig({ ...config, ...patch });
       saveConfig(config);
+      if (patch.theme && patch.theme !== prevTheme) {
+        const synced = syncLibraryForTheme(galleryState, config.theme);
+        if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
+          galleryState = synced.library;
+          wallpaperDataUrl = synced.activeUrl;
+          void saveWallpaper(synced.activeUrl);
+          void saveWallpaperLibrary(synced.library);
+        }
+      }
       applyTheme();
+      if (patch.theme && patch.theme !== prevTheme) {
+        panel.refreshWallpaperStatus();
+      }
     },
     getWallpaper: () => wallpaperDataUrl,
     getWallpaperLibrary: () => galleryState,
@@ -96,6 +116,19 @@ function bootstrap(): void {
       await libraryReady;
       const next = selectWallpaperPreset(galleryState, id);
       return persistLibraryChange(next.library, next.activeUrl);
+    },
+    bindWallpaperTheme: async (presetId, themeId) => {
+      await libraryReady;
+      const next = bindWallpaperToTheme(galleryState, presetId, themeId, config.theme);
+      return persistLibraryChange(next.library, next.activeUrl);
+    },
+    activatePresetWallpaperMode: async () => {
+      await libraryReady;
+      const synced = syncLibraryForTheme(galleryState, config.theme, true);
+      if (!synced.changed && synced.activeUrl === wallpaperDataUrl) {
+        return { ok: true, via: 'memory' };
+      }
+      return persistLibraryChange(synced.library, synced.activeUrl);
     },
     removeWallpaperFromLibrary: async (id) => {
       await libraryReady;
@@ -116,9 +149,10 @@ function bootstrap(): void {
     }
     const loadedLib = await loadWallpaperLibrary(seedUrl);
     if (!wallpaperModified) {
-      galleryState = loadedLib;
-      const libActiveUrl = getActiveWallpaperUrl(loadedLib);
-      if (libActiveUrl && !wallpaperDataUrl) {
+      const synced = syncLibraryForTheme(loadedLib, config.theme);
+      galleryState = synced.library;
+      const libActiveUrl = getActiveWallpaperUrl(synced.library);
+      if (libActiveUrl !== wallpaperDataUrl) {
         wallpaperDataUrl = libActiveUrl;
         applyTheme();
       }

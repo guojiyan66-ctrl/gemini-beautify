@@ -384,6 +384,62 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       color: ${muted};
       flex-shrink: 0;
     }
+    .gallery-theme-bar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+    }
+    .gallery-theme-chip {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 4px 3px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${muted};
+      font-size: 10.5px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+    .gallery-theme-chip:hover { background: ${btnHover}; color: ${text}; }
+    .gallery-theme-chip.bound {
+      border-color: ${activeBorder};
+      color: ${text};
+    }
+    .gallery-theme-chip.active {
+      background: ${activeBg};
+      border-color: ${accent};
+      color: ${text};
+      font-weight: 600;
+    }
+    .gallery-theme-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .gallery-bind {
+      width: 100%;
+      padding: 4px 6px;
+      border: none;
+      border-top: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.55);
+      color: ${text};
+      font-size: 10.5px;
+      outline: none;
+      cursor: pointer;
+    }
+    .gallery-bind.matched {
+      color: ${accent};
+      font-weight: 600;
+    }
+    .gallery-bind option {
+      background: #121624;
+      color: #eef2ff;
+    }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;

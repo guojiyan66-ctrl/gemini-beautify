@@ -38,6 +38,11 @@ export interface PanelDependencies {
     bytes: number;
   }): Promise<{ ok: boolean; reason?: 'invalid' | 'full'; via?: string }>;
   selectWallpaperFromLibrary(id: string | null): Promise<{ ok: boolean; via: string }>;
+  bindWallpaperTheme(
+    presetId: string,
+    themeId: ThemeId | null
+  ): Promise<{ ok: boolean; via: string }>;
+  activatePresetWallpaperMode(): Promise<{ ok: boolean; via: string }>;
   removeWallpaperFromLibrary(id: string): Promise<{ ok: boolean; via: string }>;
 }
 
@@ -90,13 +95,17 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
   function getActiveWallpaperLabel(): string {
     const lib = deps.getWallpaperLibrary();
+    if (lib.auroraMode || !deps.getWallpaper()) {
+      return '当前使用主题极光渐变背景';
+    }
     const active = lib.activeId ? lib.presets.find((p) => p.id === lib.activeId) : null;
     if (active) return `当前壁纸：${active.name}`;
-    return deps.getWallpaper() ? '当前已应用本地自定义壁纸' : '当前使用主题极光渐变背景';
+    return '当前已应用自定义预设壁纸';
   }
 
   function refreshWallpaperStatus(): void {
-    if (statusElRef && statusElRef.className === 'status') {
+    if (statusElRef) {
+      statusElRef.className = 'status';
       statusElRef.textContent = getActiveWallpaperLabel();
     }
     refreshGalleryRef?.();
@@ -413,41 +422,103 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       multiple: '',
       style: { display: 'none' },
     });
-    const uploadBtn = el('button', { class: 'btn', onClick: () => fileInput.click() }, [
-      '上传壁纸',
-    ]);
-    const galleryBtn = el('button', { class: 'btn btn-accent' }, ['壁纸库']);
-    const clearWallBtn = el('button', { class: 'btn' }, ['恢复极光']);
+    const presetWallBtn = el('button', { class: 'btn' }, ['预设壁纸']);
+    const auroraBgBtn = el('button', { class: 'btn' }, ['极光背景']);
 
     const galleryTitle = el('span', { class: 'title' }, [
-      `✦ 壁纸预设库 (0/${MAX_WALLPAPER_PRESETS})`,
+      `✦ 预设壁纸 (0/${MAX_WALLPAPER_PRESETS})`,
     ]);
     const closeGalleryBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
     const galleryAddBtn = el('button', { class: 'btn btn-accent', onClick: () => fileInput.click() }, [
       '+ 添加壁纸',
     ]);
-    const galleryAuroraBtn = el('button', { class: 'btn' }, ['使用极光背景']);
+    const galleryThemeBar = el('div', { class: 'gallery-theme-bar' });
     const galleryGrid = el('div', { class: 'gallery-grid' });
 
     const galleryWin = el('div', { class: 'gallery-win' }, [
       el('div', { class: 'header' }, [galleryTitle, closeGalleryBtn]),
-      el('div', { class: 'btn-row' }, [galleryAddBtn, galleryAuroraBtn]),
+      el('div', { class: 'btn-row' }, [galleryAddBtn]),
+      galleryThemeBar,
       galleryGrid,
       galleryStatusEl,
     ]);
     galleryWinRef = galleryWin;
 
+    const THEME_SHORT_NAMES: Record<ThemeId, string> = {
+      woodfish: '彩云',
+      'emerald-abyss': '翡翠',
+      'velvet-crimson': '绯夜',
+      'sakura-twilight': '樱夜',
+      'cyber-grid': '赛博',
+    };
+
+    const THEME_FULL_NAMES: Record<ThemeId, string> = {
+      woodfish: '彩云流光',
+      'emerald-abyss': '翡翠极昼',
+      'velvet-crimson': '绯夜魅影',
+      'sakura-twilight': '樱吹雪夜',
+      'cyber-grid': '赛博霓虹',
+    };
+
+    const syncThemeButtonsUI = (activeTheme: ThemeId) => {
+      (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(([k, b]) => {
+        b.className = `theme-btn${k === activeTheme ? ' active' : ''}`;
+      });
+    };
+
     const renderGallery = () => {
       const lib = deps.getWallpaperLibrary();
-      galleryBtn.textContent =
-        lib.presets.length > 0 ? `壁纸库 (${lib.presets.length})` : '壁纸库';
-      galleryTitle.textContent = `✦ 壁纸预设库 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
+      const currentTheme = deps.getConfig().theme;
+      const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
+
+      presetWallBtn.textContent =
+        lib.presets.length > 0 ? `预设壁纸 (${lib.presets.length})` : '预设壁纸';
+      presetWallBtn.className = `btn${!isAuroraActive ? ' btn-accent' : ''}`;
+      auroraBgBtn.className = `btn${isAuroraActive ? ' btn-accent' : ''}`;
+
+      galleryTitle.textContent = `✦ 预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
+      galleryThemeBar.textContent = '';
+
+      for (const theme of Object.values(THEMES)) {
+        const isCurrent = theme.id === currentTheme;
+        const isBound = Boolean(
+          lib.themeBindings[theme.id] &&
+            lib.presets.some((p) => p.id === lib.themeBindings[theme.id])
+        );
+        const chip = el(
+          'button',
+          {
+            class: `gallery-theme-chip${isBound ? ' bound' : ''}${isCurrent ? ' active' : ''}`,
+            title: `${THEME_FULL_NAMES[theme.id]}${isBound ? '（已匹配壁纸）' : '（未匹配壁纸）'}`,
+            onClick: () => {
+              deps.updateConfig({ theme: theme.id });
+              syncThemeButtonsUI(theme.id);
+              refreshTheme();
+              renderGallery();
+              setStatus(getActiveWallpaperLabel(), 'neutral');
+              setGalleryStatus(
+                isBound
+                  ? `已切换「${THEME_FULL_NAMES[theme.id]}」并自动应用匹配壁纸`
+                  : `已切换「${THEME_FULL_NAMES[theme.id]}」（尚未单独匹配壁纸）`,
+                'neutral'
+              );
+            },
+          },
+          [
+            el('span', { class: 'gallery-theme-dot', style: { background: theme.accent } }),
+            THEME_SHORT_NAMES[theme.id],
+            isBound ? '✓' : '',
+          ]
+        );
+        galleryThemeBar.appendChild(chip);
+      }
+
       galleryGrid.textContent = '';
 
       if (lib.presets.length === 0) {
         galleryGrid.appendChild(
           el('div', { class: 'gallery-empty' }, [
-            `暂无保存的壁纸预设。\n点击「+ 添加壁纸」可存入多张常用壁纸（最多 ${MAX_WALLPAPER_PRESETS} 张，支持多选），随时一键切换。`,
+            `暂无保存的壁纸预设。\n点击「+ 添加壁纸」可存入多张壁纸（最多 ${MAX_WALLPAPER_PRESETS} 张，支持多选），并为每个主题分别匹配。`,
           ])
         );
         return;
@@ -456,7 +527,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       for (const preset of lib.presets) {
         const safeUrl = sanitizeWallpaperDataUrl(preset.dataUrl);
         if (!safeUrl) continue;
-        const isActive = preset.id === lib.activeId;
+        const isActive = !lib.auroraMode && preset.id === lib.activeId;
+        const boundTheme =
+          (Object.entries(lib.themeBindings) as Array<[ThemeId, string | undefined]>).find(
+            ([, pid]) => pid === preset.id
+          )?.[0] ?? null;
 
         const delBtn = el(
           'button',
@@ -476,6 +551,39 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           },
           ['✕']
         );
+
+        const bindSelect = el(
+          'select',
+          {
+            class: `gallery-bind${boundTheme ? ' matched' : ''}`,
+            title: '为此壁纸匹配对应主题',
+            onPointerdown: (e: Event) => e.stopPropagation(),
+            onClick: (e: Event) => e.stopPropagation(),
+            onChange: async (e: Event) => {
+              e.stopPropagation();
+              const rawVal = (e.target as HTMLSelectElement).value;
+              const nextTheme = rawVal && rawVal in THEMES ? (rawVal as ThemeId) : null;
+              const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
+              renderGallery();
+              setStatus(getActiveWallpaperLabel(), 'neutral');
+              setGalleryStatus(
+                nextTheme
+                  ? res.ok
+                    ? `已为「${THEME_FULL_NAMES[nextTheme]}」匹配「${preset.name}」`
+                    : '匹配保存失败'
+                  : `已取消「${preset.name}」的主题绑定`,
+                res.ok ? 'ok' : 'err'
+              );
+            },
+          },
+          [
+            el('option', { value: '' }, ['未匹配主题']),
+            ...Object.values(THEMES).map((theme) =>
+              el('option', { value: theme.id }, [`匹配: ${THEME_FULL_NAMES[theme.id]}`])
+            ),
+          ]
+        ) as HTMLSelectElement;
+        bindSelect.value = boundTheme ?? '';
 
         const card = el(
           'div',
@@ -504,6 +612,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
               el('span', { class: 'gallery-name' }, [preset.name]),
               el('span', { class: 'gallery-size' }, [formatBytes(preset.bytes)]),
             ]),
+            bindSelect,
           ]
         );
         galleryGrid.appendChild(card);
@@ -513,7 +622,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     refreshGalleryRef = renderGallery;
     renderGallery();
 
-    galleryBtn.addEventListener('click', () => {
+    presetWallBtn.addEventListener('click', () => {
+      void deps.activatePresetWallpaperMode().then(() => {
+        renderGallery();
+        setStatus(getActiveWallpaperLabel(), 'neutral');
+      });
       renderGallery();
       galleryWin.classList.add('open');
     });
@@ -521,27 +634,22 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       galleryWin.classList.remove('open');
     });
 
-    const handleRestoreAurora = async () => {
-      fileInput.value = '';
-      const res = await deps.selectWallpaperFromLibrary(null);
-      renderGallery();
-      setStatus(
-        res.ok ? '已切回极光渐变背景（壁纸库预设已保留）' : '已切换背景（持久化同步失败）',
-        res.ok ? 'ok' : 'err'
-      );
-      setGalleryStatus(
-        res.ok ? '当前使用主题极光渐变（已存壁纸未删除）' : '持久化同步失败',
-        res.ok ? 'ok' : 'err'
-      );
-    };
-    clearWallBtn.addEventListener('click', () => void handleRestoreAurora());
-    galleryAuroraBtn.addEventListener('click', () => void handleRestoreAurora());
+    auroraBgBtn.addEventListener('click', () => {
+      void (async () => {
+        fileInput.value = '';
+        const res = await deps.selectWallpaperFromLibrary(null);
+        renderGallery();
+        setStatus(
+          res.ok ? '已切回主题极光渐变背景（预设壁纸已保留）' : '已切换背景（持久化同步失败）',
+          res.ok ? 'ok' : 'err'
+        );
+      })();
+    });
 
     fileInput.addEventListener('change', async () => {
       const files = fileInput.files ? Array.from(fileInput.files) : [];
       if (files.length === 0) return;
 
-      uploadBtn.disabled = true;
       galleryAddBtn.disabled = true;
       setStatus(`正在优化并存入 ${files.length} 张壁纸…`);
       setGalleryStatus(`正在处理 ${files.length} 张图片…`);
@@ -597,7 +705,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         setStatus(message, 'err');
         setGalleryStatus(message, 'err');
       } finally {
-        uploadBtn.disabled = false;
         galleryAddBtn.disabled = false;
         fileInput.value = '';
       }
@@ -626,9 +733,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         }
       );
 
-      (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(([k, b]) => {
-        b.className = `theme-btn${k === nextCfg.theme ? ' active' : ''}`;
-      });
+      syncThemeButtonsUI(nextCfg.theme);
 
       widthSlider.sync();
       blurSlider.sync();
@@ -666,7 +771,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
         el('div', { class: 'row' }, [
           el('label', {}, ['自定义背景壁纸']),
-          el('div', { class: 'btn-row' }, [uploadBtn, galleryBtn, clearWallBtn, fileInput]),
+          el('div', { class: 'btn-row' }, [presetWallBtn, auroraBgBtn, fileInput]),
           statusEl,
         ]),
         dimSlider.row,

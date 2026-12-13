@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, MAX_WALLPAPER_PRESETS } from '../src/constants';
 import {
+  bindWallpaperToTheme,
   getActiveWallpaperUrl,
   loadConfigAndMigrateWallpaper,
   removeWallpaperPreset,
@@ -9,6 +10,7 @@ import {
   sanitizeWallpaperDataUrl,
   sanitizeWallpaperLibrary,
   selectWallpaperPreset,
+  syncLibraryForTheme,
   upsertWallpaperPreset,
 } from '../src/storage';
 import type { StorageBackend } from '../src/types';
@@ -166,22 +168,60 @@ describe('wallpaper library management', () => {
     assert.equal(lib.presets.length, 2);
     assert.equal(lib.activeId, add1.preset.id);
 
-    // Selecting null clears active wallpaper (aurora gradient) while keeping presets intact
+    // Selecting null clears active wallpaper (aurora gradient) while keeping presets & bindings intact
     const cleared = selectWallpaperPreset(lib, null);
     lib = cleared.library;
     assert.equal(cleared.activeUrl, '');
     assert.equal(lib.presets.length, 2);
     assert.equal(lib.activeId, null);
+    assert.equal(lib.auroraMode, true);
 
     // Selecting by ID restores it immediately
     const reselected = selectWallpaperPreset(lib, add2.preset.id);
     lib = reselected.library;
     assert.equal(reselected.activeUrl, 'data:image/webp;base64,BBB2');
+    assert.equal(lib.auroraMode, false);
 
     // Deleting active preset clears activeUrl while keeping remaining presets
     const removed = removeWallpaperPreset(lib, add2.preset.id);
     assert.equal(removed.library.presets.length, 1);
     assert.equal(removed.activeUrl, '');
+  });
+
+  it('binds wallpapers 1-to-1 to themes and auto-switches when theme changes', () => {
+    let lib = sanitizeWallpaperLibrary(null);
+    const w1 = upsertWallpaperPreset(lib, { name: 'sunset', dataUrl: 'data:image/png;base64,SUN1' });
+    if (!w1.ok) assert.fail('w1 failed');
+    lib = w1.library;
+    const w2 = upsertWallpaperPreset(lib, { name: 'sakura', dataUrl: 'data:image/png;base64,SAK2' });
+    if (!w2.ok) assert.fail('w2 failed');
+    lib = w2.library;
+
+    // Bind w1 -> woodfish and w2 -> sakura-twilight
+    lib = bindWallpaperToTheme(lib, w1.preset.id, 'woodfish', 'sakura-twilight').library;
+    lib = bindWallpaperToTheme(lib, w2.preset.id, 'sakura-twilight', 'sakura-twilight').library;
+    assert.equal(lib.themeBindings.woodfish, w1.preset.id);
+    assert.equal(lib.themeBindings['sakura-twilight'], w2.preset.id);
+
+    // Switching theme auto-switches active wallpaper to bound preset
+    const toWoodfish = syncLibraryForTheme(lib, 'woodfish');
+    assert.equal(toWoodfish.activeUrl, 'data:image/png;base64,SUN1');
+    assert.equal(toWoodfish.library.activeId, w1.preset.id);
+
+    // Aurora mode stays Aurora across theme switches until exiting Aurora mode
+    const inAurora = selectWallpaperPreset(toWoodfish.library, null).library;
+    const auroraSwitch = syncLibraryForTheme(inAurora, 'sakura-twilight', false);
+    assert.equal(auroraSwitch.activeUrl, '');
+    assert.equal(auroraSwitch.library.auroraMode, true);
+
+    // Exiting Aurora mode immediately restores bound wallpaper for current theme
+    const exitAurora = syncLibraryForTheme(auroraSwitch.library, 'sakura-twilight', true);
+    assert.equal(exitAurora.activeUrl, 'data:image/png;base64,SAK2');
+    assert.equal(exitAurora.library.auroraMode, false);
+
+    // Removing a bound preset cleans up its theme binding cleanly
+    const afterRemove = removeWallpaperPreset(exitAurora.library, w2.preset.id).library;
+    assert.equal(afterRemove.themeBindings['sakura-twilight'], undefined);
   });
 
   it('rejects invalid URLs and enforces max preset capacity', () => {

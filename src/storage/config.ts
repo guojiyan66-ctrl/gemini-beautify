@@ -313,11 +313,25 @@ export function sanitizeWallpaperLibrary(raw: unknown): WallpaperLibraryState {
       ? input.activeId
       : null;
 
-  return { presets, activeId };
+  const themeBindings: Partial<Record<ThemeId, string>> = {};
+  if (input.themeBindings && typeof input.themeBindings === 'object') {
+    for (const [k, v] of Object.entries(input.themeBindings as Record<string, unknown>)) {
+      if (k in THEMES && typeof v === 'string' && presets.some((p) => p.id === v)) {
+        themeBindings[k as ThemeId] = v;
+      }
+    }
+  }
+
+  const auroraMode =
+    typeof input.auroraMode === 'boolean'
+      ? input.auroraMode
+      : activeId === null && presets.length > 0;
+
+  return { presets, activeId, themeBindings, auroraMode };
 }
 
 export function getActiveWallpaperUrl(lib: WallpaperLibraryState): string {
-  if (!lib.activeId) return '';
+  if (lib.auroraMode || !lib.activeId) return '';
   return lib.presets.find((p) => p.id === lib.activeId)?.dataUrl ?? '';
 }
 
@@ -339,7 +353,7 @@ export function upsertWallpaperPreset(
     const nextPresets = lib.presets.map((p) => (p.id === existing.id ? updated : p));
     return {
       ok: true,
-      library: { presets: nextPresets, activeId: existing.id },
+      library: { ...lib, presets: nextPresets, activeId: existing.id, auroraMode: false },
       preset: updated,
       activeUrl: updated.dataUrl,
     };
@@ -364,7 +378,12 @@ export function upsertWallpaperPreset(
 
   return {
     ok: true,
-    library: { presets: [preset, ...lib.presets], activeId: preset.id },
+    library: {
+      ...lib,
+      presets: [preset, ...lib.presets],
+      activeId: preset.id,
+      auroraMode: false,
+    },
     preset,
     activeUrl: preset.dataUrl,
   };
@@ -375,13 +394,19 @@ export function selectWallpaperPreset(
   id: string | null
 ): { library: WallpaperLibraryState; activeUrl: string } {
   if (id === null) {
-    return { library: { presets: lib.presets, activeId: null }, activeUrl: '' };
+    return {
+      library: { ...lib, activeId: null, auroraMode: true },
+      activeUrl: '',
+    };
   }
   const match = lib.presets.find((p) => p.id === id);
   if (!match) {
     return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
   }
-  return { library: { presets: lib.presets, activeId: match.id }, activeUrl: match.dataUrl };
+  return {
+    library: { ...lib, activeId: match.id, auroraMode: false },
+    activeUrl: match.dataUrl,
+  };
 }
 
 export function removeWallpaperPreset(
@@ -389,9 +414,99 @@ export function removeWallpaperPreset(
   id: string
 ): { library: WallpaperLibraryState; activeUrl: string } {
   const nextPresets = lib.presets.filter((p) => p.id !== id);
-  const nextActiveId = lib.activeId === id ? null : lib.activeId;
-  const nextLib: WallpaperLibraryState = { presets: nextPresets, activeId: nextActiveId };
+  const nextBindings: Partial<Record<ThemeId, string>> = {};
+  for (const [k, v] of Object.entries(lib.themeBindings)) {
+    if (v && v !== id) {
+      nextBindings[k as ThemeId] = v;
+    }
+  }
+  const removedActive = lib.activeId === id;
+  const nextActiveId = removedActive ? null : lib.activeId;
+  const nextLib: WallpaperLibraryState = {
+    presets: nextPresets,
+    activeId: nextActiveId,
+    themeBindings: nextBindings,
+    auroraMode: removedActive ? nextPresets.length > 0 : lib.auroraMode,
+  };
   return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
+}
+
+export function bindWallpaperToTheme(
+  lib: WallpaperLibraryState,
+  presetId: string,
+  themeId: ThemeId | null,
+  currentTheme?: ThemeId
+): { library: WallpaperLibraryState; activeUrl: string } {
+  const presetExists = lib.presets.some((p) => p.id === presetId);
+  if (!presetExists) {
+    return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
+  }
+
+  const nextBindings: Partial<Record<ThemeId, string>> = {};
+  for (const [k, v] of Object.entries(lib.themeBindings)) {
+    if (v && v !== presetId && k !== themeId) {
+      nextBindings[k as ThemeId] = v;
+    }
+  }
+  if (themeId !== null) {
+    nextBindings[themeId] = presetId;
+  }
+
+  const shouldActivateNow = Boolean(currentTheme && nextBindings[currentTheme] === presetId);
+  const nextLib: WallpaperLibraryState = {
+    ...lib,
+    themeBindings: nextBindings,
+    activeId: shouldActivateNow ? presetId : lib.activeId,
+    auroraMode: shouldActivateNow ? false : lib.auroraMode,
+  };
+  return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
+}
+
+export function syncLibraryForTheme(
+  lib: WallpaperLibraryState,
+  themeId: ThemeId,
+  forceExitAurora = false
+): { library: WallpaperLibraryState; activeUrl: string; changed: boolean } {
+  const nextAurora = forceExitAurora ? false : lib.auroraMode;
+  if (nextAurora) {
+    const nextLib = { ...lib, auroraMode: true };
+    return {
+      library: nextLib,
+      activeUrl: '',
+      changed: nextAurora !== lib.auroraMode,
+    };
+  }
+
+  const boundId = lib.themeBindings[themeId];
+  if (boundId && lib.presets.some((p) => p.id === boundId)) {
+    const nextLib: WallpaperLibraryState = {
+      ...lib,
+      activeId: boundId,
+      auroraMode: false,
+    };
+    return {
+      library: nextLib,
+      activeUrl: getActiveWallpaperUrl(nextLib),
+      changed: nextLib.activeId !== lib.activeId || nextLib.auroraMode !== lib.auroraMode,
+    };
+  }
+
+  const fallbackId =
+    lib.activeId && lib.presets.some((p) => p.id === lib.activeId)
+      ? lib.activeId
+      : forceExitAurora && lib.presets.length > 0
+        ? lib.presets[0].id
+        : null;
+  const nextLib: WallpaperLibraryState = {
+    ...lib,
+    activeId: fallbackId,
+    auroraMode: false,
+  };
+  return {
+    library: nextLib,
+    activeUrl: getActiveWallpaperUrl(nextLib),
+    changed: nextLib.activeId !== lib.activeId || nextLib.auroraMode !== lib.auroraMode,
+  };
 }
 
 export async function saveWallpaperLibrary(
@@ -439,8 +554,8 @@ export async function loadWallpaperLibrary(
   const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
   if (safeCurrent) {
     const existing = lib.presets.find((p) => p.dataUrl === safeCurrent);
-    if (existing && lib.activeId !== existing.id) {
-      lib = { presets: lib.presets, activeId: existing.id };
+    if (existing && (lib.activeId !== existing.id || lib.auroraMode)) {
+      lib = { ...lib, activeId: existing.id, auroraMode: false };
       void saveWallpaperLibrary(lib);
     } else if (!existing && lib.presets.length < MAX_WALLPAPER_PRESETS) {
       const added = upsertWallpaperPreset(lib, { name: '当前壁纸', dataUrl: safeCurrent });

@@ -70,6 +70,8 @@ export interface WallpaperPreset {
 export interface WallpaperLibraryState {
   presets: WallpaperPreset[];
   activeId: string | null;
+  themeBindings: Partial<Record<ThemeId, string>>;
+  auroraMode: boolean;
 }
 
 export interface StorageBackend {

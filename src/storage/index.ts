@@ -7,6 +7,8 @@ export {
   upsertWallpaperPreset,
   selectWallpaperPreset,
   removeWallpaperPreset,
+  bindWallpaperToTheme,
+  syncLibraryForTheme,
   createDefaultBackend,
   loadConfigAndMigrateWallpaper,
   saveConfig,
