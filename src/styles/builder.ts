@@ -402,6 +402,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
 
     code-block,
     .code-block:not(code-block *) {
+      display: block !important;
       background: var(--ga-code-bg) !important;
       backdrop-filter: ${codeGlass} !important;
       -webkit-backdrop-filter: ${codeGlass} !important;
@@ -415,15 +416,40 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
     }
 
+    code-block::before,
+    code-block::after,
+    code-block .code-block::before,
+    code-block .code-block::after {
+      content: none !important;
+      display: none !important;
+    }
+
     code-block:hover,
     .code-block:not(code-block *):hover {
       border-color: var(--ga-border-hover) !important;
+    }
+
+    code-block > :not(.code-block-decoration):not(pre),
+    code-block .code-block,
+    code-block .code-block-internal-container,
+    code-block .formatted-code-block-internal-container,
+    .code-block .formatted-code-block-internal-container {
+      background: transparent !important;
+      background-color: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
     }
 
     code-block .code-block-decoration,
     .code-block .code-block-decoration {
       border-bottom: 1px solid var(--ga-border) !important;
       background: rgba(255, 255, 255, 0.03) !important;
+      margin: 0 !important;
       padding: 8px 14px !important;
       min-height: 36px !important;
       color: var(--ga-text-muted) !important;
@@ -451,10 +477,6 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       background: rgba(255, 255, 255, 0.08) !important;
     }
 
-    code-block .code-block,
-    code-block .code-block-internal-container,
-    code-block .formatted-code-block-internal-container,
-    .code-block .formatted-code-block-internal-container,
     code-block pre,
     .code-block pre,
     code-block code,
@@ -467,6 +489,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       border-radius: 0 !important;
       box-shadow: none !important;
       margin: 0 !important;
+      padding: 0 !important;
     }
 
     code-block pre,

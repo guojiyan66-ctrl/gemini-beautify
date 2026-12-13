@@ -140,6 +140,7 @@ describe('buildThemeCss', () => {
     const css = buildThemeCss({ ...DEFAULT_CONFIG, rainbowText: true });
     assert.match(css, /\.md-has-block-component:has\(code-block\)/);
     assert.match(css, /code-block,\s*\.code-block:not\(code-block \*\)/);
+    assert.match(css, /code-block > :not\(\.code-block-decoration\):not\(pre\)/);
     assert.match(css, /code-block \.code-block/);
     assert.match(css, /\.formatted-code-block-internal-container/);
     assert.match(css, /\.code-block-decoration > :not\(\.buttons\):not\(button\):not\(mat-icon\)/);
