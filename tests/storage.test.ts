@@ -1,10 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG } from '../src/constants';
+import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, MAX_WALLPAPER_PRESETS } from '../src/constants';
 import {
+  getActiveWallpaperUrl,
   loadConfigAndMigrateWallpaper,
+  removeWallpaperPreset,
   sanitizeConfig,
   sanitizeWallpaperDataUrl,
+  sanitizeWallpaperLibrary,
+  selectWallpaperPreset,
+  upsertWallpaperPreset,
 } from '../src/storage';
 import type { StorageBackend } from '../src/types';
 
@@ -119,5 +124,85 @@ describe('sanitizeWallpaperDataUrl', () => {
     assert.equal(sanitizeWallpaperDataUrl('data:image/png;base64,abc"),url(evil'), '');
     assert.equal(sanitizeWallpaperDataUrl('javascript:alert(1)'), '');
     assert.equal(sanitizeWallpaperDataUrl('https://example.com/a.png'), '');
+  });
+});
+
+describe('wallpaper library management', () => {
+  it('upserts, deduplicates, selects, and removes presets without losing other presets on aurora reset', () => {
+    let lib = sanitizeWallpaperLibrary(null);
+    assert.equal(lib.presets.length, 0);
+    assert.equal(lib.activeId, null);
+
+    const add1 = upsertWallpaperPreset(lib, {
+      name: 'asuka.png',
+      dataUrl: 'data:image/png;base64,AAA1',
+      bytes: 1200,
+    });
+    assert.equal(add1.ok, true);
+    if (!add1.ok) assert.fail('expected add1 ok');
+    lib = add1.library;
+    assert.equal(add1.preset.name, 'asuka');
+    assert.equal(getActiveWallpaperUrl(lib), 'data:image/png;base64,AAA1');
+
+    const add2 = upsertWallpaperPreset(lib, {
+      name: 'night-sky.webp',
+      dataUrl: 'data:image/webp;base64,BBB2',
+      bytes: 2400,
+    });
+    assert.equal(add2.ok, true);
+    if (!add2.ok) assert.fail('expected add2 ok');
+    lib = add2.library;
+    assert.equal(lib.presets.length, 2);
+    assert.equal(lib.activeId, add2.preset.id);
+
+    // Duplicate dataUrl re-selects existing preset instead of creating a duplicate
+    const dup = upsertWallpaperPreset(lib, {
+      name: 'asuka-renamed.png',
+      dataUrl: 'data:image/png;base64,AAA1',
+    });
+    assert.equal(dup.ok, true);
+    if (!dup.ok) assert.fail('expected dup ok');
+    lib = dup.library;
+    assert.equal(lib.presets.length, 2);
+    assert.equal(lib.activeId, add1.preset.id);
+
+    // Selecting null clears active wallpaper (aurora gradient) while keeping presets intact
+    const cleared = selectWallpaperPreset(lib, null);
+    lib = cleared.library;
+    assert.equal(cleared.activeUrl, '');
+    assert.equal(lib.presets.length, 2);
+    assert.equal(lib.activeId, null);
+
+    // Selecting by ID restores it immediately
+    const reselected = selectWallpaperPreset(lib, add2.preset.id);
+    lib = reselected.library;
+    assert.equal(reselected.activeUrl, 'data:image/webp;base64,BBB2');
+
+    // Deleting active preset clears activeUrl while keeping remaining presets
+    const removed = removeWallpaperPreset(lib, add2.preset.id);
+    assert.equal(removed.library.presets.length, 1);
+    assert.equal(removed.activeUrl, '');
+  });
+
+  it('rejects invalid URLs and enforces max preset capacity', () => {
+    let lib = sanitizeWallpaperLibrary(null);
+    const bad = upsertWallpaperPreset(lib, { name: 'bad', dataUrl: 'https://evil.test/x.png' });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) assert.equal(bad.reason, 'invalid');
+
+    for (let i = 0; i < MAX_WALLPAPER_PRESETS; i += 1) {
+      const res = upsertWallpaperPreset(lib, {
+        name: `wall-${i}`,
+        dataUrl: `data:image/png;base64,IMG${i}`,
+      });
+      assert.equal(res.ok, true);
+      if (res.ok) lib = res.library;
+    }
+    const overflow = upsertWallpaperPreset(lib, {
+      name: 'extra',
+      dataUrl: 'data:image/png;base64,EXTRA',
+    });
+    assert.equal(overflow.ok, false);
+    if (!overflow.ok) assert.equal(overflow.reason, 'full');
   });
 });

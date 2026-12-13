@@ -10,20 +10,27 @@ import {
   syncStreamingTag,
 } from './core';
 import {
+  getActiveWallpaperUrl,
   loadConfigAndMigrateWallpaper,
   loadWallpaperAsync,
+  loadWallpaperLibrary,
+  removeWallpaperPreset,
   sanitizeConfig,
   saveConfig,
   saveWallpaper,
+  saveWallpaperLibrary,
+  selectWallpaperPreset,
+  upsertWallpaperPreset,
 } from './storage';
 import { buildThemeCss } from './styles';
-import type { BeautifyConfig } from './types';
+import type { BeautifyConfig, WallpaperLibraryState } from './types';
 import { createPanelController, createTocController } from './ui';
 
 function bootstrap(): void {
   const initial = loadConfigAndMigrateWallpaper();
   let config: BeautifyConfig = initial.config;
   let wallpaperDataUrl: string = initial.syncWallpaper;
+  let galleryState: WallpaperLibraryState = { presets: [], activeId: null };
   let wallpaperModified = false;
 
   const shouldHideTopDistractions = (): boolean => config.enabled && config.zenPreset !== 'off';
@@ -47,6 +54,26 @@ function bootstrap(): void {
     toc.refresh();
   };
 
+  let libraryReady: Promise<void> = Promise.resolve();
+
+  const persistLibraryChange = async (
+    nextLib: WallpaperLibraryState,
+    nextUrl: string
+  ): Promise<{ ok: boolean; via: string }> => {
+    wallpaperModified = true;
+    galleryState = nextLib;
+    wallpaperDataUrl = nextUrl;
+    applyTheme();
+    const [wallRes, libRes] = await Promise.all([
+      saveWallpaper(nextUrl),
+      saveWallpaperLibrary(nextLib),
+    ]);
+    return {
+      ok: wallRes.ok || libRes.ok,
+      via: libRes.ok ? libRes.via : wallRes.via,
+    };
+  };
+
   const panel = createPanelController({
     getConfig: () => config,
     updateConfig: (patch) => {
@@ -55,13 +82,50 @@ function bootstrap(): void {
       applyTheme();
     },
     getWallpaper: () => wallpaperDataUrl,
-    setWallpaper: async (dataUrl) => {
-      wallpaperModified = true;
-      wallpaperDataUrl = dataUrl;
-      applyTheme();
-      return saveWallpaper(dataUrl);
+    getWallpaperLibrary: () => galleryState,
+    addWallpaperToLibrary: async (input) => {
+      await libraryReady;
+      const added = upsertWallpaperPreset(galleryState, input);
+      if (!added.ok) {
+        return { ok: false, reason: added.reason };
+      }
+      const res = await persistLibraryChange(added.library, added.activeUrl);
+      return { ok: res.ok, via: res.via };
+    },
+    selectWallpaperFromLibrary: async (id) => {
+      await libraryReady;
+      const next = selectWallpaperPreset(galleryState, id);
+      return persistLibraryChange(next.library, next.activeUrl);
+    },
+    removeWallpaperFromLibrary: async (id) => {
+      await libraryReady;
+      const next = removeWallpaperPreset(galleryState, id);
+      return persistLibraryChange(next.library, next.activeUrl);
     },
   });
+
+  const hydrateLibrary = async (): Promise<void> => {
+    let seedUrl = wallpaperDataUrl;
+    if (!seedUrl) {
+      const legacyUrl = await loadWallpaperAsync();
+      if (legacyUrl && !wallpaperDataUrl && !wallpaperModified) {
+        seedUrl = legacyUrl;
+        wallpaperDataUrl = legacyUrl;
+        applyTheme();
+      }
+    }
+    const loadedLib = await loadWallpaperLibrary(seedUrl);
+    if (!wallpaperModified) {
+      galleryState = loadedLib;
+      const libActiveUrl = getActiveWallpaperUrl(loadedLib);
+      if (libActiveUrl && !wallpaperDataUrl) {
+        wallpaperDataUrl = libActiveUrl;
+        applyTheme();
+      }
+    }
+    panel.refreshWallpaperStatus();
+  };
+  libraryReady = hydrateLibrary();
 
   applyTheme();
   observeDomIntegrity(applyTheme, () => {
@@ -79,16 +143,6 @@ function bootstrap(): void {
     getFrameIntervalMs: () => power.getFrameIntervalMs(),
     onPowerSubscribe: (listener) => power.subscribe((snap) => listener(snap.paused)),
   });
-
-  if (!wallpaperDataUrl) {
-    void loadWallpaperAsync().then((loaded) => {
-      if (loaded && !wallpaperDataUrl && !wallpaperModified) {
-        wallpaperDataUrl = loaded;
-        applyTheme();
-        panel.refreshWallpaperStatus();
-      }
-    });
-  }
 
   try {
     if (typeof GM_registerMenuCommand === 'function') {

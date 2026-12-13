@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.7.8
+// @version      1.7.9
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.7.8" : "1.7.8";
+  var APP_VERSION = true ? "1.7.9" : "1.7.9";
   var ZEN_SCHEMES = [
     { id: "off", label: "关闭", description: "保持 Gemini 完整界面元素" },
     {
@@ -34,6 +34,7 @@
   ];
   var CONFIG_STORAGE_KEY = "gemini_aurora_beautify_config_v1";
   var WALLPAPER_STORAGE_KEY = "gemini_aurora_beautify_wallpaper_v1";
+  var GALLERY_STORAGE_KEY = "gemini_aurora_beautify_gallery_v1";
   var STYLE_ELEMENT_ID = "gemini-aurora-beautify-style";
   var UI_HOST_ID = "gemini-aurora-beautify-ui";
   var TOC_HOST_ID = "gemini-aurora-beautify-toc";
@@ -43,6 +44,8 @@
   var IDB_NAME = "gemini_aurora_beautify_db";
   var IDB_STORE = "assets";
   var IDB_WALLPAPER_KEY = "wallpaper";
+  var IDB_GALLERY_KEY = "wallpaper_gallery_v1";
+  var MAX_WALLPAPER_PRESETS = 8;
   var CONFIG_LIMITS = {
     chatWidth: { min: 680, max: 1600, step: 20 },
     blurPx: { min: 0, max: 28, step: 1 },
@@ -1598,32 +1601,30 @@
       req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
     });
   }
-  async function idbGetWallpaper() {
+  async function idbGetValue(key) {
     try {
       const db = await openDb();
       return await new Promise((resolve) => {
         const tx = db.transaction(IDB_STORE, "readonly");
-        const req = tx.objectStore(IDB_STORE).get(IDB_WALLPAPER_KEY);
-        req.onsuccess = () => {
-          resolve(typeof req.result === "string" ? req.result : "");
-        };
-        req.onerror = () => resolve("");
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result ?? null);
+        req.onerror = () => resolve(null);
         tx.oncomplete = () => db.close();
       });
     } catch {
-      return "";
+      return null;
     }
   }
-  async function idbSetWallpaper(dataUrl) {
+  async function idbSetValue(key, value) {
     try {
       const db = await openDb();
       return await new Promise((resolve) => {
         const tx = db.transaction(IDB_STORE, "readwrite");
         const store = tx.objectStore(IDB_STORE);
-        if (dataUrl) {
-          store.put(dataUrl, IDB_WALLPAPER_KEY);
+        if (value === null || value === void 0 || value === "") {
+          store.delete(key);
         } else {
-          store.delete(IDB_WALLPAPER_KEY);
+          store.put(value, key);
         }
         tx.oncomplete = () => {
           db.close();
@@ -1637,6 +1638,20 @@
     } catch {
       return false;
     }
+  }
+  async function idbGetWallpaper() {
+    const val = await idbGetValue(IDB_WALLPAPER_KEY);
+    return typeof val === "string" ? val : "";
+  }
+  async function idbSetWallpaper(dataUrl) {
+    return idbSetValue(IDB_WALLPAPER_KEY, dataUrl || null);
+  }
+  async function idbGetGallery() {
+    return idbGetValue(IDB_GALLERY_KEY);
+  }
+  async function idbSetGallery(lib) {
+    const isEmpty = lib.presets.length === 0 && lib.activeId === null;
+    return idbSetValue(IDB_GALLERY_KEY, isEmpty ? null : lib);
   }
 
   // src/storage/config.ts
@@ -1829,6 +1844,149 @@
     if (gmOk) return { ok: true, via: "GM_storage" };
     if (idbOk) return { ok: true, via: "IndexedDB" };
     return { ok: false, via: "none" };
+  }
+  function estimateDataUrlBytes(dataUrl) {
+    const commaIdx = dataUrl.indexOf(",");
+    if (commaIdx === -1) return dataUrl.length;
+    return Math.max(0, Math.round((dataUrl.length - commaIdx - 1) * 3 / 4));
+  }
+  function cleanPresetName(rawName, fallback = "自定义壁纸") {
+    if (typeof rawName !== "string") return fallback;
+    const trimmed = rawName.replace(/\.[^.]{1,6}$/, "").trim();
+    if (!trimmed) return fallback;
+    return trimmed.slice(0, 36);
+  }
+  function sanitizeWallpaperLibrary(raw) {
+    const input = raw && typeof raw === "object" ? raw : {};
+    const rawPresets = Array.isArray(input.presets) ? input.presets : [];
+    const presets = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    for (const item of rawPresets) {
+      if (presets.length >= MAX_WALLPAPER_PRESETS) break;
+      if (!item || typeof item !== "object") continue;
+      const rec = item;
+      const safeUrl = sanitizeWallpaperDataUrl(rec.dataUrl);
+      if (!safeUrl) continue;
+      const rawId = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `wp-${presets.length + 1}`;
+      if (seenIds.has(rawId)) continue;
+      seenIds.add(rawId);
+      const bytes = typeof rec.bytes === "number" && Number.isFinite(rec.bytes) && rec.bytes >= 0 ? Math.round(rec.bytes) : estimateDataUrlBytes(safeUrl);
+      const createdAt = typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now();
+      presets.push({
+        id: rawId,
+        name: cleanPresetName(rec.name, `壁纸 #${presets.length + 1}`),
+        dataUrl: safeUrl,
+        bytes,
+        createdAt
+      });
+    }
+    const activeId = typeof input.activeId === "string" && presets.some((p) => p.id === input.activeId) ? input.activeId : null;
+    return { presets, activeId };
+  }
+  function getActiveWallpaperUrl(lib) {
+    if (!lib.activeId) return "";
+    return lib.presets.find((p) => p.id === lib.activeId)?.dataUrl ?? "";
+  }
+  function upsertWallpaperPreset(lib, input) {
+    const safeUrl = sanitizeWallpaperDataUrl(input.dataUrl);
+    if (!safeUrl) {
+      return { ok: false, reason: "invalid", library: lib };
+    }
+    const existing = lib.presets.find((p) => p.dataUrl === safeUrl);
+    if (existing) {
+      const nextName = input.name ? cleanPresetName(input.name, existing.name) : existing.name;
+      const updated = { ...existing, name: nextName };
+      const nextPresets = lib.presets.map((p) => p.id === existing.id ? updated : p);
+      return {
+        ok: true,
+        library: { presets: nextPresets, activeId: existing.id },
+        preset: updated,
+        activeUrl: updated.dataUrl
+      };
+    }
+    if (lib.presets.length >= MAX_WALLPAPER_PRESETS) {
+      return { ok: false, reason: "full", library: lib };
+    }
+    const now = Date.now();
+    const id = `wp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const preset = {
+      id,
+      name: cleanPresetName(input.name, `壁纸 #${lib.presets.length + 1}`),
+      dataUrl: safeUrl,
+      bytes: typeof input.bytes === "number" && Number.isFinite(input.bytes) && input.bytes >= 0 ? Math.round(input.bytes) : estimateDataUrlBytes(safeUrl),
+      createdAt: now
+    };
+    return {
+      ok: true,
+      library: { presets: [preset, ...lib.presets], activeId: preset.id },
+      preset,
+      activeUrl: preset.dataUrl
+    };
+  }
+  function selectWallpaperPreset(lib, id) {
+    if (id === null) {
+      return { library: { presets: lib.presets, activeId: null }, activeUrl: "" };
+    }
+    const match = lib.presets.find((p) => p.id === id);
+    if (!match) {
+      return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
+    }
+    return { library: { presets: lib.presets, activeId: match.id }, activeUrl: match.dataUrl };
+  }
+  function removeWallpaperPreset(lib, id) {
+    const nextPresets = lib.presets.filter((p) => p.id !== id);
+    const nextActiveId = lib.activeId === id ? null : lib.activeId;
+    const nextLib = { presets: nextPresets, activeId: nextActiveId };
+    return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
+  }
+  async function saveWallpaperLibrary(lib) {
+    const clean = sanitizeWallpaperLibrary(lib);
+    const idbOk = await idbSetGallery(clean);
+    if (idbOk) {
+      try {
+        if (typeof GM_deleteValue === "function") {
+          GM_deleteValue(GALLERY_STORAGE_KEY);
+        }
+      } catch {
+      }
+      return { ok: true, via: "IndexedDB" };
+    }
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(GALLERY_STORAGE_KEY, clean);
+        return { ok: true, via: "GM_storage" };
+      }
+    } catch {
+    }
+    return { ok: false, via: "none" };
+  }
+  async function loadWallpaperLibrary(currentActiveUrl = "") {
+    let raw = await idbGetGallery();
+    if (!raw) {
+      try {
+        if (typeof GM_getValue === "function") {
+          raw = GM_getValue(GALLERY_STORAGE_KEY, null);
+        }
+      } catch {
+        raw = null;
+      }
+    }
+    let lib = sanitizeWallpaperLibrary(raw);
+    const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
+    if (safeCurrent) {
+      const existing = lib.presets.find((p) => p.dataUrl === safeCurrent);
+      if (existing && lib.activeId !== existing.id) {
+        lib = { presets: lib.presets, activeId: existing.id };
+        void saveWallpaperLibrary(lib);
+      } else if (!existing && lib.presets.length < MAX_WALLPAPER_PRESETS) {
+        const added = upsertWallpaperPreset(lib, { name: "当前壁纸", dataUrl: safeCurrent });
+        if (added.ok) {
+          lib = added.library;
+          void saveWallpaperLibrary(lib);
+        }
+      }
+    }
+    return lib;
   }
 
   // src/styles/color.ts
@@ -3361,10 +3519,137 @@ ${CINEMA_EXTRA_RULES}`;
       color: ${text};
       cursor: pointer;
       font-size: 12px;
+      white-space: nowrap;
       transition: background 0.15s ease;
     }
     .btn:hover { background: ${btnHover}; }
     .btn:disabled { opacity: 0.6; cursor: wait; }
+    .btn-accent {
+      background: ${activeBg};
+      border-color: ${activeBorder};
+      font-weight: 600;
+    }
+    .gallery-win {
+      position: absolute;
+      inset: 10px;
+      z-index: 12;
+      border-radius: 14px;
+      background: ${bg};
+      backdrop-filter: blur(28px) saturate(170%);
+      -webkit-backdrop-filter: blur(28px) saturate(170%);
+      border: 1px solid ${activeBorder};
+      box-shadow: ${shadow}, ${specular};
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .gallery-win.open { display: flex; }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      overflow-y: auto;
+      padding-right: 2px;
+      flex: 1;
+      align-content: start;
+    }
+    .gallery-grid::-webkit-scrollbar { width: 5px; }
+    .gallery-grid::-webkit-scrollbar-track { background: transparent; }
+    .gallery-grid::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .gallery-empty {
+      grid-column: 1 / -1;
+      padding: 22px 12px;
+      border-radius: 12px;
+      border: 1px dashed ${border};
+      color: ${muted};
+      font-size: 11.5px;
+      line-height: 1.55;
+      text-align: center;
+    }
+    .gallery-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+      color: ${text};
+      transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .gallery-card:hover {
+      border-color: ${activeBorder};
+      transform: translateY(-1px);
+    }
+    .gallery-card.active {
+      border-color: ${accent};
+      box-shadow: 0 0 0 1px ${accent}, 0 6px 18px -6px ${activeBorder};
+    }
+    .gallery-thumb {
+      width: 100%;
+      height: 76px;
+      object-fit: cover;
+      display: block;
+      background: rgba(0, 0, 0, 0.25);
+    }
+    .gallery-badge {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      background: ${accent};
+      color: #090d16;
+    }
+    .gallery-del {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(10, 14, 24, 0.72);
+      color: #f8fafc;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .gallery-del:hover {
+      background: ${statusErr};
+      border-color: ${statusErr};
+    }
+    .gallery-meta {
+      padding: 5px 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .gallery-name {
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .gallery-size {
+      font-size: 10px;
+      color: ${muted};
+      flex-shrink: 0;
+    }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;
@@ -3416,7 +3701,7 @@ ${CINEMA_EXTRA_RULES}`;
       img.src = url;
     });
   }
-  function estimateDataUrlBytes(dataUrl) {
+  function estimateDataUrlBytes2(dataUrl) {
     const commaIdx = dataUrl.indexOf(",");
     if (commaIdx === -1) return dataUrl.length;
     const base64Len = dataUrl.length - commaIdx - 1;
@@ -3435,7 +3720,7 @@ ${CINEMA_EXTRA_RULES}`;
       return {
         dataUrl: dataUrl2,
         originalBytes: file.size,
-        finalBytes: estimateDataUrlBytes(dataUrl2),
+        finalBytes: estimateDataUrlBytes2(dataUrl2),
         compressed: false
       };
     }
@@ -3447,7 +3732,7 @@ ${CINEMA_EXTRA_RULES}`;
       return {
         dataUrl: dataUrl2,
         originalBytes: file.size,
-        finalBytes: estimateDataUrlBytes(dataUrl2),
+        finalBytes: estimateDataUrlBytes2(dataUrl2),
         compressed: false
       };
     }
@@ -3468,7 +3753,7 @@ ${CINEMA_EXTRA_RULES}`;
     if (!dataUrl.startsWith("data:image/webp")) {
       dataUrl = canvas.toDataURL("image/jpeg", 0.86);
     }
-    const finalBytes = estimateDataUrlBytes(dataUrl);
+    const finalBytes = estimateDataUrlBytes2(dataUrl);
     return {
       dataUrl,
       originalBytes: file.size,
@@ -3482,15 +3767,23 @@ ${CINEMA_EXTRA_RULES}`;
     let hostEl = null;
     let uiStyleEl = null;
     let drawerEl = null;
+    let galleryWinRef = null;
     let statusElRef = null;
+    let refreshGalleryRef = null;
     let globalListenersAttached = false;
     function attachGlobalCloseListeners() {
       if (globalListenersAttached) return;
       globalListenersAttached = true;
       window.addEventListener("keydown", (e) => {
         if (e.isComposing) return;
-        if (e.key === "Escape" && drawerEl?.classList.contains("open")) {
-          drawerEl.classList.remove("open");
+        if (e.key === "Escape") {
+          if (galleryWinRef?.classList.contains("open")) {
+            galleryWinRef.classList.remove("open");
+            return;
+          }
+          if (drawerEl?.classList.contains("open")) {
+            drawerEl.classList.remove("open");
+          }
         }
       });
       window.addEventListener(
@@ -3501,6 +3794,7 @@ ${CINEMA_EXTRA_RULES}`;
           if (path.includes(hostEl) || e.target instanceof Node && hostEl.contains(e.target)) {
             return;
           }
+          galleryWinRef?.classList.remove("open");
           drawerEl.classList.remove("open");
         },
         true
@@ -3511,10 +3805,17 @@ ${CINEMA_EXTRA_RULES}`;
         uiStyleEl.textContent = buildPanelCss(deps.getConfig());
       }
     }
+    function getActiveWallpaperLabel() {
+      const lib = deps.getWallpaperLibrary();
+      const active = lib.activeId ? lib.presets.find((p) => p.id === lib.activeId) : null;
+      if (active) return `当前壁纸：${active.name}`;
+      return deps.getWallpaper() ? "当前已应用本地自定义壁纸" : "当前使用主题极光渐变背景";
+    }
     function refreshWallpaperStatus() {
       if (statusElRef && statusElRef.className === "status") {
-        statusElRef.textContent = deps.getWallpaper() ? "当前已应用本地自定义壁纸" : "当前使用主题极光渐变背景";
+        statusElRef.textContent = getActiveWallpaperLabel();
       }
+      refreshGalleryRef?.();
     }
     function makeSlider(labelText, min, max, step, unit, getVal, onChange) {
       const valSpan = el("span", { class: "val" }, [`${getVal()}${unit}`]);
@@ -3771,56 +4072,191 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().wallpaperDim,
         (v) => deps.updateConfig({ wallpaperDim: v })
       );
-      const statusEl = el("div", { class: "status" }, [
-        deps.getWallpaper() ? "当前已应用本地自定义壁纸" : "当前使用主题极光渐变背景"
-      ]);
+      const statusEl = el("div", { class: "status" }, [getActiveWallpaperLabel()]);
       statusElRef = statusEl;
+      const galleryStatusEl = el("div", { class: "status" }, [
+        `点击卡片一键切换，最多保存 ${MAX_WALLPAPER_PRESETS} 张壁纸预设`
+      ]);
       const setStatus = (msg, tone = "neutral") => {
         statusEl.textContent = msg;
         statusEl.className = tone === "neutral" ? "status" : `status ${tone}`;
       };
+      const setGalleryStatus = (msg, tone = "neutral") => {
+        galleryStatusEl.textContent = msg;
+        galleryStatusEl.className = tone === "neutral" ? "status" : `status ${tone}`;
+      };
       const fileInput = el("input", {
         type: "file",
         accept: "image/*",
+        multiple: "",
         style: { display: "none" }
       });
       const uploadBtn = el("button", { class: "btn", onClick: () => fileInput.click() }, [
-        "上传本地壁纸"
+        "上传壁纸"
       ]);
-      const clearWallBtn = el(
-        "button",
-        {
-          class: "btn",
-          onClick: async () => {
-            fileInput.value = "";
-            const res = await deps.setWallpaper("");
-            setStatus(
-              res.ok ? "已恢复主题极光渐变背景" : "已清除当前壁纸（持久化清理失败）",
-              res.ok ? "ok" : "err"
-            );
-          }
-        },
-        ["恢复极光渐变"]
-      );
+      const galleryBtn = el("button", { class: "btn btn-accent" }, ["壁纸库"]);
+      const clearWallBtn = el("button", { class: "btn" }, ["恢复极光"]);
+      const galleryTitle = el("span", { class: "title" }, [
+        `✦ 壁纸预设库 (0/${MAX_WALLPAPER_PRESETS})`
+      ]);
+      const closeGalleryBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const galleryAddBtn = el("button", { class: "btn btn-accent", onClick: () => fileInput.click() }, [
+        "+ 添加壁纸"
+      ]);
+      const galleryAuroraBtn = el("button", { class: "btn" }, ["使用极光背景"]);
+      const galleryGrid = el("div", { class: "gallery-grid" });
+      const galleryWin = el("div", { class: "gallery-win" }, [
+        el("div", { class: "header" }, [galleryTitle, closeGalleryBtn]),
+        el("div", { class: "btn-row" }, [galleryAddBtn, galleryAuroraBtn]),
+        galleryGrid,
+        galleryStatusEl
+      ]);
+      galleryWinRef = galleryWin;
+      const renderGallery = () => {
+        const lib = deps.getWallpaperLibrary();
+        galleryBtn.textContent = lib.presets.length > 0 ? `壁纸库 (${lib.presets.length})` : "壁纸库";
+        galleryTitle.textContent = `✦ 壁纸预设库 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
+        galleryGrid.textContent = "";
+        if (lib.presets.length === 0) {
+          galleryGrid.appendChild(
+            el("div", { class: "gallery-empty" }, [
+              `暂无保存的壁纸预设。
+点击「+ 添加壁纸」可存入多张常用壁纸（最多 ${MAX_WALLPAPER_PRESETS} 张，支持多选），随时一键切换。`
+            ])
+          );
+          return;
+        }
+        for (const preset of lib.presets) {
+          const safeUrl = sanitizeWallpaperDataUrl(preset.dataUrl);
+          if (!safeUrl) continue;
+          const isActive = preset.id === lib.activeId;
+          const delBtn = el(
+            "button",
+            {
+              class: "gallery-del",
+              title: "从预设库删除",
+              onClick: async (e) => {
+                e.stopPropagation();
+                const res = await deps.removeWallpaperFromLibrary(preset.id);
+                renderGallery();
+                setStatus(getActiveWallpaperLabel(), "neutral");
+                setGalleryStatus(
+                  res.ok ? `已移除「${preset.name}」` : "移除失败，请重试",
+                  res.ok ? "ok" : "err"
+                );
+              }
+            },
+            ["✕"]
+          );
+          const card = el(
+            "div",
+            {
+              class: `gallery-card${isActive ? " active" : ""}`,
+              role: "button",
+              tabindex: "0",
+              onClick: async () => {
+                const res = await deps.selectWallpaperFromLibrary(preset.id);
+                renderGallery();
+                setStatus(
+                  res.ok ? `已切换为「${preset.name}」` : "切换壁纸失败",
+                  res.ok ? "ok" : "err"
+                );
+                setGalleryStatus(
+                  res.ok ? `正在使用「${preset.name}」` : "持久化失败，已临时应用",
+                  res.ok ? "ok" : "err"
+                );
+              }
+            },
+            [
+              el("img", { class: "gallery-thumb", src: safeUrl, alt: preset.name }),
+              isActive ? el("span", { class: "gallery-badge" }, ["使用中"]) : null,
+              delBtn,
+              el("div", { class: "gallery-meta" }, [
+                el("span", { class: "gallery-name" }, [preset.name]),
+                el("span", { class: "gallery-size" }, [formatBytes(preset.bytes)])
+              ])
+            ]
+          );
+          galleryGrid.appendChild(card);
+        }
+      };
+      refreshGalleryRef = renderGallery;
+      renderGallery();
+      galleryBtn.addEventListener("click", () => {
+        renderGallery();
+        galleryWin.classList.add("open");
+      });
+      closeGalleryBtn.addEventListener("click", () => {
+        galleryWin.classList.remove("open");
+      });
+      const handleRestoreAurora = async () => {
+        fileInput.value = "";
+        const res = await deps.selectWallpaperFromLibrary(null);
+        renderGallery();
+        setStatus(
+          res.ok ? "已切回极光渐变背景（壁纸库预设已保留）" : "已切换背景（持久化同步失败）",
+          res.ok ? "ok" : "err"
+        );
+        setGalleryStatus(
+          res.ok ? "当前使用主题极光渐变（已存壁纸未删除）" : "持久化同步失败",
+          res.ok ? "ok" : "err"
+        );
+      };
+      clearWallBtn.addEventListener("click", () => void handleRestoreAurora());
+      galleryAuroraBtn.addEventListener("click", () => void handleRestoreAurora());
       fileInput.addEventListener("change", async () => {
-        const file = fileInput.files?.[0];
-        if (!file) return;
+        const files = fileInput.files ? Array.from(fileInput.files) : [];
+        if (files.length === 0) return;
         uploadBtn.disabled = true;
-        setStatus("正在优化并保存壁纸…");
+        galleryAddBtn.disabled = true;
+        setStatus(`正在优化并存入 ${files.length} 张壁纸…`);
+        setGalleryStatus(`正在处理 ${files.length} 张图片…`);
+        let addedCount = 0;
+        let lastDetail = "";
+        let lastVia = "";
+        let hitFull = false;
         try {
-          const processed = await processWallpaperFile(file);
-          const saveRes = await deps.setWallpaper(processed.dataUrl);
-          if (!saveRes.ok) {
-            setStatus("壁纸已临时预览，但浏览器拒绝持久化写入", "err");
-            return;
+          for (const file of files) {
+            const processed = await processWallpaperFile(file);
+            const saveRes = await deps.addWallpaperToLibrary({
+              name: file.name,
+              dataUrl: processed.dataUrl,
+              bytes: processed.finalBytes
+            });
+            if (!saveRes.ok) {
+              if (saveRes.reason === "full") {
+                hitFull = true;
+                break;
+              }
+              setStatus("壁纸已临时预览，但存储写入失败", "err");
+              setGalleryStatus("存储写入失败", "err");
+              return;
+            }
+            addedCount += 1;
+            lastVia = saveRes.via ?? "";
+            lastDetail = processed.compressed ? `${formatBytes(processed.originalBytes)} → ${formatBytes(processed.finalBytes)}` : formatBytes(processed.finalBytes);
           }
-          const detail = processed.compressed ? `${formatBytes(processed.originalBytes)} → ${formatBytes(processed.finalBytes)}` : formatBytes(processed.finalBytes);
-          setStatus(`壁纸已保存 (${detail}, ${saveRes.via})`, "ok");
+          renderGallery();
+          if (hitFull) {
+            const fullMsg = addedCount > 0 ? `已存入 ${addedCount} 张，预设库已达上限 (${MAX_WALLPAPER_PRESETS} 张)` : `预设库已满（最多 ${MAX_WALLPAPER_PRESETS} 张），请先删除旧壁纸`;
+            setStatus(fullMsg, "err");
+            setGalleryStatus(fullMsg, "err");
+          } else if (addedCount === 1) {
+            const okMsg = `壁纸已存入预设库并应用 (${lastDetail}, ${lastVia})`;
+            setStatus(okMsg, "ok");
+            setGalleryStatus(okMsg, "ok");
+          } else if (addedCount > 1) {
+            const multiMsg = `已批量存入 ${addedCount} 张壁纸 (${lastVia})`;
+            setStatus(multiMsg, "ok");
+            setGalleryStatus(multiMsg, "ok");
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : "壁纸处理失败";
           setStatus(message, "err");
+          setGalleryStatus(message, "err");
         } finally {
           uploadBtn.disabled = false;
+          galleryAddBtn.disabled = false;
           fileInput.value = "";
         }
       });
@@ -3879,7 +4315,7 @@ ${CINEMA_EXTRA_RULES}`;
           el("div", { class: "row" }, [el("label", {}, ["审美主题预设"]), themeGrid]),
           el("div", { class: "row" }, [
             el("label", {}, ["自定义背景壁纸"]),
-            el("div", { class: "btn-row" }, [uploadBtn, clearWallBtn, fileInput]),
+            el("div", { class: "btn-row" }, [uploadBtn, galleryBtn, clearWallBtn, fileInput]),
             statusEl
           ]),
           dimSlider.row
@@ -3931,7 +4367,7 @@ ${CINEMA_EXTRA_RULES}`;
       const footer = el("div", { class: "drawer-footer" }, [
         el("div", { class: "btn-row" }, [resetConfigBtn])
       ]);
-      drawer.append(header, enabledToggle.row, tabBar, tabBody, footer);
+      drawer.append(header, enabledToggle.row, tabBar, tabBody, footer, galleryWin);
       let dragActive = false;
       let dragMoved = false;
       let suppressNextClick = false;
@@ -3987,6 +4423,7 @@ ${CINEMA_EXTRA_RULES}`;
         drawer.classList.toggle("open");
       });
       closeBtn.addEventListener("click", () => {
+        galleryWin.classList.remove("open");
         drawer.classList.remove("open");
       });
       shadow.append(uiStyleEl, fab, drawer);
@@ -4502,6 +4939,7 @@ ${CINEMA_EXTRA_RULES}`;
     const initial = loadConfigAndMigrateWallpaper();
     let config = initial.config;
     let wallpaperDataUrl = initial.syncWallpaper;
+    let galleryState = { presets: [], activeId: null };
     let wallpaperModified = false;
     const shouldHideTopDistractions = () => config.enabled && config.zenPreset !== "off";
     const shouldGlowActiveConv = () => config.enabled && config.glowHalo;
@@ -4521,6 +4959,21 @@ ${CINEMA_EXTRA_RULES}`;
       toc.refreshTheme();
       toc.refresh();
     };
+    let libraryReady = Promise.resolve();
+    const persistLibraryChange = async (nextLib, nextUrl) => {
+      wallpaperModified = true;
+      galleryState = nextLib;
+      wallpaperDataUrl = nextUrl;
+      applyTheme();
+      const [wallRes, libRes] = await Promise.all([
+        saveWallpaper(nextUrl),
+        saveWallpaperLibrary(nextLib)
+      ]);
+      return {
+        ok: wallRes.ok || libRes.ok,
+        via: libRes.ok ? libRes.via : wallRes.via
+      };
+    };
     const panel = createPanelController({
       getConfig: () => config,
       updateConfig: (patch) => {
@@ -4529,13 +4982,49 @@ ${CINEMA_EXTRA_RULES}`;
         applyTheme();
       },
       getWallpaper: () => wallpaperDataUrl,
-      setWallpaper: async (dataUrl) => {
-        wallpaperModified = true;
-        wallpaperDataUrl = dataUrl;
-        applyTheme();
-        return saveWallpaper(dataUrl);
+      getWallpaperLibrary: () => galleryState,
+      addWallpaperToLibrary: async (input) => {
+        await libraryReady;
+        const added = upsertWallpaperPreset(galleryState, input);
+        if (!added.ok) {
+          return { ok: false, reason: added.reason };
+        }
+        const res = await persistLibraryChange(added.library, added.activeUrl);
+        return { ok: res.ok, via: res.via };
+      },
+      selectWallpaperFromLibrary: async (id) => {
+        await libraryReady;
+        const next = selectWallpaperPreset(galleryState, id);
+        return persistLibraryChange(next.library, next.activeUrl);
+      },
+      removeWallpaperFromLibrary: async (id) => {
+        await libraryReady;
+        const next = removeWallpaperPreset(galleryState, id);
+        return persistLibraryChange(next.library, next.activeUrl);
       }
     });
+    const hydrateLibrary = async () => {
+      let seedUrl = wallpaperDataUrl;
+      if (!seedUrl) {
+        const legacyUrl = await loadWallpaperAsync();
+        if (legacyUrl && !wallpaperDataUrl && !wallpaperModified) {
+          seedUrl = legacyUrl;
+          wallpaperDataUrl = legacyUrl;
+          applyTheme();
+        }
+      }
+      const loadedLib = await loadWallpaperLibrary(seedUrl);
+      if (!wallpaperModified) {
+        galleryState = loadedLib;
+        const libActiveUrl = getActiveWallpaperUrl(loadedLib);
+        if (libActiveUrl && !wallpaperDataUrl) {
+          wallpaperDataUrl = libActiveUrl;
+          applyTheme();
+        }
+      }
+      panel.refreshWallpaperStatus();
+    };
+    libraryReady = hydrateLibrary();
     applyTheme();
     observeDomIntegrity(applyTheme, () => {
       panel.mount();
@@ -4552,15 +5041,6 @@ ${CINEMA_EXTRA_RULES}`;
       getFrameIntervalMs: () => power.getFrameIntervalMs(),
       onPowerSubscribe: (listener) => power.subscribe((snap) => listener(snap.paused))
     });
-    if (!wallpaperDataUrl) {
-      void loadWallpaperAsync().then((loaded) => {
-        if (loaded && !wallpaperDataUrl && !wallpaperModified) {
-          wallpaperDataUrl = loaded;
-          applyTheme();
-          panel.refreshWallpaperStatus();
-        }
-      });
-    }
     try {
       if (typeof GM_registerMenuCommand === "function") {
         GM_registerMenuCommand("打开/关闭 Aurora 美化面板", () => {

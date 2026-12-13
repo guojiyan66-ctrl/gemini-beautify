@@ -2,12 +2,22 @@ import {
   CONFIG_LIMITS,
   CONFIG_STORAGE_KEY,
   DEFAULT_CONFIG,
+  GALLERY_STORAGE_KEY,
+  MAX_WALLPAPER_PRESETS,
   WALLPAPER_STORAGE_KEY,
   ZEN_SCHEMES,
 } from '../constants';
-import type { BeautifyConfig, FxPalette, StorageBackend, ThemeId, ZenPreset } from '../types';
+import type {
+  BeautifyConfig,
+  FxPalette,
+  StorageBackend,
+  ThemeId,
+  WallpaperLibraryState,
+  WallpaperPreset,
+  ZenPreset,
+} from '../types';
 import { THEMES } from '../themes';
-import { idbGetWallpaper, idbSetWallpaper } from './idb';
+import { idbGetGallery, idbGetWallpaper, idbSetGallery, idbSetWallpaper } from './idb';
 
 const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   acrylic: 'woodfish',
@@ -248,4 +258,198 @@ export async function saveWallpaper(dataUrl: string): Promise<{ ok: boolean; via
   if (gmOk) return { ok: true, via: 'GM_storage' };
   if (idbOk) return { ok: true, via: 'IndexedDB' };
   return { ok: false, via: 'none' };
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return dataUrl.length;
+  return Math.max(0, Math.round(((dataUrl.length - commaIdx - 1) * 3) / 4));
+}
+
+function cleanPresetName(rawName: unknown, fallback = '自定义壁纸'): string {
+  if (typeof rawName !== 'string') return fallback;
+  const trimmed = rawName.replace(/\.[^.]{1,6}$/, '').trim();
+  if (!trimmed) return fallback;
+  return trimmed.slice(0, 36);
+}
+
+export function sanitizeWallpaperLibrary(raw: unknown): WallpaperLibraryState {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawPresets = Array.isArray(input.presets) ? input.presets : [];
+  const presets: WallpaperPreset[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of rawPresets) {
+    if (presets.length >= MAX_WALLPAPER_PRESETS) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const safeUrl = sanitizeWallpaperDataUrl(rec.dataUrl);
+    if (!safeUrl) continue;
+
+    const rawId = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `wp-${presets.length + 1}`;
+    if (seenIds.has(rawId)) continue;
+    seenIds.add(rawId);
+
+    const bytes =
+      typeof rec.bytes === 'number' && Number.isFinite(rec.bytes) && rec.bytes >= 0
+        ? Math.round(rec.bytes)
+        : estimateDataUrlBytes(safeUrl);
+    const createdAt =
+      typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt)
+        ? rec.createdAt
+        : Date.now();
+
+    presets.push({
+      id: rawId,
+      name: cleanPresetName(rec.name, `壁纸 #${presets.length + 1}`),
+      dataUrl: safeUrl,
+      bytes,
+      createdAt,
+    });
+  }
+
+  const activeId =
+    typeof input.activeId === 'string' && presets.some((p) => p.id === input.activeId)
+      ? input.activeId
+      : null;
+
+  return { presets, activeId };
+}
+
+export function getActiveWallpaperUrl(lib: WallpaperLibraryState): string {
+  if (!lib.activeId) return '';
+  return lib.presets.find((p) => p.id === lib.activeId)?.dataUrl ?? '';
+}
+
+export function upsertWallpaperPreset(
+  lib: WallpaperLibraryState,
+  input: { name?: string; dataUrl: string; bytes?: number }
+):
+  | { ok: true; library: WallpaperLibraryState; preset: WallpaperPreset; activeUrl: string }
+  | { ok: false; reason: 'invalid' | 'full'; library: WallpaperLibraryState } {
+  const safeUrl = sanitizeWallpaperDataUrl(input.dataUrl);
+  if (!safeUrl) {
+    return { ok: false, reason: 'invalid', library: lib };
+  }
+
+  const existing = lib.presets.find((p) => p.dataUrl === safeUrl);
+  if (existing) {
+    const nextName = input.name ? cleanPresetName(input.name, existing.name) : existing.name;
+    const updated: WallpaperPreset = { ...existing, name: nextName };
+    const nextPresets = lib.presets.map((p) => (p.id === existing.id ? updated : p));
+    return {
+      ok: true,
+      library: { presets: nextPresets, activeId: existing.id },
+      preset: updated,
+      activeUrl: updated.dataUrl,
+    };
+  }
+
+  if (lib.presets.length >= MAX_WALLPAPER_PRESETS) {
+    return { ok: false, reason: 'full', library: lib };
+  }
+
+  const now = Date.now();
+  const id = `wp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const preset: WallpaperPreset = {
+    id,
+    name: cleanPresetName(input.name, `壁纸 #${lib.presets.length + 1}`),
+    dataUrl: safeUrl,
+    bytes:
+      typeof input.bytes === 'number' && Number.isFinite(input.bytes) && input.bytes >= 0
+        ? Math.round(input.bytes)
+        : estimateDataUrlBytes(safeUrl),
+    createdAt: now,
+  };
+
+  return {
+    ok: true,
+    library: { presets: [preset, ...lib.presets], activeId: preset.id },
+    preset,
+    activeUrl: preset.dataUrl,
+  };
+}
+
+export function selectWallpaperPreset(
+  lib: WallpaperLibraryState,
+  id: string | null
+): { library: WallpaperLibraryState; activeUrl: string } {
+  if (id === null) {
+    return { library: { presets: lib.presets, activeId: null }, activeUrl: '' };
+  }
+  const match = lib.presets.find((p) => p.id === id);
+  if (!match) {
+    return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
+  }
+  return { library: { presets: lib.presets, activeId: match.id }, activeUrl: match.dataUrl };
+}
+
+export function removeWallpaperPreset(
+  lib: WallpaperLibraryState,
+  id: string
+): { library: WallpaperLibraryState; activeUrl: string } {
+  const nextPresets = lib.presets.filter((p) => p.id !== id);
+  const nextActiveId = lib.activeId === id ? null : lib.activeId;
+  const nextLib: WallpaperLibraryState = { presets: nextPresets, activeId: nextActiveId };
+  return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
+}
+
+export async function saveWallpaperLibrary(
+  lib: WallpaperLibraryState
+): Promise<{ ok: boolean; via: string }> {
+  const clean = sanitizeWallpaperLibrary(lib);
+  const idbOk = await idbSetGallery(clean);
+  if (idbOk) {
+    try {
+      if (typeof GM_deleteValue === 'function') {
+        GM_deleteValue(GALLERY_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    return { ok: true, via: 'IndexedDB' };
+  }
+
+  try {
+    if (typeof GM_setValue === 'function') {
+      GM_setValue(GALLERY_STORAGE_KEY, clean);
+      return { ok: true, via: 'GM_storage' };
+    }
+  } catch {
+    // ignore
+  }
+  return { ok: false, via: 'none' };
+}
+
+export async function loadWallpaperLibrary(
+  currentActiveUrl = ''
+): Promise<WallpaperLibraryState> {
+  let raw: unknown = await idbGetGallery();
+  if (!raw) {
+    try {
+      if (typeof GM_getValue === 'function') {
+        raw = GM_getValue<unknown>(GALLERY_STORAGE_KEY, null);
+      }
+    } catch {
+      raw = null;
+    }
+  }
+
+  let lib = sanitizeWallpaperLibrary(raw);
+  const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
+  if (safeCurrent) {
+    const existing = lib.presets.find((p) => p.dataUrl === safeCurrent);
+    if (existing && lib.activeId !== existing.id) {
+      lib = { presets: lib.presets, activeId: existing.id };
+      void saveWallpaperLibrary(lib);
+    } else if (!existing && lib.presets.length < MAX_WALLPAPER_PRESETS) {
+      const added = upsertWallpaperPreset(lib, { name: '当前壁纸', dataUrl: safeCurrent });
+      if (added.ok) {
+        lib = added.library;
+        void saveWallpaperLibrary(lib);
+      }
+    }
+  }
+
+  return lib;
 }

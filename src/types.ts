@@ -59,6 +59,19 @@ export interface BeautifyConfig {
   wallpaperDim: number;
 }
 
+export interface WallpaperPreset {
+  id: string;
+  name: string;
+  dataUrl: string;
+  bytes: number;
+  createdAt: number;
+}
+
+export interface WallpaperLibraryState {
+  presets: WallpaperPreset[];
+  activeId: string | null;
+}
+
 export interface StorageBackend {
   get<T>(key: string): T | null;
   set<T>(key: string, value: T): void;

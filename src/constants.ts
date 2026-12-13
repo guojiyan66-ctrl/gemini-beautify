@@ -1,6 +1,6 @@
 import type { BeautifyConfig, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.7.8';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.7.9';
 
 export const ZEN_SCHEMES: ZenSchemeMeta[] = [
   { id: 'off', label: '关闭', description: '保持 Gemini 完整界面元素' },
@@ -16,6 +16,7 @@ export const ZEN_SCHEMES: ZenSchemeMeta[] = [
 
 export const CONFIG_STORAGE_KEY = 'gemini_aurora_beautify_config_v1';
 export const WALLPAPER_STORAGE_KEY = 'gemini_aurora_beautify_wallpaper_v1';
+export const GALLERY_STORAGE_KEY = 'gemini_aurora_beautify_gallery_v1';
 
 export const STYLE_ELEMENT_ID = 'gemini-aurora-beautify-style';
 export const UI_HOST_ID = 'gemini-aurora-beautify-ui';
@@ -27,6 +28,8 @@ export const POWER_SAVE_ATTR = 'data-ga-paused';
 export const IDB_NAME = 'gemini_aurora_beautify_db';
 export const IDB_STORE = 'assets';
 export const IDB_WALLPAPER_KEY = 'wallpaper';
+export const IDB_GALLERY_KEY = 'wallpaper_gallery_v1';
+export const MAX_WALLPAPER_PRESETS = 8;
 
 export const CONFIG_LIMITS = {
   chatWidth: { min: 680, max: 1600, step: 20 },

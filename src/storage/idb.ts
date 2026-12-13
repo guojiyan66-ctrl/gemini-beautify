@@ -1,4 +1,5 @@
-import { IDB_NAME, IDB_STORE, IDB_WALLPAPER_KEY } from '../constants';
+import { IDB_GALLERY_KEY, IDB_NAME, IDB_STORE, IDB_WALLPAPER_KEY } from '../constants';
+import type { WallpaperLibraryState } from '../types';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -18,33 +19,31 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function idbGetWallpaper(): Promise<string> {
+async function idbGetValue<T>(key: string): Promise<T | null> {
   try {
     const db = await openDb();
-    return await new Promise<string>((resolve) => {
+    return await new Promise<T | null>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(IDB_WALLPAPER_KEY);
-      req.onsuccess = () => {
-        resolve(typeof req.result === 'string' ? req.result : '');
-      };
-      req.onerror = () => resolve('');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
+      req.onerror = () => resolve(null);
       tx.oncomplete = () => db.close();
     });
   } catch {
-    return '';
+    return null;
   }
 }
 
-export async function idbSetWallpaper(dataUrl: string): Promise<boolean> {
+async function idbSetValue(key: string, value: unknown): Promise<boolean> {
   try {
     const db = await openDb();
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
-      if (dataUrl) {
-        store.put(dataUrl, IDB_WALLPAPER_KEY);
+      if (value === null || value === undefined || value === '') {
+        store.delete(key);
       } else {
-        store.delete(IDB_WALLPAPER_KEY);
+        store.put(value, key);
       }
       tx.oncomplete = () => {
         db.close();
@@ -58,4 +57,22 @@ export async function idbSetWallpaper(dataUrl: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function idbGetWallpaper(): Promise<string> {
+  const val = await idbGetValue<unknown>(IDB_WALLPAPER_KEY);
+  return typeof val === 'string' ? val : '';
+}
+
+export async function idbSetWallpaper(dataUrl: string): Promise<boolean> {
+  return idbSetValue(IDB_WALLPAPER_KEY, dataUrl || null);
+}
+
+export async function idbGetGallery(): Promise<unknown> {
+  return idbGetValue<unknown>(IDB_GALLERY_KEY);
+}
+
+export async function idbSetGallery(lib: WallpaperLibraryState): Promise<boolean> {
+  const isEmpty = lib.presets.length === 0 && lib.activeId === null;
+  return idbSetValue(IDB_GALLERY_KEY, isEmpty ? null : lib);
 }

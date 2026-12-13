@@ -253,10 +253,137 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       color: ${text};
       cursor: pointer;
       font-size: 12px;
+      white-space: nowrap;
       transition: background 0.15s ease;
     }
     .btn:hover { background: ${btnHover}; }
     .btn:disabled { opacity: 0.6; cursor: wait; }
+    .btn-accent {
+      background: ${activeBg};
+      border-color: ${activeBorder};
+      font-weight: 600;
+    }
+    .gallery-win {
+      position: absolute;
+      inset: 10px;
+      z-index: 12;
+      border-radius: 14px;
+      background: ${bg};
+      backdrop-filter: blur(28px) saturate(170%);
+      -webkit-backdrop-filter: blur(28px) saturate(170%);
+      border: 1px solid ${activeBorder};
+      box-shadow: ${shadow}, ${specular};
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .gallery-win.open { display: flex; }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      overflow-y: auto;
+      padding-right: 2px;
+      flex: 1;
+      align-content: start;
+    }
+    .gallery-grid::-webkit-scrollbar { width: 5px; }
+    .gallery-grid::-webkit-scrollbar-track { background: transparent; }
+    .gallery-grid::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .gallery-empty {
+      grid-column: 1 / -1;
+      padding: 22px 12px;
+      border-radius: 12px;
+      border: 1px dashed ${border};
+      color: ${muted};
+      font-size: 11.5px;
+      line-height: 1.55;
+      text-align: center;
+    }
+    .gallery-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+      color: ${text};
+      transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .gallery-card:hover {
+      border-color: ${activeBorder};
+      transform: translateY(-1px);
+    }
+    .gallery-card.active {
+      border-color: ${accent};
+      box-shadow: 0 0 0 1px ${accent}, 0 6px 18px -6px ${activeBorder};
+    }
+    .gallery-thumb {
+      width: 100%;
+      height: 76px;
+      object-fit: cover;
+      display: block;
+      background: rgba(0, 0, 0, 0.25);
+    }
+    .gallery-badge {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      background: ${accent};
+      color: #090d16;
+    }
+    .gallery-del {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(10, 14, 24, 0.72);
+      color: #f8fafc;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .gallery-del:hover {
+      background: ${statusErr};
+      border-color: ${statusErr};
+    }
+    .gallery-meta {
+      padding: 5px 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .gallery-name {
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .gallery-size {
+      font-size: 10px;
+      color: ${muted};
+      flex-shrink: 0;
+    }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;

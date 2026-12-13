@@ -196,6 +196,8 @@ describe('buildPanelCss', () => {
     assert.match(darkPanel, /right:\s*52px;/);
     assert.match(darkPanel, /\.tab-bar/);
     assert.match(darkPanel, /\.fab\.dragging/);
+    assert.match(darkPanel, /\.gallery-win/);
+    assert.match(darkPanel, /\.gallery-card\.active/);
     assert.doesNotMatch(darkPanel, /\.monitor-card/);
   });
 });
