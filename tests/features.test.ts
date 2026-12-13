@@ -2,8 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { STREAMING_ATTR } from '../src/constants';
 import {
+  BLUR_GRACE_MS,
+  IDLE_PAUSE_MS,
   collectRuntimeDiagnostics,
   detectStreamingReason,
+  evaluatePowerSave,
+  getAdaptiveFrameIntervalMs,
   isStreamingActive,
   syncStreamingTag,
 } from '../src/core';
@@ -161,6 +165,63 @@ describe('streaming indicator', () => {
     assert.equal(diag.enabled, true);
     assert.equal(diag.queryCount, 0);
     assert.equal(diag.streamingReason, 'idle');
+    assert.equal(diag.powerPaused, false);
+    assert.equal(diag.powerReason, 'active');
+  });
+});
+
+describe('power save & adaptive frame rate', () => {
+  it('pauses immediately on hidden tab, after blur grace or user idle, unless streaming keeps visible split-screen alive', () => {
+    assert.deepEqual(
+      evaluatePowerSave({
+        hidden: true,
+        hasFocus: false,
+        isStreaming: true,
+        idleMs: 0,
+        blurredMs: 0,
+      }),
+      { paused: true, reason: 'tab-hidden' }
+    );
+
+    assert.deepEqual(
+      evaluatePowerSave({
+        hidden: false,
+        hasFocus: false,
+        isStreaming: false,
+        idleMs: 1000,
+        blurredMs: BLUR_GRACE_MS,
+      }),
+      { paused: true, reason: 'window-blur' }
+    );
+
+    // Split-screen visible streaming should keep running at throttled fps
+    assert.deepEqual(
+      evaluatePowerSave({
+        hidden: false,
+        hasFocus: false,
+        isStreaming: true,
+        idleMs: IDLE_PAUSE_MS + 5000,
+        blurredMs: BLUR_GRACE_MS + 5000,
+      }),
+      { paused: false, reason: 'active' }
+    );
+
+    assert.deepEqual(
+      evaluatePowerSave({
+        hidden: false,
+        hasFocus: true,
+        isStreaming: false,
+        idleMs: IDLE_PAUSE_MS,
+        blurredMs: 0,
+      }),
+      { paused: true, reason: 'user-idle' }
+    );
+  });
+
+  it('caps focused rendering at ~60fps, lowers unfocused streaming to ~24fps, and stops when paused', () => {
+    assert.equal(getAdaptiveFrameIntervalMs({ paused: true, hasFocus: true, isStreaming: false }), 0);
+    assert.equal(getAdaptiveFrameIntervalMs({ paused: false, hasFocus: false, isStreaming: true }), 42);
+    assert.equal(getAdaptiveFrameIntervalMs({ paused: false, hasFocus: true, isStreaming: false }), 15);
   });
 });
 

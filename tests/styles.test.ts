@@ -166,6 +166,7 @@ describe('buildThemeCss', () => {
     const offCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: false });
     assert.match(onCss, /@keyframes ga-streaming-breathe/);
     assert.match(onCss, /model-response\[data-ga-streaming="true"\]::before/);
+    assert.match(onCss, /html\[data-ga-paused="true"\][\s\S]*animation-play-state:\s*paused !important/);
     assert.doesNotMatch(offCss, /@keyframes ga-streaming-breathe/);
     assert.match(offCss, /@keyframes ga-toc-target-flash/);
     assert.match(offCss, /outline:\s*2\.5px solid var\(--ga-accent\)/);

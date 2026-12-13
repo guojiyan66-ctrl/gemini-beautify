@@ -1,11 +1,13 @@
 import {
   APP_VERSION,
+  POWER_SAVE_ATTR,
   STREAMING_ATTR,
   STYLE_ELEMENT_ID,
   TOC_HOST_ID,
   UI_HOST_ID,
 } from '../constants';
 import type { BeautifyConfig } from '../types';
+import { getPowerSaveSnapshot, type PowerSaveReason } from './power';
 import { getStreamingTelemetry, type StreamingReason } from './streaming';
 
 export interface RuntimeDiagnostics {
@@ -27,6 +29,9 @@ export interface RuntimeDiagnostics {
   streamingReason: StreamingReason;
   streamingPreviewRemainingMs: number;
   streamingDetectedCount: number;
+  powerPaused: boolean;
+  powerReason: PowerSaveReason;
+  powerTargetFps: number;
   url: string;
 }
 
@@ -35,6 +40,7 @@ export function collectRuntimeDiagnostics(
   root: Document | null = typeof document !== 'undefined' ? document : null
 ): RuntimeDiagnostics {
   const streaming = getStreamingTelemetry();
+  const power = getPowerSaveSnapshot();
   if (!root) {
     return {
       version: APP_VERSION,
@@ -55,6 +61,9 @@ export function collectRuntimeDiagnostics(
       streamingReason: streaming.reason,
       streamingPreviewRemainingMs: streaming.previewRemainingMs,
       streamingDetectedCount: streaming.detectedCount,
+      powerPaused: power.paused,
+      powerReason: power.reason,
+      powerTargetFps: power.targetFps,
       url: '',
     };
   }
@@ -80,6 +89,9 @@ export function collectRuntimeDiagnostics(
     root.documentElement?.getAttribute(STREAMING_ATTR) === 'true' ||
       root.querySelector(`[${STREAMING_ATTR}="true"]`)
   );
+  const powerPaused = Boolean(
+    power.paused || root.documentElement?.getAttribute(POWER_SAVE_ATTR) === 'true'
+  );
 
   return {
     version: APP_VERSION,
@@ -100,6 +112,9 @@ export function collectRuntimeDiagnostics(
     streamingReason: streaming.reason,
     streamingPreviewRemainingMs: streaming.previewRemainingMs,
     streamingDetectedCount: streaming.detectedCount,
+    powerPaused,
+    powerReason: power.reason,
+    powerTargetFps: power.targetFps,
     url: typeof window !== 'undefined' ? window.location.href : '',
   };
 }

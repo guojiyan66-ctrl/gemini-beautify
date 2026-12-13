@@ -31,6 +31,7 @@ npm run build     # 生成 dist/gemini-aurora-beautify.user.js
 npm run watch     # 监听源码改动并自动重编
 ```
 
-## 安装使用
+## 安装与自动更新
 
-执行 `npm run build` 后，将生成的 `dist/gemini-aurora-beautify.user.js` 拖入或导入 Tampermonkey / Violentmonkey 即可在 `https://gemini.google.com/*`（含 Edge PWA）生效。
+- **GitHub 一键安装 / 自动更新**：在 Tampermonkey 中安装仓库内的 [`dist/gemini-aurora-beautify.user.js`](https://raw.githubusercontent.com/guojiyan66-ctrl/gemini-beautify/main/dist/gemini-aurora-beautify.user.js) 后，脚本已内置 `@updateURL` 与 `@downloadURL`，后续可直接通过 Tampermonkey 的「检查更新」自动拉取最新版。
+- **本地构建安装**：执行 `npm run build` 后，将生成的 `dist/gemini-aurora-beautify.user.js` 拖入或导入 Tampermonkey / Violentmonkey 即可在 `https://gemini.google.com/*`（含 Edge PWA）生效。

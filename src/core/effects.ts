@@ -42,6 +42,9 @@ export interface TypingFxOptions {
   isEnabled: () => boolean;
   isMouseTrailEnabled: () => boolean;
   getPalette: () => FxPalette;
+  shouldPause?: () => boolean;
+  getFrameIntervalMs?: () => number;
+  onPowerSubscribe?: (listener: (paused: boolean) => void) => () => void;
 }
 
 function pickFxColors(palette: FxPalette): string[] {
@@ -268,6 +271,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
   let rafId = 0;
+  let lastFrameAt = 0;
 
   let targetCaret: CaretPoint | null = null;
   let visualHead: CaretPoint | null = null;
@@ -492,8 +496,40 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     };
   };
 
-  const tick = () => {
+  const clearFxAndStop = () => {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    particles.length = 0;
+    caretNodes = [];
+    streamNodes = [];
+    mouseNodes.length = 0;
+    headGlowAlpha = 0;
+    streamGlowAlpha = 0;
+    if (ctx && canvas) {
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+  };
+
+  const tick = (now = performance.now()) => {
     rafId = 0;
+    if (options.shouldPause?.()) {
+      clearFxAndStop();
+      return;
+    }
+
+    const minInterval = options.getFrameIntervalMs?.() ?? 15;
+    if (minInterval <= 0) {
+      clearFxAndStop();
+      return;
+    }
+    if (lastFrameAt > 0 && now - lastFrameAt < minInterval) {
+      rafId = window.requestAnimationFrame(tick);
+      return;
+    }
+    lastFrameAt = now;
+
     const context = ensureCanvas();
     if (!context || !canvas) return;
 
@@ -578,10 +614,19 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   };
 
   const kickLoop = () => {
+    if (options.shouldPause?.()) return;
     if (!rafId) {
       rafId = window.requestAnimationFrame(tick);
     }
   };
+
+  if (options.onPowerSubscribe) {
+    options.onPowerSubscribe((paused) => {
+      if (paused) {
+        clearFxAndStop();
+      }
+    });
+  }
 
   const spawnBurst = (x: number, y: number, count: number) => {
     const colors = pickFxColors(options.getPalette());
@@ -720,7 +765,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   window.addEventListener(
     'pointermove',
     (e) => {
-      if (!options.isMouseTrailEnabled()) return;
+      if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
       const last = mouseNodes[mouseNodes.length - 1];
       if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 3) {
         return;
@@ -739,7 +784,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   const attachStreamObserver = () => {
     if (!document.body) return;
     const observer = new MutationObserver((mutations) => {
-      if (!options.isEnabled()) return;
+      if (options.shouldPause?.() || !options.isEnabled()) return;
       for (const m of mutations) {
         const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
         const md = targetEl?.closest('model-response .markdown, generative-ui-response .markdown');

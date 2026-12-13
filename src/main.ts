@@ -1,5 +1,6 @@
 import {
   collectRuntimeDiagnostics,
+  createPowerSaveController,
   injectStyle,
   observeDomCleanup,
   observeDomIntegrity,
@@ -36,12 +37,14 @@ function bootstrap(): void {
     isEnabled: shouldShowToc,
     getConfig: () => config,
   });
+  const power = createPowerSaveController();
 
   const applyTheme = (): void => {
     injectStyle(buildThemeCss(config, wallpaperDataUrl));
     syncCleanUiVisibility(shouldHideTopDistractions());
     syncActiveConversationTag(shouldGlowActiveConv());
     syncStreamingTag(shouldStreamGlow(), document, true);
+    power.sync();
     toc.refreshTheme();
     toc.refresh();
   };
@@ -61,7 +64,11 @@ function bootstrap(): void {
       return saveWallpaper(dataUrl);
     },
     getDiagnostics: () => collectRuntimeDiagnostics(config),
-    previewStreamingGlow: () => triggerStreamingPreview(3000, () => config.enabled),
+    previewStreamingGlow: () => {
+      power.notifyActivity();
+      triggerStreamingPreview(3000, () => config.enabled);
+      power.sync();
+    },
   });
 
   applyTheme();
@@ -71,10 +78,14 @@ function bootstrap(): void {
   });
   observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
   observeStreamingState(shouldStreamGlow);
+  power.start();
   startTypingFxEngine({
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
     getPalette: () => config.fxPalette,
+    shouldPause: () => power.getSnapshot().paused,
+    getFrameIntervalMs: () => power.getFrameIntervalMs(),
+    onPowerSubscribe: (listener) => power.subscribe((snap) => listener(snap.paused)),
   });
 
   if (!wallpaperDataUrl) {

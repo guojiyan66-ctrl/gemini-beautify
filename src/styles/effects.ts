@@ -1,4 +1,4 @@
-import { STREAMING_ATTR, TOC_FLASH_ATTR } from '../constants';
+import { POWER_SAVE_ATTR, STREAMING_ATTR, TOC_FLASH_ATTR } from '../constants';
 import type { BeautifyConfig } from '../types';
 
 export function buildEffectsCss(cfg: BeautifyConfig): string {
@@ -320,6 +320,32 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
           animation: none !important;
         }
+      }
+
+      /* 后台/失焦/无操作时自动暂停连续 CSS 动画，切回即无缝恢复 */
+      html[${POWER_SAVE_ATTR}="true"] :is(
+        input-area-v2::after,
+        input-area::after,
+        .text-input-field::after,
+        [data-ga-active-conv="true"]::after,
+        bard-sidenav .conversation.selected::after,
+        bard-sidenav [aria-current="page"]::after,
+        bard-sidenav [aria-selected="true"]::after,
+        mat-sidenav [aria-current="page"]::after,
+        mat-sidenav .mdc-list-item--activated::after,
+        model-response[${STREAMING_ATTR}="true"],
+        model-response[${STREAMING_ATTR}="true"]::before,
+        generative-ui-response[${STREAMING_ATTR}="true"],
+        generative-ui-response[${STREAMING_ATTR}="true"]::before,
+        .response-container[${STREAMING_ATTR}="true"],
+        .response-container[${STREAMING_ATTR}="true"]::before,
+        input-area-v2[${STREAMING_ATTR}="true"],
+        input-area-v2[${STREAMING_ATTR}="true"]::before,
+        input-area[${STREAMING_ATTR}="true"],
+        input-area[${STREAMING_ATTR}="true"]::before,
+        :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)
+      ) {
+        animation-play-state: paused !important;
       }
     `);
   }

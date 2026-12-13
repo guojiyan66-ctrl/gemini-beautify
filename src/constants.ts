@@ -1,6 +1,6 @@
 import type { BeautifyConfig, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.7.3';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.7.4';
 
 export const ZEN_SCHEMES: ZenSchemeMeta[] = [
   { id: 'off', label: '关闭', description: '保持 Gemini 完整界面元素' },
@@ -22,6 +22,7 @@ export const UI_HOST_ID = 'gemini-aurora-beautify-ui';
 export const TOC_HOST_ID = 'gemini-aurora-beautify-toc';
 export const STREAMING_ATTR = 'data-ga-streaming';
 export const TOC_FLASH_ATTR = 'data-ga-toc-flash';
+export const POWER_SAVE_ATTR = 'data-ga-paused';
 
 export const IDB_NAME = 'gemini_aurora_beautify_db';
 export const IDB_STORE = 'assets';

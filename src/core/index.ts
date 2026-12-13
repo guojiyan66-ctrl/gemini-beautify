@@ -30,3 +30,14 @@ export {
   collectRuntimeDiagnostics,
   type RuntimeDiagnostics,
 } from './diagnostics';
+export {
+  BLUR_GRACE_MS,
+  IDLE_PAUSE_MS,
+  createPowerSaveController,
+  evaluatePowerSave,
+  getAdaptiveFrameIntervalMs,
+  getPowerSaveSnapshot,
+  type PowerSaveController,
+  type PowerSaveReason,
+  type PowerSaveSnapshot,
+} from './power';
