@@ -120,8 +120,25 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           animation: ga-rainbow-flow 8s linear infinite;
         }
 
-        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(a *):not(button *) {
+        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
           -webkit-text-fill-color: inherit !important;
+        }
+
+        ${replyTarget} :is(.katex, .math-block, .math-inline) {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          color: var(--ga-text) !important;
+          -webkit-text-fill-color: currentColor !important;
+          animation: none !important;
+        }
+
+        ${replyTarget} :is(.katex, .math-block, .math-inline) * {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          -webkit-text-fill-color: currentColor !important;
+          animation: none !important;
         }
 
         ${replyTarget} :is(code, pre, mat-icon, svg, button) {

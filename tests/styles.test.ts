@@ -135,6 +135,18 @@ describe('buildThemeCss', () => {
     assert.match(css, /:is\(bard-sidenav, mat-sidenav, \.sidenav-container, \.mat-drawer\) :is\(/);
     assert.match(css, /\[role="banner"\]:not\(header \*\)/);
   });
+
+  it('refines code blocks, inline code/kbd, and KaTeX math formulas while preserving math under rainbowText', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, rainbowText: true });
+    assert.match(css, /\.md-has-block-component:has\(code-block\)/);
+    assert.match(css, /\.formatted-code-block-internal-container/);
+    assert.match(css, /\.code-block-decoration > span:first-child/);
+    assert.match(css, /\.markdown \.math-block/);
+    assert.match(css, /\.markdown table :is\(\.math-block, \.katex-display\)/);
+    assert.match(css, /\.katex-svg:not\(\.katex-svg-colored\)/);
+    assert.match(css, /:not\(\.katex\):not\(\.katex \*\)/);
+    assert.match(css, /-webkit-text-fill-color:\s*currentColor !important/);
+  });
 });
 
 describe('buildPanelCss', () => {
