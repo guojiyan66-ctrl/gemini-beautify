@@ -48,6 +48,8 @@ describe('buildThemeCss', () => {
 
     assert.doesNotMatch(offCss, /hallucination-disclaimer/);
     assert.match(cleanCss, /hallucination-disclaimer/);
+    assert.match(cleanCss, /padding-bottom:\s*24px !important/);
+    assert.match(cleanCss, /overflow:\s*visible !important/);
     assert.doesNotMatch(cleanCss, /opacity:\s*0\.30/);
 
     assert.match(focusCss, /hallucination-disclaimer/);

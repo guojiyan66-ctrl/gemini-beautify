@@ -36,8 +36,17 @@ const CLEAN_RULES = `
     display: none !important;
   }
 
+  chat-window .bottom-container,
   .bottom-container {
-    padding-bottom: 10px !important;
+    padding-bottom: 24px !important;
+    overflow: visible !important;
+  }
+
+  chat-window .bottom-container > .input-area-container,
+  .bottom-container > .input-area-container,
+  .input-area-container {
+    margin-bottom: 4px !important;
+    overflow: visible !important;
   }
 `;
 

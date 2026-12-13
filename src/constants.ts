@@ -1,13 +1,13 @@
 import type { BeautifyConfig, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.5.4';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.5.5';
 
 export const ZEN_SCHEMES: ZenSchemeMeta[] = [
   { id: 'off', label: '关闭', description: '保持 Gemini 完整界面元素' },
   {
     id: 'clean',
     label: '轻度精简',
-    description: '隐藏顶部「下载应用」「分享」、底部免责声明与推广提示，收紧底部留白',
+    description: '隐藏顶部「下载应用」「分享」与底部免责声明/推广文字，保留输入框完整底部留白',
   },
   { id: 'focus', label: '专注阅读', description: '在精简基础上，平时半透明淡化侧栏/顶栏与推荐卡片，悬停恢复' },
   { id: 'pure', label: '极致纯享', description: '收起侧边栏并居中对话，隐藏推荐卡片，顶栏平时隐身悬停浮现' },
