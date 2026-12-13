@@ -127,11 +127,13 @@ describe('buildThemeCss', () => {
     assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
   });
 
-  it('prevents duplicate nested bubble, response card, and input box layers', () => {
-    const css = buildThemeCss({ ...DEFAULT_CONFIG });
+  it('prevents duplicate nested bubble, response card, sidebar, topbar, and input box layers', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, zenPreset: 'focus' });
     assert.match(css, /user-query \.query-content:has\(\.user-query-bubble-with-background\)/);
     assert.match(css, /model-response \.response-container/);
     assert.match(css, /input-area-v2 :is\(\.input-area, \.text-input-field, \.input-box-wrapper\)/);
+    assert.match(css, /:is\(bard-sidenav, mat-sidenav, \.sidenav-container, \.mat-drawer\) :is\(/);
+    assert.match(css, /\[role="banner"\]:not\(header \*\)/);
   });
 });
 

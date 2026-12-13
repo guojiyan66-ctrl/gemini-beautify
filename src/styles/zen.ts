@@ -56,9 +56,9 @@ const FOCUS_RULES = `
   mat-sidenav,
   .mat-drawer,
   header,
-  [role="banner"],
-  top-bar-actions,
-  .top-bar-container {
+  [role="banner"]:not(header *),
+  top-bar-actions:not(header *):not([role="banner"] *),
+  .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *) {
     opacity: 0.30 !important;
     transition: opacity 0.22s ease !important;
   }
@@ -71,12 +71,12 @@ const FOCUS_RULES = `
   .mat-drawer:focus-within,
   header:hover,
   header:focus-within,
-  [role="banner"]:hover,
-  [role="banner"]:focus-within,
-  top-bar-actions:hover,
-  top-bar-actions:focus-within,
-  .top-bar-container:hover,
-  .top-bar-container:focus-within {
+  [role="banner"]:not(header *):hover,
+  [role="banner"]:not(header *):focus-within,
+  top-bar-actions:not(header *):not([role="banner"] *):hover,
+  top-bar-actions:not(header *):not([role="banner"] *):focus-within,
+  .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *):hover,
+  .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *):focus-within {
     opacity: 1 !important;
   }
 
@@ -122,21 +122,21 @@ const PURE_LAYOUT_RULES = `
   }
 
   header,
-  [role="banner"],
-  top-bar-actions,
-  .top-bar-container {
+  [role="banner"]:not(header *),
+  top-bar-actions:not(header *):not([role="banner"] *),
+  .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *) {
     opacity: 0 !important;
     transition: opacity 0.22s ease !important;
   }
 
   header:hover,
   header:focus-within,
-  [role="banner"]:hover,
-  [role="banner"]:focus-within,
-  top-bar-actions:hover,
-  top-bar-actions:focus-within,
-  .top-bar-container:hover,
-  .top-bar-container:focus-within {
+  [role="banner"]:not(header *):hover,
+  [role="banner"]:not(header *):focus-within,
+  top-bar-actions:not(header *):not([role="banner"] *):hover,
+  top-bar-actions:not(header *):not([role="banner"] *):focus-within,
+  .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *):hover,
+  .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *):focus-within {
     opacity: 1 !important;
   }
 `;

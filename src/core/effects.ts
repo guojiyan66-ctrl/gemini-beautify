@@ -417,25 +417,39 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   const drawMouseRibbon = (context: CanvasRenderingContext2D, colors: string[]) => {
     if (mouseNodes.length < 2) return;
 
+    context.save();
+    context.lineCap = 'round';
+    context.shadowBlur = 0;
+
+    // 1. Soft outer glow pass (avoids per-segment shadowBlur GPU cost)
     for (let i = 1; i < mouseNodes.length; i += 1) {
       const prev = mouseNodes[i - 1];
       const curr = mouseNodes[i];
       const t = i / (mouseNodes.length - 1);
-      const color = colors[(colorCycleIdx + i) % colors.length];
-
-      context.save();
-      context.globalAlpha = curr.alpha * 0.85 * t;
-      context.strokeStyle = color;
-      context.lineWidth = 0.8 + t * 3.6;
-      context.lineCap = 'round';
-      context.shadowColor = color;
-      context.shadowBlur = 10;
+      context.globalAlpha = curr.alpha * 0.22 * t;
+      context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
+      context.lineWidth = 4.2 + t * 5.2;
       context.beginPath();
       context.moveTo(prev.x, prev.y);
       context.lineTo(curr.x, curr.y);
       context.stroke();
-      context.restore();
     }
+
+    // 2. Crisp bright core pass
+    for (let i = 1; i < mouseNodes.length; i += 1) {
+      const prev = mouseNodes[i - 1];
+      const curr = mouseNodes[i];
+      const t = i / (mouseNodes.length - 1);
+      context.globalAlpha = curr.alpha * 0.88 * t;
+      context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
+      context.lineWidth = 0.8 + t * 3.4;
+      context.beginPath();
+      context.moveTo(prev.x, prev.y);
+      context.lineTo(curr.x, curr.y);
+      context.stroke();
+    }
+
+    context.restore();
   };
 
   const stepChaser = (
@@ -523,26 +537,28 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
     drawMouseRibbon(context, colors);
 
-    // 4. Particle sparks
-    for (let i = particles.length - 1; i >= 0; i -= 1) {
-      const p = particles[i];
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vy += 0.035;
-      p.vx *= 0.98;
-      p.alpha -= p.decay;
-      if (p.alpha <= 0.02) {
-        particles.splice(i, 1);
-        continue;
-      }
+    // 4. Particle sparks (single save/restore across all active particles)
+    if (particles.length > 0) {
       context.save();
-      context.globalAlpha = p.alpha;
-      context.fillStyle = p.color;
-      context.shadowColor = p.color;
-      context.shadowBlur = 8;
-      context.beginPath();
-      context.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      context.fill();
+      context.shadowBlur = 6;
+      for (let i = particles.length - 1; i >= 0; i -= 1) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.035;
+        p.vx *= 0.98;
+        p.alpha -= p.decay;
+        if (p.alpha <= 0.02) {
+          particles.splice(i, 1);
+          continue;
+        }
+        context.globalAlpha = p.alpha;
+        context.fillStyle = p.color;
+        context.shadowColor = p.color;
+        context.beginPath();
+        context.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        context.fill();
+      }
       context.restore();
     }
 

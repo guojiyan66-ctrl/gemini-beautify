@@ -1,4 +1,11 @@
-import { APP_VERSION, CONFIG_LIMITS, FONT_STACK, UI_HOST_ID, ZEN_SCHEMES } from '../constants';
+import {
+  APP_VERSION,
+  CONFIG_LIMITS,
+  DEFAULT_CONFIG,
+  FONT_STACK,
+  UI_HOST_ID,
+  ZEN_SCHEMES,
+} from '../constants';
 import { THEMES } from '../themes';
 import type { BeautifyConfig, FxPalette, ThemeId, ZenPreset } from '../types';
 import { el } from './dom';
@@ -20,9 +27,35 @@ export interface PanelDependencies {
 }
 
 export function createPanelController(deps: PanelDependencies): PanelController {
+  let hostEl: HTMLDivElement | null = null;
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
   let statusElRef: HTMLDivElement | null = null;
+  let globalListenersAttached = false;
+
+  function attachGlobalCloseListeners(): void {
+    if (globalListenersAttached) return;
+    globalListenersAttached = true;
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && drawerEl?.classList.contains('open')) {
+        drawerEl.classList.remove('open');
+      }
+    });
+
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!drawerEl?.classList.contains('open') || !hostEl) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+        if (path.includes(hostEl) || (e.target instanceof Node && hostEl.contains(e.target))) {
+          return;
+        }
+        drawerEl.classList.remove('open');
+      },
+      true
+    );
+  }
 
   function refreshTheme(): void {
     if (uiStyleEl) {
@@ -46,7 +79,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     unit: string,
     getVal: () => number,
     onChange: (nextVal: number) => void
-  ): HTMLDivElement {
+  ): { row: HTMLDivElement; sync: () => void } {
     const valSpan = el('span', { class: 'val' }, [`${getVal()}${unit}`]);
     const range = el('input', {
       type: 'range',
@@ -60,10 +93,16 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       valSpan.textContent = `${num}${unit}`;
       onChange(num);
     });
-    return el('div', { class: 'row' }, [
+    const row = el('div', { class: 'row' }, [
       el('div', { class: 'row-inline' }, [el('label', {}, [labelText]), valSpan]),
       range,
     ]);
+    const sync = () => {
+      const current = getVal();
+      range.value = String(current);
+      valSpan.textContent = `${current}${unit}`;
+    };
+    return { row, sync };
   }
 
   function mount(): void {
@@ -81,6 +120,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         fontFamily: FONT_STACK,
       },
     });
+    hostEl = host;
 
     const shadow = host.attachShadow({ mode: 'open' });
     uiStyleEl = el('style', {}, [buildPanelCss(cfg)]);
@@ -321,6 +361,50 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
     });
 
+    const syncAllControls = (nextCfg: BeautifyConfig) => {
+      enabledCheck.checked = nextCfg.enabled;
+      rainbowTextCheck.checked = nextCfg.rainbowText;
+      glowHaloCheck.checked = nextCfg.glowHalo;
+      typingFxCheck.checked = nextCfg.typingFx;
+      mouseTrailCheck.checked = nextCfg.mouseTrail;
+
+      (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(([k, b]) => {
+        b.className = `zen-btn${k === nextCfg.zenPreset ? ' active' : ''}`;
+      });
+      const zenMeta = ZEN_SCHEMES.find((s) => s.id === nextCfg.zenPreset) ?? ZEN_SCHEMES[0];
+      zenDescEl.textContent = zenMeta.description;
+
+      (Object.entries(paletteButtons) as Array<[FxPalette, HTMLButtonElement]>).forEach(
+        ([k, b]) => {
+          b.className = `zen-btn${k === nextCfg.fxPalette ? ' active' : ''}`;
+        }
+      );
+
+      (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(([k, b]) => {
+        b.className = `theme-btn${k === nextCfg.theme ? ' active' : ''}`;
+      });
+
+      widthSlider.sync();
+      blurSlider.sync();
+      opacitySlider.sync();
+      fontSlider.sync();
+      dimSlider.sync();
+    };
+
+    const resetConfigBtn = el(
+      'button',
+      {
+        class: 'btn',
+        onClick: () => {
+          deps.updateConfig({ ...DEFAULT_CONFIG });
+          syncAllControls(deps.getConfig());
+          refreshTheme();
+          setStatus('已恢复默认美化配置（保留当前壁纸）', 'ok');
+        },
+      },
+      ['恢复默认设置']
+    );
+
     drawer.append(
       header,
       el('div', { class: 'row-inline' }, [el('label', {}, ['启用界面美化']), enabledCheck]),
@@ -331,16 +415,17 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       fxPaletteRow,
       el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
       el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
-      widthSlider,
-      blurSlider,
-      opacitySlider,
-      fontSlider,
-      dimSlider,
+      widthSlider.row,
+      blurSlider.row,
+      opacitySlider.row,
+      fontSlider.row,
+      dimSlider.row,
       el('div', { class: 'row' }, [
         el('label', {}, ['自定义背景壁纸']),
         el('div', { class: 'btn-row' }, [uploadBtn, clearWallBtn, fileInput]),
         statusEl,
-      ])
+      ]),
+      el('div', { class: 'btn-row' }, [resetConfigBtn])
     );
 
     fab.addEventListener('click', () => {
@@ -352,6 +437,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     shadow.append(uiStyleEl, fab, drawer);
     (document.body || document.documentElement).appendChild(host);
+    attachGlobalCloseListeners();
   }
 
   function toggleDrawer(): void {

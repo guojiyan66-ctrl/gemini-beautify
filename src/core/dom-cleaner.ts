@@ -44,7 +44,7 @@ const SHARE_EXACT_LABELS = new Set([
   'share this conversation',
 ]);
 
-const SHARE_PROTECTED_ANCESTORS =
+const PROTECTED_ANCESTORS =
   `#${UI_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
 
 const TOP_BAR_ANCESTORS = 'header, [role="banner"], top-bar-actions, .top-bar-container';
@@ -126,24 +126,22 @@ function matchesDownloadAppLabel(raw: string): boolean {
   return false;
 }
 
-export function isDownloadAppElement(elem: Element): boolean {
-  if (
-    typeof elem.closest === 'function' &&
-    elem.closest(`#${UI_HOST_ID}, model-response, user-query, .markdown`) !== null
-  ) {
-    return false;
-  }
-
+function matchesElementLabel(elem: Element, matcher: (raw: string) => boolean): boolean {
   const aria = elem.getAttribute('aria-label');
-  if (aria && matchesDownloadAppLabel(aria)) return true;
+  if (aria && matcher(aria)) return true;
 
   const title = elem.getAttribute('title');
-  if (title && matchesDownloadAppLabel(title)) return true;
+  if (title && matcher(title)) return true;
 
   const visibleText = getVisibleLabel(elem);
-  if (visibleText && matchesDownloadAppLabel(visibleText)) return true;
+  return Boolean(visibleText && matcher(visibleText));
+}
 
-  return false;
+export function isDownloadAppElement(elem: Element): boolean {
+  if (typeof elem.closest === 'function' && elem.closest(PROTECTED_ANCESTORS) !== null) {
+    return false;
+  }
+  return matchesElementLabel(elem, matchesDownloadAppLabel);
 }
 
 function matchesShareLabel(raw: string): boolean {
@@ -154,7 +152,7 @@ function matchesShareLabel(raw: string): boolean {
 
 export function isTopShareElement(elem: Element): boolean {
   if (typeof elem.closest === 'function') {
-    if (elem.closest(SHARE_PROTECTED_ANCESTORS) !== null) {
+    if (elem.closest(PROTECTED_ANCESTORS) !== null) {
       return false;
     }
     const inTopBar = elem.closest(TOP_BAR_ANCESTORS) !== null;
@@ -165,17 +163,7 @@ export function isTopShareElement(elem: Element): boolean {
       }
     }
   }
-
-  const aria = elem.getAttribute('aria-label');
-  if (aria && matchesShareLabel(aria)) return true;
-
-  const title = elem.getAttribute('title');
-  if (title && matchesShareLabel(title)) return true;
-
-  const visibleText = getVisibleLabel(elem);
-  if (visibleText && matchesShareLabel(visibleText)) return true;
-
-  return false;
+  return matchesElementLabel(elem, matchesShareLabel);
 }
 
 function resolveHideTarget(elem: Element): Element {
@@ -191,25 +179,51 @@ function resolveHideTarget(elem: Element): Element {
   return elem;
 }
 
-function collectRoots(root: ParentNode): ParentNode[] {
-  const roots: ParentNode[] = [root];
-  const visited = new Set<ParentNode>([root]);
-  const queue: ParentNode[] = [root];
+const cachedShadowRoots = new Set<ShadowRoot>();
+let shadowScanDirty = true;
 
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const allElems = current.querySelectorAll?.('*');
-    if (!allElems) continue;
-    allElems.forEach((el) => {
-      const sr = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-      if (sr && el.id !== UI_HOST_ID && !visited.has(sr)) {
-        visited.add(sr);
-        roots.push(sr);
-        queue.push(sr);
-      }
-    });
+function collectRoots(root: ParentNode, forceRescan = false): ParentNode[] {
+  const isDoc = typeof document !== 'undefined' && root === document;
+  if (!isDoc || forceRescan || shadowScanDirty) {
+    const roots: ParentNode[] = [root];
+    const visited = new Set<ParentNode>([root]);
+    const queue: ParentNode[] = [root];
+
+    if (isDoc) {
+      cachedShadowRoots.clear();
+    }
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const allElems = current.querySelectorAll?.('*');
+      if (!allElems) continue;
+      allElems.forEach((el) => {
+        const sr = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+        if (sr && el.id !== UI_HOST_ID && !visited.has(sr)) {
+          visited.add(sr);
+          roots.push(sr);
+          queue.push(sr);
+          if (isDoc) {
+            cachedShadowRoots.add(sr);
+          }
+        }
+      });
+    }
+
+    if (isDoc) {
+      shadowScanDirty = false;
+    }
+    return roots;
   }
 
+  const roots: ParentNode[] = [root];
+  for (const sr of cachedShadowRoots) {
+    if (sr.host?.isConnected) {
+      roots.push(sr);
+    } else {
+      cachedShadowRoots.delete(sr);
+    }
+  }
   return roots;
 }
 
@@ -360,6 +374,9 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
           m.target.closest(`#${UI_HOST_ID}, model-response, user-query, .conversation-container`)
         ) {
           continue;
+        }
+        if (m.type === 'childList' && m.addedNodes.length > 0) {
+          shadowScanDirty = true;
         }
         scheduleSync();
         break;

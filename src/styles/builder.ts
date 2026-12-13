@@ -174,13 +174,13 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       background-color: transparent !important;
     }
 
-    /* 2. 侧边栏烟熏磨砂玻璃 */
+    /* 2. 侧边栏烟熏磨砂玻璃（仅作用于最外层侧栏，避免嵌套叠加多层模糊与边框） */
     bard-sidenav,
-    mat-sidenav,
-    .sidenav-container,
-    .mat-drawer,
-    nav[aria-label],
-    macro-scroller {
+    mat-sidenav:not(bard-sidenav *),
+    .sidenav-container:not(bard-sidenav *):not(mat-sidenav *),
+    .mat-drawer:not(bard-sidenav *):not(mat-sidenav *):not(.sidenav-container *),
+    nav[aria-label]:not(bard-sidenav *):not(mat-sidenav *):not(.sidenav-container *):not(.mat-drawer *),
+    macro-scroller:not(bard-sidenav *):not(mat-sidenav *):not(.sidenav-container *):not(.mat-drawer *) {
       background: var(--ga-surface) !important;
       backdrop-filter: ${sidebarGlass} !important;
       -webkit-backdrop-filter: ${sidebarGlass} !important;
@@ -188,11 +188,19 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       box-shadow: var(--ga-specular) !important;
     }
 
+    :is(bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer) :is(mat-sidenav, .sidenav-container, .mat-drawer, nav[aria-label], macro-scroller) {
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border-right: none !important;
+      box-shadow: none !important;
+    }
+
     /* 3. 顶部栏发丝分割与透明融合 */
     header,
-    [role="banner"],
-    top-bar-actions,
-    .top-bar-container {
+    [role="banner"]:not(header *),
+    top-bar-actions:not(header *):not([role="banner"] *),
+    .top-bar-container:not(header *):not([role="banner"] *):not(top-bar-actions *) {
       background: transparent !important;
       backdrop-filter: ${topbarGlass} !important;
       -webkit-backdrop-filter: ${topbarGlass} !important;

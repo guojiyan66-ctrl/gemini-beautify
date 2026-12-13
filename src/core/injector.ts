@@ -20,24 +20,8 @@ export function injectStyle(cssText: string): void {
 }
 
 export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () => void): void {
-  const attachBodyObserver = () => {
-    onEnsureStyle();
-    onEnsureUi();
-    if (document.body) {
-      const bodyObserver = new MutationObserver(() => {
-        if (!document.getElementById(UI_HOST_ID)) {
-          onEnsureUi();
-        }
-      });
-      bodyObserver.observe(document.body, { childList: true, subtree: false });
-    }
-  };
-
-  if (document.body) {
-    attachBodyObserver();
-  } else {
-    window.addEventListener('DOMContentLoaded', attachBodyObserver, { once: true });
-  }
+  let observedHead: HTMLHeadElement | null = null;
+  let observedBody: HTMLElement | null = null;
 
   const headObserver = new MutationObserver(() => {
     if (!document.getElementById(STYLE_ELEMENT_ID)) {
@@ -45,7 +29,45 @@ export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () =>
     }
   });
 
+  const bodyObserver = new MutationObserver(() => {
+    if (!document.getElementById(UI_HOST_ID)) {
+      onEnsureUi();
+    }
+  });
+
+  const syncHeadObserver = () => {
+    if (document.head && document.head !== observedHead) {
+      headObserver.disconnect();
+      observedHead = document.head;
+      headObserver.observe(document.head, { childList: true, subtree: false });
+    }
+  };
+
+  const attachBodyObserver = () => {
+    onEnsureStyle();
+    onEnsureUi();
+    syncHeadObserver();
+    if (document.body && document.body !== observedBody) {
+      bodyObserver.disconnect();
+      observedBody = document.body;
+      bodyObserver.observe(document.body, { childList: true, subtree: false });
+    }
+  };
+
+  syncHeadObserver();
+  if (document.body) {
+    attachBodyObserver();
+  } else {
+    window.addEventListener('DOMContentLoaded', attachBodyObserver, { once: true });
+  }
+
   if (document.documentElement) {
-    headObserver.observe(document.documentElement, { childList: true, subtree: false });
+    const rootObserver = new MutationObserver(() => {
+      syncHeadObserver();
+      if (!document.getElementById(STYLE_ELEMENT_ID)) {
+        onEnsureStyle();
+      }
+    });
+    rootObserver.observe(document.documentElement, { childList: true, subtree: false });
   }
 }
