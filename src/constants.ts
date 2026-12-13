@@ -1,6 +1,6 @@
-import type { BeautifyConfig, ThemeId, ZenSchemeMeta } from './types';
+import type { BeautifyConfig, FontPreset, FontPresetMeta, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.8.2';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.8.3';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',
@@ -46,6 +46,8 @@ export const CONFIG_LIMITS = {
   cardOpacity: { min: 30, max: 100, step: 5 },
   wallpaperDim: { min: 0, max: 90, step: 5 },
   fabTopPct: { min: 10, max: 90, step: 1 },
+  lineHeight: { min: 1.4, max: 2.2, step: 0.05 },
+  paragraphGap: { min: 4, max: 28, step: 2 },
   autoSwitchIntervalSec: { min: 5, max: 86400 },
 } as const;
 
@@ -61,6 +63,9 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   streamingGlow: true,
   miniToc: true,
   fabTopPct: 50,
+  fontPreset: 'sans',
+  lineHeight: 1.75,
+  paragraphGap: 12,
   rainbowText: true,
   glowHalo: true,
   typingFx: true,
@@ -78,3 +83,29 @@ export const FONT_STACK =
   '"Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", "Inter", system-ui, -apple-system, sans-serif';
 export const MONO_FONT_STACK =
   '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace';
+
+export const FONT_PRESETS: Record<FontPreset, FontPresetMeta> = {
+  sans: {
+    id: 'sans',
+    label: '现代无衬线',
+    description: '清晰通透 · 适合日常对话',
+    sample: 'Aa 永',
+    stack: FONT_STACK,
+  },
+  serif: {
+    id: 'serif',
+    label: '文艺衬线体',
+    description: '书卷质感 · 适合长文阅读',
+    sample: 'Aa 永',
+    stack:
+      '"Georgia", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", "Times New Roman", serif',
+  },
+  mono: {
+    id: 'mono',
+    label: '极客等宽混排',
+    description: '对齐锐利 · 适合技术文档',
+    sample: 'Aa 01',
+    stack:
+      '"Cascadia Code", "JetBrains Mono", "Fira Code", "PingFang SC", "Microsoft YaHei UI", Consolas, monospace',
+  },
+};

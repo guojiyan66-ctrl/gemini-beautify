@@ -1,6 +1,7 @@
 import {
   CONFIG_LIMITS,
   DEFAULT_CONFIG,
+  FONT_PRESETS,
   FONT_STACK,
   MONO_FONT_STACK,
   UI_HOST_ID,
@@ -289,6 +290,24 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     CONFIG_LIMITS.fontSize.min,
     CONFIG_LIMITS.fontSize.max
   );
+  const readingFont =
+    FONT_PRESETS[cfg.fontPreset in FONT_PRESETS ? cfg.fontPreset : DEFAULT_CONFIG.fontPreset]
+      .stack;
+  const lineHeight =
+    Math.round(
+      clamp(
+        numOr(cfg.lineHeight, DEFAULT_CONFIG.lineHeight),
+        CONFIG_LIMITS.lineHeight.min,
+        CONFIG_LIMITS.lineHeight.max
+      ) * 100
+    ) / 100;
+  const paragraphGap = Math.round(
+    clamp(
+      numOr(cfg.paragraphGap, DEFAULT_CONFIG.paragraphGap),
+      CONFIG_LIMITS.paragraphGap.min,
+      CONFIG_LIMITS.paragraphGap.max
+    )
+  );
   const cardOpacity = clamp(
     numOr(cfg.cardOpacity, DEFAULT_CONFIG.cardOpacity),
     CONFIG_LIMITS.cardOpacity.min,
@@ -387,6 +406,9 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       --ga-shadow: ${t.shadow};
       --ga-chat-width: ${width}px;
       --ga-font-size: ${fontSize}px;
+      --ga-reading-font: ${readingFont};
+      --ga-line-height: ${lineHeight};
+      --ga-paragraph-gap: ${paragraphGap}px;
     }
 
     /* 1. 全局背景与渲染质感 */
@@ -520,8 +542,22 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     .markdown li,
     .query-text {
       font-size: var(--ga-font-size) !important;
-      line-height: 1.74 !important;
+      line-height: var(--ga-line-height) !important;
       color: var(--ga-text) !important;
+    }
+
+    :is(message-content, .markdown, .query-text),
+    .markdown :is(p, li, h1, h2, h3, h4, blockquote, td, th):not(.katex):not(.katex *):not(code):not(code *):not(pre):not(pre *):not(code-block *):not(.code-block *):not(mat-icon):not(.google-symbols):not(.material-symbols-outlined):not(.material-symbols-rounded):not(.material-icons) {
+      font-family: var(--ga-reading-font) !important;
+    }
+
+    .markdown :is(p, ul, ol):not(blockquote *):not(li *) {
+      margin-top: 0 !important;
+      margin-bottom: var(--ga-paragraph-gap) !important;
+    }
+
+    .markdown :is(p, ul, ol):last-child {
+      margin-bottom: 0 !important;
     }
 
     .markdown h1,

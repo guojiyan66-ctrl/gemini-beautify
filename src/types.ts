@@ -9,6 +9,16 @@ export type ZenPreset = 'off' | 'clean' | 'focus' | 'pure' | 'cinema';
 
 export type FxPalette = 'rainbow' | 'gold';
 
+export type FontPreset = 'sans' | 'serif' | 'mono';
+
+export interface FontPresetMeta {
+  id: FontPreset;
+  label: string;
+  description: string;
+  sample: string;
+  stack: string;
+}
+
 export interface ZenSchemeMeta {
   id: ZenPreset;
   label: string;
@@ -57,6 +67,9 @@ export interface BeautifyConfig {
   streamingGlow: boolean;
   miniToc: boolean;
   fabTopPct: number;
+  fontPreset: FontPreset;
+  lineHeight: number;
+  paragraphGap: number;
   rainbowText: boolean;
   glowHalo: boolean;
   typingFx: boolean;

@@ -276,7 +276,8 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     }
     .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
     .gallery-win,
-    .rotation-win {
+    .rotation-win,
+    .typo-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
@@ -293,8 +294,10 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     }
     .rotation-win { z-index: 14; }
     .gallery-win.open,
-    .rotation-win.open { display: flex; }
-    .gallery-auto-bar {
+    .rotation-win.open,
+    .typo-win.open { display: flex; }
+    .gallery-auto-bar,
+    .typo-launch-bar {
       padding: 7px 9px;
       border-radius: 10px;
       border: 1px solid ${border};
@@ -561,6 +564,52 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       border-color: ${activeBorder};
     }
     .rot-move:disabled { opacity: 0.35; cursor: not-allowed; }
+    .typo-fonts {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .typo-font-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${text};
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .typo-font-card:hover { background: ${btnHover}; border-color: ${activeBorder}; }
+    .typo-font-card.active {
+      background: ${activeBg};
+      border-color: ${accent};
+      font-weight: 600;
+    }
+    .typo-font-sample {
+      width: 46px;
+      padding: 3px 4px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid ${border};
+      text-align: center;
+      font-size: 11.5px;
+      color: ${accent};
+      flex-shrink: 0;
+    }
+    .typo-preview {
+      flex: 1;
+      min-height: 76px;
+      overflow-y: auto;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.42);
+      color: ${text};
+    }
+    .typo-preview p { margin: 0; }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;

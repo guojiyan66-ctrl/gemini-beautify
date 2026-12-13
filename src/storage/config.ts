@@ -2,6 +2,7 @@ import {
   CONFIG_LIMITS,
   CONFIG_STORAGE_KEY,
   DEFAULT_CONFIG,
+  FONT_PRESETS,
   GALLERY_STORAGE_KEY,
   MAX_WALLPAPER_PRESETS,
   WALLPAPER_STORAGE_KEY,
@@ -10,6 +11,7 @@ import {
 import type {
   AutoSwitchConfig,
   BeautifyConfig,
+  FontPreset,
   FxPalette,
   StorageBackend,
   ThemeId,
@@ -123,6 +125,26 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       ? input.fxPalette
       : DEFAULT_CONFIG.fxPalette;
 
+  const fontPreset: FontPreset =
+    typeof input.fontPreset === 'string' && input.fontPreset in FONT_PRESETS
+      ? (input.fontPreset as FontPreset)
+      : DEFAULT_CONFIG.fontPreset;
+
+  const rawLineHeight = clamp(
+    numOr(input.lineHeight, DEFAULT_CONFIG.lineHeight),
+    CONFIG_LIMITS.lineHeight.min,
+    CONFIG_LIMITS.lineHeight.max
+  );
+  const lineHeight = Math.round(rawLineHeight * 100) / 100;
+
+  const paragraphGap = Math.round(
+    clamp(
+      numOr(input.paragraphGap, DEFAULT_CONFIG.paragraphGap),
+      CONFIG_LIMITS.paragraphGap.min,
+      CONFIG_LIMITS.paragraphGap.max
+    )
+  );
+
   return {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_CONFIG.enabled,
     theme,
@@ -162,6 +184,9 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       CONFIG_LIMITS.fabTopPct.min,
       CONFIG_LIMITS.fabTopPct.max
     ),
+    fontPreset,
+    lineHeight,
+    paragraphGap,
     rainbowText:
       typeof input.rainbowText === 'boolean' ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
     glowHalo: typeof input.glowHalo === 'boolean' ? input.glowHalo : DEFAULT_CONFIG.glowHalo,

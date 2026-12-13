@@ -184,6 +184,22 @@ describe('buildThemeCss', () => {
     assert.match(offCss, /@keyframes ga-toc-target-flash/);
     assert.match(offCss, /outline:\s*2\.5px solid var\(--ga-accent\)/);
   });
+
+  it('applies reading fontPreset, lineHeight, and paragraphGap while preserving code/KaTeX fonts', () => {
+    const serifCss = buildThemeCss({
+      ...DEFAULT_CONFIG,
+      fontPreset: 'serif',
+      lineHeight: 1.9,
+      paragraphGap: 16,
+    });
+    assert.match(serifCss, /--ga-reading-font:\s*"Georgia"/);
+    assert.match(serifCss, /--ga-line-height:\s*1\.9;/);
+    assert.match(serifCss, /--ga-paragraph-gap:\s*16px;/);
+    assert.match(serifCss, /:not\(\.katex\):not\(\.katex \*\):not\(code\)/);
+
+    const monoCss = buildThemeCss({ ...DEFAULT_CONFIG, fontPreset: 'mono' });
+    assert.match(monoCss, /--ga-reading-font:\s*"Cascadia Code"/);
+  });
 });
 
 describe('buildPanelCss', () => {
@@ -197,6 +213,7 @@ describe('buildPanelCss', () => {
     assert.match(darkPanel, /\.tab-bar/);
     assert.match(darkPanel, /\.fab\.dragging/);
     assert.match(darkPanel, /\.gallery-win/);
+    assert.match(darkPanel, /\.typo-win/);
     assert.match(darkPanel, /\.gallery-card\.active/);
     assert.doesNotMatch(darkPanel, /\.monitor-card/);
   });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.8.2
+// @version      1.8.3
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.8.2" : "1.8.2";
+  var APP_VERSION = true ? "1.8.3" : "1.8.3";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -60,6 +60,8 @@
     cardOpacity: { min: 30, max: 100, step: 5 },
     wallpaperDim: { min: 0, max: 90, step: 5 },
     fabTopPct: { min: 10, max: 90, step: 1 },
+    lineHeight: { min: 1.4, max: 2.2, step: 0.05 },
+    paragraphGap: { min: 4, max: 28, step: 2 },
     autoSwitchIntervalSec: { min: 5, max: 86400 }
   };
   var DEFAULT_CONFIG = {
@@ -74,6 +76,9 @@
     streamingGlow: true,
     miniToc: true,
     fabTopPct: 50,
+    fontPreset: "sans",
+    lineHeight: 1.75,
+    paragraphGap: 12,
     rainbowText: true,
     glowHalo: true,
     typingFx: true,
@@ -88,6 +93,29 @@
   };
   var FONT_STACK = '"Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", "Inter", system-ui, -apple-system, sans-serif';
   var MONO_FONT_STACK = '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace';
+  var FONT_PRESETS = {
+    sans: {
+      id: "sans",
+      label: "现代无衬线",
+      description: "清晰通透 · 适合日常对话",
+      sample: "Aa 永",
+      stack: FONT_STACK
+    },
+    serif: {
+      id: "serif",
+      label: "文艺衬线体",
+      description: "书卷质感 · 适合长文阅读",
+      sample: "Aa 永",
+      stack: '"Georgia", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", "Times New Roman", serif'
+    },
+    mono: {
+      id: "mono",
+      label: "极客等宽混排",
+      description: "对齐锐利 · 适合技术文档",
+      sample: "Aa 01",
+      stack: '"Cascadia Code", "JetBrains Mono", "Fira Code", "PingFang SC", "Microsoft YaHei UI", Consolas, monospace'
+    }
+  };
 
   // src/core/injector.ts
   function injectStyle(cssText) {
@@ -1752,6 +1780,20 @@
       zenPreset = input.zenMode ? "clean" : "off";
     }
     const fxPalette = input.fxPalette === "gold" || input.fxPalette === "rainbow" ? input.fxPalette : DEFAULT_CONFIG.fxPalette;
+    const fontPreset = typeof input.fontPreset === "string" && input.fontPreset in FONT_PRESETS ? input.fontPreset : DEFAULT_CONFIG.fontPreset;
+    const rawLineHeight = clamp(
+      numOr(input.lineHeight, DEFAULT_CONFIG.lineHeight),
+      CONFIG_LIMITS.lineHeight.min,
+      CONFIG_LIMITS.lineHeight.max
+    );
+    const lineHeight = Math.round(rawLineHeight * 100) / 100;
+    const paragraphGap = Math.round(
+      clamp(
+        numOr(input.paragraphGap, DEFAULT_CONFIG.paragraphGap),
+        CONFIG_LIMITS.paragraphGap.min,
+        CONFIG_LIMITS.paragraphGap.max
+      )
+    );
     return {
       enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_CONFIG.enabled,
       theme,
@@ -1784,6 +1826,9 @@
         CONFIG_LIMITS.fabTopPct.min,
         CONFIG_LIMITS.fabTopPct.max
       ),
+      fontPreset,
+      lineHeight,
+      paragraphGap,
       rainbowText: typeof input.rainbowText === "boolean" ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
       glowHalo: typeof input.glowHalo === "boolean" ? input.glowHalo : DEFAULT_CONFIG.glowHalo,
       typingFx: typeof input.typingFx === "boolean" ? input.typingFx : DEFAULT_CONFIG.typingFx,
@@ -2950,6 +2995,21 @@ ${CINEMA_EXTRA_RULES}`;
       CONFIG_LIMITS.fontSize.min,
       CONFIG_LIMITS.fontSize.max
     );
+    const readingFont = FONT_PRESETS[cfg.fontPreset in FONT_PRESETS ? cfg.fontPreset : DEFAULT_CONFIG.fontPreset].stack;
+    const lineHeight = Math.round(
+      clamp(
+        numOr(cfg.lineHeight, DEFAULT_CONFIG.lineHeight),
+        CONFIG_LIMITS.lineHeight.min,
+        CONFIG_LIMITS.lineHeight.max
+      ) * 100
+    ) / 100;
+    const paragraphGap = Math.round(
+      clamp(
+        numOr(cfg.paragraphGap, DEFAULT_CONFIG.paragraphGap),
+        CONFIG_LIMITS.paragraphGap.min,
+        CONFIG_LIMITS.paragraphGap.max
+      )
+    );
     const cardOpacity = clamp(
       numOr(cfg.cardOpacity, DEFAULT_CONFIG.cardOpacity),
       CONFIG_LIMITS.cardOpacity.min,
@@ -3034,6 +3094,9 @@ ${CINEMA_EXTRA_RULES}`;
       --ga-shadow: ${t.shadow};
       --ga-chat-width: ${width}px;
       --ga-font-size: ${fontSize}px;
+      --ga-reading-font: ${readingFont};
+      --ga-line-height: ${lineHeight};
+      --ga-paragraph-gap: ${paragraphGap}px;
     }
 
     /* 1. 全局背景与渲染质感 */
@@ -3167,8 +3230,22 @@ ${CINEMA_EXTRA_RULES}`;
     .markdown li,
     .query-text {
       font-size: var(--ga-font-size) !important;
-      line-height: 1.74 !important;
+      line-height: var(--ga-line-height) !important;
       color: var(--ga-text) !important;
+    }
+
+    :is(message-content, .markdown, .query-text),
+    .markdown :is(p, li, h1, h2, h3, h4, blockquote, td, th):not(.katex):not(.katex *):not(code):not(code *):not(pre):not(pre *):not(code-block *):not(.code-block *):not(mat-icon):not(.google-symbols):not(.material-symbols-outlined):not(.material-symbols-rounded):not(.material-icons) {
+      font-family: var(--ga-reading-font) !important;
+    }
+
+    .markdown :is(p, ul, ol):not(blockquote *):not(li *) {
+      margin-top: 0 !important;
+      margin-bottom: var(--ga-paragraph-gap) !important;
+    }
+
+    .markdown :is(p, ul, ol):last-child {
+      margin-bottom: 0 !important;
     }
 
     .markdown h1,
@@ -3688,7 +3765,8 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
     .gallery-win,
-    .rotation-win {
+    .rotation-win,
+    .typo-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
@@ -3705,8 +3783,10 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .rotation-win { z-index: 14; }
     .gallery-win.open,
-    .rotation-win.open { display: flex; }
-    .gallery-auto-bar {
+    .rotation-win.open,
+    .typo-win.open { display: flex; }
+    .gallery-auto-bar,
+    .typo-launch-bar {
       padding: 7px 9px;
       border-radius: 10px;
       border: 1px solid ${border};
@@ -3973,6 +4053,52 @@ ${CINEMA_EXTRA_RULES}`;
       border-color: ${activeBorder};
     }
     .rot-move:disabled { opacity: 0.35; cursor: not-allowed; }
+    .typo-fonts {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .typo-font-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${text};
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .typo-font-card:hover { background: ${btnHover}; border-color: ${activeBorder}; }
+    .typo-font-card.active {
+      background: ${activeBg};
+      border-color: ${accent};
+      font-weight: 600;
+    }
+    .typo-font-sample {
+      width: 46px;
+      padding: 3px 4px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid ${border};
+      text-align: center;
+      font-size: 11.5px;
+      color: ${accent};
+      flex-shrink: 0;
+    }
+    .typo-preview {
+      flex: 1;
+      min-height: 76px;
+      overflow-y: auto;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.42);
+      color: ${text};
+    }
+    .typo-preview p { margin: 0; }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;
@@ -4092,9 +4218,11 @@ ${CINEMA_EXTRA_RULES}`;
     let drawerEl = null;
     let galleryWinRef = null;
     let rotationWinRef = null;
+    let typoWinRef = null;
     let statusElRef = null;
     let refreshGalleryRef = null;
     let refreshRotationRef = null;
+    let refreshTypoRef = null;
     let syncAllControlsRef = null;
     let globalListenersAttached = false;
     function attachGlobalCloseListeners() {
@@ -4109,6 +4237,10 @@ ${CINEMA_EXTRA_RULES}`;
           }
           if (galleryWinRef?.classList.contains("open")) {
             galleryWinRef.classList.remove("open");
+            return;
+          }
+          if (typoWinRef?.classList.contains("open")) {
+            typoWinRef.classList.remove("open");
             return;
           }
           if (drawerEl?.classList.contains("open")) {
@@ -4126,6 +4258,7 @@ ${CINEMA_EXTRA_RULES}`;
           }
           rotationWinRef?.classList.remove("open");
           galleryWinRef?.classList.remove("open");
+          typoWinRef?.classList.remove("open");
           drawerEl.classList.remove("open");
         },
         true
@@ -4726,6 +4859,7 @@ ${CINEMA_EXTRA_RULES}`;
         fontSlider.sync();
         dimSlider.sync();
         refreshRotationRef?.();
+        refreshTypoRef?.();
       };
       syncAllControlsRef = syncAllControls;
       const closeRotationBtn = el("button", { class: "close-btn", title: "返回预设壁纸" }, ["✕"]);
@@ -4940,6 +5074,125 @@ ${CINEMA_EXTRA_RULES}`;
         renderRotation();
         setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, "ok");
       });
+      const typoOpenBtn = el("button", { class: "btn-compact" }, ["字体与间距"]);
+      const typoSummaryEl = el("div", { class: "status" });
+      const typoLaunchBar = el("div", { class: "typo-launch-bar" }, [
+        el("div", { class: "row-inline" }, [
+          el("span", { style: { fontSize: "12px", fontWeight: "600" } }, ["字体与阅读排版工坊"]),
+          typoOpenBtn
+        ]),
+        typoSummaryEl
+      ]);
+      const closeTypoBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const typoFontList = el("div", { class: "typo-fonts" });
+      const typoPreviewP1 = el("p", {}, [
+        "排版工坊实时预览：阅读长文与技术文档时，合适的字体与行距能显著降低视觉疲劳。"
+      ]);
+      const typoPreviewP2 = el("p", {}, [
+        "代码块与数学公式保持等宽与专业符号渲染，与正文节奏自然区分。"
+      ]);
+      const typoPreviewBox = el("div", { class: "typo-preview" }, [typoPreviewP1, typoPreviewP2]);
+      const typoResetBtn = el("button", { class: "btn" }, ["恢复默认排版"]);
+      const typoFontBtns = {};
+      const lineHeightSlider = makeSlider(
+        "正文行高比例",
+        CONFIG_LIMITS.lineHeight.min,
+        CONFIG_LIMITS.lineHeight.max,
+        CONFIG_LIMITS.lineHeight.step,
+        "×",
+        () => deps.getConfig().lineHeight,
+        (v) => {
+          deps.updateConfig({ lineHeight: Math.round(v * 100) / 100 });
+          renderTypo();
+        }
+      );
+      const paragraphGapSlider = makeSlider(
+        "段落垂直间距",
+        CONFIG_LIMITS.paragraphGap.min,
+        CONFIG_LIMITS.paragraphGap.max,
+        CONFIG_LIMITS.paragraphGap.step,
+        "px",
+        () => deps.getConfig().paragraphGap,
+        (v) => {
+          deps.updateConfig({ paragraphGap: Math.round(v) });
+          renderTypo();
+        }
+      );
+      const renderTypo = () => {
+        const cfgNow = deps.getConfig();
+        const activeFontMeta = FONT_PRESETS[cfgNow.fontPreset] ?? FONT_PRESETS.sans;
+        typoSummaryEl.textContent = `${activeFontMeta.label} · 行高 ${cfgNow.lineHeight}× · 段距 ${cfgNow.paragraphGap}px`;
+        Object.entries(typoFontBtns).forEach(
+          ([fid, btn]) => {
+            btn.className = `typo-font-card${fid === cfgNow.fontPreset ? " active" : ""}`;
+          }
+        );
+        lineHeightSlider.sync();
+        paragraphGapSlider.sync();
+        typoPreviewBox.style.fontFamily = activeFontMeta.stack;
+        typoPreviewBox.style.fontSize = `${Math.min(16, cfgNow.fontSize)}px`;
+        typoPreviewBox.style.lineHeight = String(cfgNow.lineHeight);
+        typoPreviewP1.style.marginBottom = `${cfgNow.paragraphGap}px`;
+      };
+      for (const preset of Object.values(FONT_PRESETS)) {
+        const btn = el(
+          "button",
+          {
+            class: `typo-font-card${deps.getConfig().fontPreset === preset.id ? " active" : ""}`,
+            onClick: () => {
+              deps.updateConfig({ fontPreset: preset.id });
+              renderTypo();
+            }
+          },
+          [
+            el(
+              "span",
+              { class: "typo-font-sample", style: { fontFamily: preset.stack } },
+              [preset.sample]
+            ),
+            el("span", { class: "theme-meta" }, [
+              el("span", { class: "theme-name" }, [preset.label]),
+              el("span", { class: "theme-tag" }, [preset.description])
+            ])
+          ]
+        );
+        typoFontBtns[preset.id] = btn;
+        typoFontList.appendChild(btn);
+      }
+      const typoWin = el("div", { class: "typo-win" }, [
+        el("div", { class: "header" }, [
+          el("span", { class: "title" }, ["✦ 字体与阅读排版工坊"]),
+          closeTypoBtn
+        ]),
+        el("div", { class: "row" }, [el("label", {}, ["阅读字体风格"]), typoFontList]),
+        lineHeightSlider.row,
+        paragraphGapSlider.row,
+        el("div", { class: "row", style: { flex: "1", minHeight: "0" } }, [
+          el("label", {}, ["实时预览效果"]),
+          typoPreviewBox
+        ]),
+        el("div", { class: "btn-row" }, [typoResetBtn])
+      ]);
+      typoWinRef = typoWin;
+      refreshTypoRef = renderTypo;
+      renderTypo();
+      typoOpenBtn.addEventListener("click", () => {
+        renderTypo();
+        typoWin.classList.add("open");
+      });
+      closeTypoBtn.addEventListener("click", () => {
+        typoWin.classList.remove("open");
+      });
+      typoResetBtn.addEventListener("click", () => {
+        deps.updateConfig({
+          fontPreset: DEFAULT_CONFIG.fontPreset,
+          fontSize: DEFAULT_CONFIG.fontSize,
+          lineHeight: DEFAULT_CONFIG.lineHeight,
+          paragraphGap: DEFAULT_CONFIG.paragraphGap
+        });
+        fontSlider.sync();
+        renderTypo();
+      });
       const resetConfigBtn = el(
         "button",
         {
@@ -4975,7 +5228,8 @@ ${CINEMA_EXTRA_RULES}`;
           widthSlider.row,
           blurSlider.row,
           opacitySlider.row,
-          fontSlider.row
+          fontSlider.row,
+          typoLaunchBar
         ]),
         effects: el("div", { class: "tab-panel" }, [
           el("div", { class: "row" }, [el("label", {}, ["沉浸模式方案"]), zenGrid, zenDescEl]),
@@ -5018,7 +5272,16 @@ ${CINEMA_EXTRA_RULES}`;
       const footer = el("div", { class: "drawer-footer" }, [
         el("div", { class: "btn-row" }, [resetConfigBtn])
       ]);
-      drawer.append(header, enabledToggle.row, tabBar, tabBody, footer, galleryWin, rotationWin);
+      drawer.append(
+        header,
+        enabledToggle.row,
+        tabBar,
+        tabBody,
+        footer,
+        galleryWin,
+        rotationWin,
+        typoWin
+      );
       let dragActive = false;
       let dragMoved = false;
       let suppressNextClick = false;
@@ -5076,6 +5339,7 @@ ${CINEMA_EXTRA_RULES}`;
       closeBtn.addEventListener("click", () => {
         rotationWin.classList.remove("open");
         galleryWin.classList.remove("open");
+        typoWin.classList.remove("open");
         drawer.classList.remove("open");
       });
       shadow.append(uiStyleEl, fab, drawer);

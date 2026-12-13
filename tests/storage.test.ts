@@ -39,6 +39,9 @@ describe('sanitizeConfig', () => {
       fontSize: 40,
       cardOpacity: 5,
       wallpaperDim: 200,
+      fontPreset: 'comic-sans',
+      lineHeight: 5.5,
+      paragraphGap: 1,
     });
 
     assert.equal(clean.theme, DEFAULT_CONFIG.theme);
@@ -48,6 +51,11 @@ describe('sanitizeConfig', () => {
     assert.equal(clean.cardOpacity, 30);
     assert.equal(clean.wallpaperDim, 90);
     assert.equal(clean.zenPreset, 'off');
+    assert.equal(clean.fontPreset, 'sans');
+    assert.equal(clean.lineHeight, 2.2);
+    assert.equal(clean.paragraphGap, 4);
+    assert.equal(sanitizeConfig({ fontPreset: 'serif', lineHeight: 1.85, paragraphGap: 18 }).fontPreset, 'serif');
+    assert.equal(sanitizeConfig({ fontPreset: 'mono', lineHeight: 1.0 }).lineHeight, 1.4);
   });
 
   it('migrates legacy boolean zenMode into zenPreset', () => {
