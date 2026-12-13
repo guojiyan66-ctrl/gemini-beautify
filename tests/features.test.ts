@@ -1,7 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { STREAMING_ATTR } from '../src/constants';
-import { isStreamingActive, syncStreamingTag } from '../src/core';
+import {
+  collectRuntimeDiagnostics,
+  detectStreamingReason,
+  isStreamingActive,
+  syncStreamingTag,
+} from '../src/core';
+import { DEFAULT_CONFIG } from '../src/constants';
 import { extractConversationOutline } from '../src/ui/toc';
 
 interface MockElem {
@@ -125,6 +131,36 @@ describe('streaming indicator', () => {
     });
     inputArea.children.push(iconStopBtn);
     assert.equal(isStreamingActive(root as unknown as ParentNode), true);
+    assert.equal(detectStreamingReason(root as unknown as ParentNode), 'stop-button');
+  });
+
+  it('detects pure CSS .stop-icon and SVG rect stop buttons inside .send-button', () => {
+    const svgStopBtn = createMockElem('button', {
+      attrs: { class: 'send-button' },
+      children: [
+        createMockElem('svg', {
+          children: [createMockElem('rect', { selectors: ['svg rect'] })],
+        }),
+      ],
+    });
+    const inputArea = createMockElem('input-area-v2', { children: [svgStopBtn] });
+    const root = createMockElem('main', { children: [inputArea] });
+
+    assert.equal(detectStreamingReason(root as unknown as ParentNode), 'stop-button');
+
+    const cssStopBtn = createMockElem('button', {
+      children: [createMockElem('div', { selectors: ['.stop-icon'] })],
+    });
+    const inputArea2 = createMockElem('input-area-v2', { children: [cssStopBtn] });
+    const root2 = createMockElem('main', { children: [inputArea2] });
+    assert.equal(detectStreamingReason(root2 as unknown as ParentNode), 'stop-button');
+  });
+
+  it('collects runtime diagnostics counts safely in non-browser/mocked environments', () => {
+    const diag = collectRuntimeDiagnostics(DEFAULT_CONFIG, null);
+    assert.equal(diag.enabled, true);
+    assert.equal(diag.queryCount, 0);
+    assert.equal(diag.streamingReason, 'idle');
   });
 });
 

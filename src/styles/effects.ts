@@ -199,39 +199,76 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
     parts.push(`
       @keyframes ga-streaming-breathe {
         0%, 100% {
-          border-color: var(--ga-border-hover);
-          box-shadow:
-            0 8px 26px rgba(0, 0, 0, 0.22),
-            0 0 14px -4px var(--ga-border-glow),
-            var(--ga-specular);
+          opacity: 0.45;
+          background-position: 0% 50%;
+          box-shadow: 0 0 12px -2px var(--ga-border-glow);
         }
         50% {
-          border-color: var(--ga-border-glow);
-          box-shadow:
-            0 12px 34px rgba(0, 0, 0, 0.30),
-            0 0 30px -2px var(--ga-border-glow),
-            var(--ga-specular);
+          opacity: 1;
+          background-position: 100% 50%;
+          box-shadow: 0 0 28px 2px var(--ga-border-glow), 0 0 46px -8px var(--ga-accent);
+        }
+      }
+
+      @keyframes ga-streaming-outline {
+        0%, 100% {
+          outline-color: var(--ga-border-hover);
+        }
+        50% {
+          outline-color: var(--ga-accent);
         }
       }
 
       @keyframes ga-stop-pulse {
         0%, 100% {
-          box-shadow: 0 0 0 0 rgba(255, 255, 255, 0), 0 0 10px -2px var(--ga-border-glow);
+          transform: scale(1);
+          outline-color: var(--ga-border-glow);
+          filter: drop-shadow(0 0 6px var(--ga-border-glow));
         }
         50% {
-          box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), 0 0 18px 0 var(--ga-border-glow);
+          transform: scale(1.06);
+          outline-color: var(--ga-accent);
+          filter: drop-shadow(0 0 14px var(--ga-border-glow));
         }
       }
 
       model-response[${STREAMING_ATTR}="true"],
       generative-ui-response[${STREAMING_ATTR}="true"],
-      .response-container[${STREAMING_ATTR}="true"] {
-        animation: ga-streaming-breathe 2.4s ease-in-out infinite !important;
+      .response-container[${STREAMING_ATTR}="true"],
+      input-area-v2[${STREAMING_ATTR}="true"],
+      input-area[${STREAMING_ATTR}="true"] {
+        position: relative !important;
+        outline: 1.5px solid var(--ga-border-glow);
+        outline-offset: 2px;
+        animation: ga-streaming-outline 2.2s ease-in-out infinite;
       }
 
-      html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) button:is([aria-label*="Stop" i], [aria-label*="停止"], [data-test-id*="stop"]) {
+      model-response[${STREAMING_ATTR}="true"]::before,
+      generative-ui-response[${STREAMING_ATTR}="true"]::before,
+      .response-container[${STREAMING_ATTR}="true"]::before,
+      input-area-v2[${STREAMING_ATTR}="true"]::before,
+      input-area[${STREAMING_ATTR}="true"]::before {
+        content: "";
+        position: absolute;
+        inset: -2px;
+        padding: 2px;
+        border-radius: inherit;
+        background: linear-gradient(125deg, var(--ga-accent), var(--ga-accent-secondary), var(--ga-accent));
+        background-size: 220% 220%;
+        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        pointer-events: none;
+        z-index: 2;
+        animation: ga-streaming-breathe 2.2s ease-in-out infinite;
+      }
+
+      html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])) {
         border-radius: 999px !important;
-        animation: ga-stop-pulse 1.8s ease-in-out infinite !important;
+        outline: 2px solid var(--ga-border-glow);
+        outline-offset: 2px;
+        animation: ga-stop-pulse 1.6s ease-in-out infinite;
       }
     `);
   }
@@ -239,16 +276,20 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   parts.push(`
     @keyframes ga-toc-target-flash {
       0% {
-        box-shadow: 0 0 0 2px var(--ga-border-glow), 0 0 26px -2px var(--ga-border-glow);
+        outline: 2.5px solid var(--ga-accent);
+        outline-offset: 4px;
+        filter: drop-shadow(0 0 18px var(--ga-border-glow)) brightness(1.08);
       }
       100% {
-        box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent;
+        outline: 2.5px solid transparent;
+        outline-offset: 8px;
+        filter: drop-shadow(0 0 0 transparent) brightness(1);
       }
     }
 
     [${TOC_FLASH_ATTR}="true"] {
       border-radius: 12px !important;
-      animation: ga-toc-target-flash 1.1s ease-out forwards !important;
+      animation: ga-toc-target-flash 1.15s ease-out forwards;
     }
   `);
 
@@ -265,9 +306,16 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mat-sidenav [aria-current="page"]::after,
         mat-sidenav .mdc-list-item--activated::after,
         model-response[${STREAMING_ATTR}="true"],
+        model-response[${STREAMING_ATTR}="true"]::before,
         generative-ui-response[${STREAMING_ATTR}="true"],
+        generative-ui-response[${STREAMING_ATTR}="true"]::before,
         .response-container[${STREAMING_ATTR}="true"],
-        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) button:is([aria-label*="Stop" i], [aria-label*="停止"], [data-test-id*="stop"]),
+        .response-container[${STREAMING_ATTR}="true"]::before,
+        input-area-v2[${STREAMING_ATTR}="true"],
+        input-area-v2[${STREAMING_ATTR}="true"]::before,
+        input-area[${STREAMING_ATTR}="true"],
+        input-area[${STREAMING_ATTR}="true"]::before,
+        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])),
         [${TOC_FLASH_ATTR}="true"],
         :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
           animation: none !important;

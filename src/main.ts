@@ -1,4 +1,5 @@
 import {
+  collectRuntimeDiagnostics,
   injectStyle,
   observeDomCleanup,
   observeDomIntegrity,
@@ -7,6 +8,7 @@ import {
   syncActiveConversationTag,
   syncCleanUiVisibility,
   syncStreamingTag,
+  triggerStreamingPreview,
 } from './core';
 import {
   loadConfigAndMigrateWallpaper,
@@ -39,7 +41,7 @@ function bootstrap(): void {
     injectStyle(buildThemeCss(config, wallpaperDataUrl));
     syncCleanUiVisibility(shouldHideTopDistractions());
     syncActiveConversationTag(shouldGlowActiveConv());
-    syncStreamingTag(shouldStreamGlow());
+    syncStreamingTag(shouldStreamGlow(), document, true);
     toc.refreshTheme();
     toc.refresh();
   };
@@ -58,6 +60,8 @@ function bootstrap(): void {
       applyTheme();
       return saveWallpaper(dataUrl);
     },
+    getDiagnostics: () => collectRuntimeDiagnostics(config),
+    previewStreamingGlow: () => triggerStreamingPreview(3000, () => config.enabled),
   });
 
   applyTheme();

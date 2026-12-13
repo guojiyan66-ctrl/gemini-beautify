@@ -161,13 +161,14 @@ describe('buildThemeCss', () => {
     assert.match(codeMathOffCss, /:not\(\.katex\):not\(\.katex \*\)/);
   });
 
-  it('includes streaming breathing glow rules only when streamingGlow is enabled', () => {
+  it('includes streaming breathing glow rules via cascade-safe ::before ring and outline flash', () => {
     const onCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: true });
     const offCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: false });
     assert.match(onCss, /@keyframes ga-streaming-breathe/);
-    assert.match(onCss, /data-ga-streaming="true"/);
+    assert.match(onCss, /model-response\[data-ga-streaming="true"\]::before/);
     assert.doesNotMatch(offCss, /@keyframes ga-streaming-breathe/);
     assert.match(offCss, /@keyframes ga-toc-target-flash/);
+    assert.match(offCss, /outline:\s*2\.5px solid var\(--ga-accent\)/);
   });
 });
 
@@ -181,5 +182,6 @@ describe('buildPanelCss', () => {
     assert.match(darkPanel, /right:\s*52px;/);
     assert.match(darkPanel, /\.tab-bar/);
     assert.match(darkPanel, /\.fab\.dragging/);
+    assert.match(darkPanel, /\.monitor-card/);
   });
 });

@@ -6,6 +6,7 @@ import {
   UI_HOST_ID,
   ZEN_SCHEMES,
 } from '../constants';
+import type { RuntimeDiagnostics } from '../core';
 import { THEMES } from '../themes';
 import type { BeautifyConfig, FxPalette, ThemeId, ZenPreset } from '../types';
 import { el } from './dom';
@@ -24,6 +25,8 @@ export interface PanelDependencies {
   updateConfig(patch: Partial<BeautifyConfig>): void;
   getWallpaper(): string;
   setWallpaper(dataUrl: string): Promise<{ ok: boolean; via: string }>;
+  getDiagnostics(): RuntimeDiagnostics;
+  previewStreamingGlow(): void;
 }
 
 export function createPanelController(deps: PanelDependencies): PanelController {
@@ -47,10 +50,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const key = e.key.toLowerCase();
-        if (key === 'b') {
+        if (key === 'b' || e.code === 'KeyB') {
           e.preventDefault();
           toggleDrawer();
-        } else if (key === 'z') {
+        } else if (key === 'z' || e.code === 'KeyZ') {
           e.preventDefault();
           const current = deps.getConfig();
           if (current.zenPreset !== 'off') {
@@ -160,7 +163,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         position: 'fixed',
         top: `${clampedTopPct}%`,
         right: '0',
-        transform: 'translateY(-50%)',
+        width: '0',
+        height: '0',
         zIndex: '2147483640',
         fontFamily: FONT_STACK,
       },
@@ -504,6 +508,97 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     ];
     const tabBar = el('div', { class: 'tab-bar' });
     const tabButtons: Partial<Record<TabId, HTMLButtonElement>> = {};
+    const monitorPill = el('span', { class: 'monitor-pill' }, ['检测中']);
+    const monitorLine1 = el('div', {}, ['样式注入: --']);
+    const monitorLine2 = el('div', {}, ['DOM 识别: --']);
+    const monitorLine3 = el('div', {}, ['流式 / 目录: --']);
+    const monitorHint = el('div', { class: 'status' }, [
+      '如感觉无变化，可点下方预览或复制诊断给我排查',
+    ]);
+
+    const REASON_LABELS: Record<string, string> = {
+      idle: '待机',
+      'active-marker': '页面生成标记',
+      'stop-button': '停止按钮命中',
+      'mutation-burst': '文本流变化',
+      preview: '3秒预览测试',
+    };
+
+    const refreshDiagnostics = () => {
+      const diag = deps.getDiagnostics();
+      if (!diag.enabled) {
+        monitorPill.className = 'monitor-pill';
+        monitorPill.textContent = '美化已关闭';
+      } else if (diag.streamingAttrActive) {
+        monitorPill.className = 'monitor-pill active';
+        monitorPill.textContent = `光效激活 (${REASON_LABELS[diag.streamingReason] ?? diag.streamingReason})`;
+      } else if (diag.styleInjected) {
+        monitorPill.className = 'monitor-pill ok';
+        monitorPill.textContent = '监听运行中';
+      } else {
+        monitorPill.className = 'monitor-pill';
+        monitorPill.textContent = '等待样式注入';
+      }
+
+      monitorLine1.textContent = `版本 v${diag.version} · 样式${diag.styleInjected ? `已注入(${diag.styleLength}B)` : '未注入'}`;
+      monitorLine2.textContent = `提问 ${diag.queryCount} · 回复 ${diag.responseCount} · 输入坞 ${diag.inputCount} · 代码/公式 ${diag.codeBlockCount}/${diag.mathBlockCount}`;
+      const tocText = diag.tocVisible
+        ? `目录条已显示(${diag.queryCount}轮)`
+        : diag.tocMounted
+          ? '目录条已挂载(当前0轮对话)'
+          : '目录条未挂载';
+      monitorLine3.textContent = `流式累计触发 ${diag.streamingDetectedCount} 次 · ${tocText}`;
+    };
+
+    const previewGlowBtn = el(
+      'button',
+      {
+        class: 'btn',
+        onClick: () => {
+          deps.previewStreamingGlow();
+          refreshDiagnostics();
+          const diag = deps.getDiagnostics();
+          monitorHint.className = 'status ok';
+          monitorHint.textContent =
+            diag.responseCount > 0
+              ? '已对最后一条回复触发 3 秒呼吸光效预览'
+              : '当前无回复卡片，已对输入坞触发 3 秒预览';
+        },
+      },
+      ['测试呼吸光效 (3s)']
+    );
+
+    const copyDiagBtn = el(
+      'button',
+      {
+        class: 'btn',
+        onClick: async () => {
+          const payload = JSON.stringify(deps.getDiagnostics(), null, 2);
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              await navigator.clipboard.writeText(payload);
+              monitorHint.className = 'status ok';
+              monitorHint.textContent = '诊断 JSON 已复制到剪贴板，可直接发给我分析';
+              return;
+            }
+          } catch {
+            // fall through to status message
+          }
+          monitorHint.className = 'status err';
+          monitorHint.textContent = '剪贴板权限受限，已在 Console 输出 [AuroraDiag]';
+          console.info('[AuroraDiag]', payload);
+        },
+      },
+      ['复制诊断信息']
+    );
+
+    const monitorCard = el('div', { class: 'monitor-card' }, [
+      el('div', { class: 'monitor-head' }, [el('span', {}, ['实时运行监测']), monitorPill]),
+      el('div', { class: 'monitor-lines' }, [monitorLine1, monitorLine2, monitorLine3]),
+      el('div', { class: 'btn-row' }, [previewGlowBtn, copyDiagBtn]),
+      monitorHint,
+    ]);
+
     const tabPanels: Record<TabId, HTMLDivElement> = {
       themes: el('div', { class: 'tab-panel active' }, [
         el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
@@ -530,6 +625,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         typingFxToggle.row,
         mouseTrailToggle.row,
         fxPaletteRow,
+        monitorCard,
       ]),
     };
 
@@ -541,7 +637,19 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       (Object.entries(tabPanels) as Array<[TabId, HTMLDivElement]>).forEach(([id, panel]) => {
         panel.className = `tab-panel${id === activeTab ? ' active' : ''}`;
       });
+      if (activeTab === 'effects') {
+        refreshDiagnostics();
+      }
     };
+
+    refreshDiagnostics();
+    if (typeof window.setInterval === 'function') {
+      window.setInterval(() => {
+        if (drawer.classList.contains('open') && activeTab === 'effects') {
+          refreshDiagnostics();
+        }
+      }, 650);
+    }
 
     for (const def of tabDefs) {
       const btn = el(
@@ -628,6 +736,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         return;
       }
       drawer.classList.toggle('open');
+      if (drawer.classList.contains('open') && activeTab === 'effects') {
+        refreshDiagnostics();
+      }
     });
     closeBtn.addEventListener('click', () => {
       drawer.classList.remove('open');

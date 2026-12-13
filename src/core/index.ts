@@ -17,7 +17,16 @@ export {
   stepTrailNodes,
 } from './effects';
 export {
+  detectStreamingReason,
+  getStreamingTelemetry,
   isStreamingActive,
   observeStreamingState,
   syncStreamingTag,
+  triggerStreamingPreview,
+  type StreamingReason,
+  type StreamingTelemetry,
 } from './streaming';
+export {
+  collectRuntimeDiagnostics,
+  type RuntimeDiagnostics,
+} from './diagnostics';

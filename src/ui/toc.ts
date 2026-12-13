@@ -72,7 +72,11 @@ export function extractConversationOutline(
     const headings: TocHeading[] = [];
     const responseEl = findPairedResponse(queryEl);
     if (responseEl) {
-      const hNodes = Array.from(responseEl.querySelectorAll('.markdown h1, .markdown h2, .markdown h3'));
+      const hNodes = Array.from(
+        responseEl.querySelectorAll(
+          '.markdown h1, .markdown h2, .markdown h3, message-content h1, message-content h2, message-content h3'
+        )
+      );
       for (const h of hNodes) {
         if (headings.length >= 3) break;
         const hLabel = truncateText(h.textContent ?? '', 24);
@@ -107,45 +111,71 @@ function buildTocCss(cfg: BeautifyConfig): string {
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 7px;
-      padding: 10px 6px;
-      border-radius: 999px;
-      background: ${t.surface};
-      backdrop-filter: blur(14px) saturate(150%);
-      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      gap: 6px;
+      padding: 8px 7px;
+      max-height: calc(42vh - 20px);
+      overflow-y: auto;
+      scrollbar-width: none;
+      border-radius: 14px;
+      background: ${t.surfaceElevated};
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
       border: 1px solid ${t.border};
-      box-shadow: ${t.specular}, 0 6px 20px rgba(0, 0, 0, 0.25);
-      transition: border-color 0.2s ease, opacity 0.2s ease;
-      opacity: 0.78;
+      box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
+      transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+      opacity: 0.92;
     }
-    .toc-wrap:hover .toc-rail {
+    .toc-rail::-webkit-scrollbar { display: none; }
+    .toc-badge {
+      border: none;
+      background: rgba(255, 255, 255, 0.08);
+      color: ${t.accent};
+      border-radius: 999px;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+      cursor: pointer;
+      align-self: center;
+      margin-bottom: 2px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .toc-badge:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: ${t.text};
+    }
+    .toc-wrap:hover .toc-rail,
+    .toc-wrap.pinned .toc-rail {
       opacity: 1;
-      border-color: ${t.borderHover};
+      border-color: ${t.borderGlow};
+      box-shadow: ${t.specular}, 0 8px 26px rgba(0, 0, 0, 0.42);
     }
     .toc-dot {
-      width: 7px;
+      width: 10px;
       height: 5px;
       border-radius: 999px;
       border: none;
       padding: 0;
       cursor: pointer;
       background: ${t.textMuted};
-      opacity: 0.55;
+      opacity: 0.72;
+      flex-shrink: 0;
       transition: width 0.18s ease, background 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
     }
     .toc-dot:hover,
     .toc-dot.active {
-      width: 15px;
+      width: 20px;
       opacity: 1;
       background: ${t.accent};
-      box-shadow: 0 0 10px ${t.borderGlow};
+      box-shadow: 0 0 12px ${t.borderGlow};
     }
     .toc-popover {
       position: absolute;
-      right: 26px;
+      right: 36px;
       top: 0;
-      width: 248px;
-      max-height: 54vh;
+      width: 256px;
+      max-height: 56vh;
       overflow-y: auto;
       padding: 10px;
       border-radius: 16px;
@@ -165,7 +195,8 @@ function buildTocCss(cfg: BeautifyConfig): string {
       bottom: 0;
     }
     .toc-wrap:hover .toc-popover,
-    .toc-wrap:focus-within .toc-popover {
+    .toc-wrap:focus-within .toc-popover,
+    .toc-wrap.pinned .toc-popover {
       display: flex;
     }
     .toc-popover::-webkit-scrollbar { width: 4px; }
@@ -251,6 +282,17 @@ export function createTocController(deps: TocDependencies): TocController {
   let windowListenersAttached = false;
   let observedBody: HTMLElement | null = null;
   let scheduleRefreshRef: (() => void) | null = null;
+  let pinned = false;
+  let lastHref = typeof window !== 'undefined' ? window.location.href : '';
+
+  function syncWrapClasses(): void {
+    if (!wrapEl) return;
+    const bottomAnchor = deps.getConfig().fabTopPct < 42;
+    const classes = ['toc-wrap'];
+    if (bottomAnchor) classes.push('bottom-anchor');
+    if (pinned) classes.push('pinned');
+    wrapEl.className = classes.join(' ');
+  }
 
   function applyAnchorPosition(): void {
     if (!hostEl || !wrapEl) return;
@@ -258,12 +300,11 @@ export function createTocController(deps: TocDependencies): TocController {
     if (bottomAnchor) {
       hostEl.style.top = 'auto';
       hostEl.style.bottom = '96px';
-      wrapEl.className = 'toc-wrap bottom-anchor';
     } else {
       hostEl.style.top = '78px';
       hostEl.style.bottom = 'auto';
-      wrapEl.className = 'toc-wrap';
     }
+    syncWrapClasses();
   }
 
   function updateActiveDot(): void {
@@ -342,6 +383,20 @@ export function createTocController(deps: TocDependencies): TocController {
 
     railEl.textContent = '';
     popoverEl.textContent = '';
+    railEl.appendChild(
+      el(
+        'button',
+        {
+          class: 'toc-badge',
+          title: '悬浮或点击展开对话目录大纲',
+          onClick: () => {
+            pinned = !pinned;
+            syncWrapClasses();
+          },
+        },
+        [`≡${turns.length}`]
+      )
+    );
     popoverEl.appendChild(
       el('div', { class: 'toc-header' }, [`对话目录 (${turns.length})`])
     );
@@ -429,6 +484,28 @@ export function createTocController(deps: TocDependencies): TocController {
       true
     );
     window.addEventListener('popstate', () => scheduleRefreshRef?.());
+    window.addEventListener('hashchange', () => scheduleRefreshRef?.());
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!pinned || !hostEl) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+        if (path.includes(hostEl) || (e.target instanceof Node && hostEl.contains(e.target))) {
+          return;
+        }
+        pinned = false;
+        syncWrapClasses();
+      },
+      true
+    );
+    if (typeof window.setInterval === 'function') {
+      window.setInterval(() => {
+        if (window.location.href !== lastHref) {
+          lastHref = window.location.href;
+          scheduleRefreshRef?.();
+        }
+      }, 1200);
+    }
   }
 
   function mount(): void {
