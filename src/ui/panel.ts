@@ -351,7 +351,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       (v) => deps.updateConfig({ fontSize: v })
     );
     const dimSlider = makeSlider(
-      '壁纸暗度遮罩',
+      '壁纸融色暗角',
       CONFIG_LIMITS.wallpaperDim.min,
       CONFIG_LIMITS.wallpaperDim.max,
       CONFIG_LIMITS.wallpaperDim.step,

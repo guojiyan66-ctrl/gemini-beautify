@@ -1,2 +1,2 @@
 export { buildThemeCss } from './builder';
-export { scaleCssAlpha } from './color';
+export { hexToRgba, scaleCssAlpha } from './color';

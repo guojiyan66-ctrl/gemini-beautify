@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CONFIG } from '../src/constants';
-import { buildThemeCss, scaleCssAlpha } from '../src/styles';
+import { buildThemeCss, hexToRgba, scaleCssAlpha } from '../src/styles';
 import { buildPanelCss } from '../src/ui/panel-styles';
 
 describe('scaleCssAlpha', () => {
@@ -14,6 +14,14 @@ describe('scaleCssAlpha', () => {
     const grad = 'linear-gradient(135deg, rgba(80, 120, 255, 0.4), rgba(140, 90, 255, 0.2))';
     const scaled = scaleCssAlpha(grad, 50);
     assert.equal(scaled, 'linear-gradient(135deg, rgba(80, 120, 255, 0.2), rgba(140, 90, 255, 0.1))');
+  });
+});
+
+describe('hexToRgba', () => {
+  it('converts 3-digit and 6-digit hex colors with clamped alpha', () => {
+    assert.equal(hexToRgba('#110d1f', 0.354), 'rgba(17, 13, 31, 0.354)');
+    assert.equal(hexToRgba('#abc', 1.5), 'rgba(170, 187, 204, 1)');
+    assert.equal(hexToRgba('invalid', -0.2), 'rgba(8, 11, 18, 0)');
   });
 });
 
@@ -101,13 +109,15 @@ describe('buildThemeCss', () => {
     assert.match(disabledCss, /#gemini-aurora-beautify-ui/);
   });
 
-  it('embeds wallpaper url with dim overlay when wallpaperDataUrl is provided', () => {
+  it('embeds wallpaper url with theme-tinted spotlight vignette overlay when wallpaperDataUrl is provided', () => {
     const css = buildThemeCss(
       { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 30 },
       'data:image/webp;base64,AAAA'
     );
     assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
-    assert.match(css, /rgba\(8, 11, 18, 0\.3\)/);
+    assert.match(css, /radial-gradient\(ellipse 84% 76% at 50% 46%, rgba\(17, 13, 31, 0\.126\) 0%, rgba\(17, 13, 31, 0\.216\) 58%, rgba\(17, 13, 31, 0\.354\) 100%\)/);
+    assert.match(css, /rgba\(251, 191, 36, 0\.102\)/);
+    assert.match(css, /rgba\(244, 114, 182, 0\.09\)/);
   });
 
   it('respects zero blurPx, zero wallpaperDim, rejects unsafe wallpaper URLs, and keeps excluded elements visible', () => {
@@ -123,7 +133,10 @@ describe('buildThemeCss', () => {
       { ...DEFAULT_CONFIG, theme: 'emerald-abyss', wallpaperDim: 0 },
       'data:image/webp;base64,AAAA'
     );
-    assert.match(zeroDimCss, /rgba\(8, 11, 18, 0\)/);
+    assert.match(
+      zeroDimCss,
+      /background:\s*url\("data:image\/webp;base64,AAAA"\) center \/ cover no-repeat fixed !important;/
+    );
     assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
   });
 

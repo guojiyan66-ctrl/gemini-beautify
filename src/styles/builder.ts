@@ -7,10 +7,35 @@ import {
 } from '../constants';
 import { clamp, sanitizeWallpaperDataUrl } from '../storage';
 import { getThemePreset } from '../themes';
-import type { BeautifyConfig } from '../types';
-import { scaleCssAlpha } from './color';
+import type { BeautifyConfig, ThemePreset } from '../types';
+import { hexToRgba, scaleCssAlpha } from './color';
 import { buildEffectsCss } from './effects';
 import { buildZenCss } from './zen';
+
+function buildWallpaperBackdrop(
+  safeWallpaperUrl: string,
+  theme: ThemePreset,
+  dimAlpha: number
+): string {
+  const baseLayer = `url("${safeWallpaperUrl}") center / cover no-repeat fixed`;
+  if (dimAlpha <= 0) {
+    return baseLayer;
+  }
+
+  // 主题色融合光晕 + 中央温和护眼、边缘聚光压暗的电影感暗角，避免全屏纯黑发灰
+  const accentAlpha = Math.min(0.24, dimAlpha * 0.34);
+  const secondaryAlpha = Math.min(0.22, dimAlpha * 0.3);
+  const centerAlpha = dimAlpha * 0.42;
+  const midAlpha = dimAlpha * 0.72;
+  const edgeAlpha = Math.min(0.95, dimAlpha * 1.18);
+
+  return [
+    `radial-gradient(62% 52% at 14% 16%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 66%)`,
+    `radial-gradient(58% 50% at 86% 84%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 68%)`,
+    `radial-gradient(ellipse 84% 76% at 50% 46%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, midAlpha)} 58%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
+    baseLayer,
+  ].join(', ');
+}
 
 function buildCodeAndMathCss(codeGlass: string): string {
   return `
@@ -284,9 +309,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
 
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
-  const dimRgb = '8, 11, 18';
   const backdropRule = hasWallpaper
-    ? `linear-gradient(rgba(${dimRgb}, ${dimAlpha}), rgba(${dimRgb}, ${dimAlpha})), url("${safeWallpaperUrl}") center / cover no-repeat fixed`
+    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha)
     : t.backdrop;
 
   const glassFilter = (px: number, saturatePct: number): string =>

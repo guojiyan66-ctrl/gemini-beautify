@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.7.7
+// @version      1.7.8
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.7.7" : "1.7.7";
+  var APP_VERSION = true ? "1.7.8" : "1.7.8";
   var ZEN_SCHEMES = [
     { id: "off", label: "关闭", description: "保持 Gemini 完整界面元素" },
     {
@@ -1846,6 +1846,24 @@
       }
     );
   }
+  function hexToRgba(hex, alpha) {
+    const clampedAlpha = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 0));
+    const formattedAlpha = Number(clampedAlpha.toFixed(3)).toString();
+    const normalized = hex.trim().replace(/^#/, "");
+    let r = 8;
+    let g = 11;
+    let b = 18;
+    if (/^[0-9a-f]{3}$/i.test(normalized)) {
+      r = Number.parseInt(normalized[0] + normalized[0], 16);
+      g = Number.parseInt(normalized[1] + normalized[1], 16);
+      b = Number.parseInt(normalized[2] + normalized[2], 16);
+    } else if (/^[0-9a-f]{6}$/i.test(normalized)) {
+      r = Number.parseInt(normalized.slice(0, 2), 16);
+      g = Number.parseInt(normalized.slice(2, 4), 16);
+      b = Number.parseInt(normalized.slice(4, 6), 16);
+    }
+    return `rgba(${r}, ${g}, ${b}, ${formattedAlpha})`;
+  }
 
   // src/styles/effects.ts
   function buildEffectsCss(cfg) {
@@ -2362,6 +2380,23 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/styles/builder.ts
+  function buildWallpaperBackdrop(safeWallpaperUrl, theme, dimAlpha) {
+    const baseLayer = `url("${safeWallpaperUrl}") center / cover no-repeat fixed`;
+    if (dimAlpha <= 0) {
+      return baseLayer;
+    }
+    const accentAlpha = Math.min(0.24, dimAlpha * 0.34);
+    const secondaryAlpha = Math.min(0.22, dimAlpha * 0.3);
+    const centerAlpha = dimAlpha * 0.42;
+    const midAlpha = dimAlpha * 0.72;
+    const edgeAlpha = Math.min(0.95, dimAlpha * 1.18);
+    return [
+      `radial-gradient(62% 52% at 14% 16%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 66%)`,
+      `radial-gradient(58% 50% at 86% 84%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 68%)`,
+      `radial-gradient(ellipse 84% 76% at 50% 46%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, midAlpha)} 58%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
+      baseLayer
+    ].join(", ");
+  }
   function buildCodeAndMathCss(codeGlass) {
     return `
     /* 行内代码青色微光胶囊与按键徽章 */
@@ -2628,8 +2663,7 @@ ${CINEMA_EXTRA_RULES}`;
     const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
     const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
     const hasWallpaper = Boolean(safeWallpaperUrl);
-    const dimRgb = "8, 11, 18";
-    const backdropRule = hasWallpaper ? `linear-gradient(rgba(${dimRgb}, ${dimAlpha}), rgba(${dimRgb}, ${dimAlpha})), url("${safeWallpaperUrl}") center / cover no-repeat fixed` : t.backdrop;
+    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha) : t.backdrop;
     const glassFilter = (px, saturatePct) => px <= 0 ? "none" : `blur(${px}px) saturate(${saturatePct}%)`;
     const sidebarGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 155);
     const topbarGlass = glassFilter(Math.min(14, blur), 130);
@@ -3729,7 +3763,7 @@ ${CINEMA_EXTRA_RULES}`;
         (v) => deps.updateConfig({ fontSize: v })
       );
       const dimSlider = makeSlider(
-        "壁纸暗度遮罩",
+        "壁纸融色暗角",
         CONFIG_LIMITS.wallpaperDim.min,
         CONFIG_LIMITS.wallpaperDim.max,
         CONFIG_LIMITS.wallpaperDim.step,
