@@ -65,9 +65,10 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     .drawer {
       position: fixed;
       top: 50%;
-      right: 16px;
+      right: 52px;
       transform: translateY(-50%);
       width: 328px;
+      max-width: calc(100vw - 68px);
       max-height: 84vh;
       overflow-y: auto;
       padding: 16px;

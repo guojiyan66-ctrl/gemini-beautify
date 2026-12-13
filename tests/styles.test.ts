@@ -144,5 +144,6 @@ describe('buildPanelCss', () => {
     assert.match(lightPanel, /rgba\(255, 253, 249, 0\.92\)/);
     assert.match(lightPanel, /#1c1917/);
     assert.match(darkPanel, /#fdf4f7/);
+    assert.match(darkPanel, /right:\s*52px;/);
   });
 });
