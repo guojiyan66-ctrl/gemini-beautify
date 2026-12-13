@@ -12,6 +12,230 @@ import { scaleCssAlpha } from './color';
 import { buildEffectsCss } from './effects';
 import { buildZenCss } from './zen';
 
+function buildCodeAndMathCss(codeGlass: string): string {
+  return `
+    /* 行内代码青色微光胶囊与按键徽章 */
+    .markdown :not(pre):not(.code-block *):not(code-block *) > code,
+    message-content :not(pre):not(.code-block *):not(code-block *) > code {
+      background: var(--ga-inline-code-bg) !important;
+      color: var(--ga-inline-code-text) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 6px !important;
+      padding: 1.5px 6px !important;
+      vertical-align: 0.03em !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+      font-family: ${MONO_FONT_STACK} !important;
+      font-size: 0.89em !important;
+    }
+
+    .markdown kbd,
+    message-content kbd {
+      background: rgba(255, 255, 255, 0.08) !important;
+      color: var(--ga-text) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-bottom-width: 2px !important;
+      border-radius: 6px !important;
+      padding: 1px 6px !important;
+      font-family: ${MONO_FONT_STACK} !important;
+      font-size: 0.84em !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    }
+
+    /* 7. 代码块与数学公式精修 */
+    .markdown .md-has-block-component:has(code-block),
+    .markdown > :has(code-block),
+    response-element:has(> code-block) {
+      max-width: 100% !important;
+    }
+
+    code-block,
+    .code-block:not(code-block *) {
+      display: block !important;
+      background: var(--ga-code-bg) !important;
+      backdrop-filter: ${codeGlass} !important;
+      -webkit-backdrop-filter: ${codeGlass} !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 14px !important;
+      overflow: hidden !important;
+      margin: 14px 0 !important;
+      padding: 0 !important;
+      color: var(--ga-text) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), var(--ga-specular) !important;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+    }
+
+    code-block::before,
+    code-block::after,
+    code-block .code-block::before,
+    code-block .code-block::after {
+      content: none !important;
+      display: none !important;
+    }
+
+    code-block:hover,
+    .code-block:not(code-block *):hover {
+      border-color: var(--ga-border-hover) !important;
+    }
+
+    code-block > :not(.code-block-decoration):not(pre),
+    code-block .code-block,
+    code-block .code-block-internal-container,
+    code-block .formatted-code-block-internal-container,
+    .code-block .formatted-code-block-internal-container {
+      background: transparent !important;
+      background-color: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    code-block .code-block-decoration,
+    .code-block .code-block-decoration {
+      border-bottom: 1px solid var(--ga-border) !important;
+      background: rgba(255, 255, 255, 0.03) !important;
+      margin: 0 !important;
+      padding: 8px 14px !important;
+      min-height: 36px !important;
+      color: var(--ga-text-muted) !important;
+    }
+
+    code-block .code-block-decoration > :not(.buttons):not(button):not(mat-icon),
+    .code-block .code-block-decoration > :not(.buttons):not(button):not(mat-icon) {
+      font-family: ${MONO_FONT_STACK} !important;
+      font-size: 12px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.03em !important;
+      color: var(--ga-accent) !important;
+    }
+
+    code-block .code-block-decoration button,
+    .code-block .code-block-decoration button {
+      color: var(--ga-text-muted) !important;
+      border-radius: 8px !important;
+      transition: color 0.16s ease, background 0.16s ease !important;
+    }
+
+    code-block .code-block-decoration button:hover,
+    .code-block .code-block-decoration button:hover {
+      color: var(--ga-accent) !important;
+      background: rgba(255, 255, 255, 0.08) !important;
+    }
+
+    code-block pre,
+    .code-block pre,
+    code-block code,
+    .code-block code {
+      background: transparent !important;
+      background-color: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    code-block pre,
+    .code-block pre {
+      margin: 0 !important;
+      padding: 14px 18px !important;
+      overflow-x: auto !important;
+      tab-size: 2 !important;
+    }
+
+    code-block pre,
+    code-block code,
+    .code-block pre,
+    .code-block code {
+      font-family: ${MONO_FONT_STACK} !important;
+      font-size: calc(var(--ga-font-size) - 1.5px) !important;
+      line-height: 1.66 !important;
+      font-variant-ligatures: contextual !important;
+    }
+
+    code-block pre::selection,
+    code-block code::selection,
+    code-block pre *::selection,
+    .code-block pre::selection,
+    .code-block code::selection,
+    .code-block pre *::selection {
+      background: rgba(255, 255, 255, 0.16) !important;
+    }
+
+    /* KaTeX 独立公式块与行内公式玻璃卡片精修 */
+    .markdown .math-block,
+    message-content .math-block,
+    .markdown > .katex-display {
+      background: rgba(255, 255, 255, 0.028) !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 14px !important;
+      padding: 14px 20px !important;
+      margin: 14px 0 !important;
+      overflow-x: auto !important;
+      overflow-y: hidden !important;
+      text-align: center !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+      transition: border-color 0.2s ease, background 0.2s ease !important;
+    }
+
+    .markdown .math-block:hover,
+    message-content .math-block:hover,
+    .markdown > .katex-display:hover {
+      border-color: var(--ga-border-hover) !important;
+      background: rgba(255, 255, 255, 0.04) !important;
+    }
+
+    .markdown .math-block .katex-display,
+    message-content .math-block .katex-display {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+      padding: 2px 0 !important;
+    }
+
+    .markdown .katex,
+    message-content .katex {
+      color: var(--ga-text) !important;
+      text-rendering: geometricPrecision !important;
+    }
+
+    .markdown .math-block .katex,
+    message-content .math-block .katex,
+    .markdown > .katex-display > .katex {
+      font-size: calc(var(--ga-font-size) + 2px) !important;
+      line-height: 1.45 !important;
+    }
+
+    .markdown :is(p, li, blockquote) .katex:not(.katex-display *),
+    message-content .math-inline .katex {
+      padding: 0 2px !important;
+      font-size: 1.04em !important;
+    }
+
+    .markdown .katex .katex-svg:not(.katex-svg-colored),
+    message-content .katex .katex-svg:not(.katex-svg-colored) {
+      filter: invert(100%) !important;
+    }
+
+    .markdown table :is(.math-block, .katex-display),
+    message-content table :is(.math-block, .katex-display) {
+      background: transparent !important;
+      border: none !important;
+      border-radius: 0 !important;
+      padding: 2px 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      text-align: start !important;
+    }
+  `;
+}
+
 export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
   if (!cfg.enabled) {
     return `
@@ -88,6 +312,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
   const scrollThumb = 'rgba(150, 165, 190, 0.26)';
   const scrollThumbHover = 'rgba(150, 165, 190, 0.48)';
 
+  const codeMathRules = cfg.codeMathPolish !== false ? buildCodeAndMathCss(codeGlass) : '';
   const zenRules = buildZenCss(cfg.zenPreset);
   const effectsRules = buildEffectsCss(cfg);
 
@@ -328,33 +553,6 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       margin: 16px 0 !important;
     }
 
-    /* 行内代码青色微光胶囊 */
-    .markdown :not(pre):not(.code-block *):not(code-block *) > code,
-    message-content :not(pre):not(.code-block *):not(code-block *) > code {
-      background: var(--ga-inline-code-bg) !important;
-      color: var(--ga-inline-code-text) !important;
-      border: 1px solid var(--ga-border) !important;
-      border-radius: 6px !important;
-      padding: 1.5px 6px !important;
-      vertical-align: 0.03em !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-      font-family: ${MONO_FONT_STACK} !important;
-      font-size: 0.89em !important;
-    }
-
-    .markdown kbd,
-    message-content kbd {
-      background: rgba(255, 255, 255, 0.08) !important;
-      color: var(--ga-text) !important;
-      border: 1px solid var(--ga-border) !important;
-      border-bottom-width: 2px !important;
-      border-radius: 6px !important;
-      padding: 1px 6px !important;
-      font-family: ${MONO_FONT_STACK} !important;
-      font-size: 0.84em !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
-    }
-
     /* 表格精修 */
     .markdown table {
       width: 100% !important;
@@ -393,198 +591,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       background: ${tableHoverBg} !important;
     }
 
-    /* 7. 代码块与数学公式精修 */
-    .markdown .md-has-block-component:has(code-block),
-    .markdown > :has(code-block),
-    response-element:has(> code-block) {
-      max-width: 100% !important;
-    }
-
-    code-block,
-    .code-block:not(code-block *) {
-      display: block !important;
-      background: var(--ga-code-bg) !important;
-      backdrop-filter: ${codeGlass} !important;
-      -webkit-backdrop-filter: ${codeGlass} !important;
-      border: 1px solid var(--ga-border) !important;
-      border-radius: 14px !important;
-      overflow: hidden !important;
-      margin: 14px 0 !important;
-      padding: 0 !important;
-      color: var(--ga-text) !important;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), var(--ga-specular) !important;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
-    }
-
-    code-block::before,
-    code-block::after,
-    code-block .code-block::before,
-    code-block .code-block::after {
-      content: none !important;
-      display: none !important;
-    }
-
-    code-block:hover,
-    .code-block:not(code-block *):hover {
-      border-color: var(--ga-border-hover) !important;
-    }
-
-    code-block > :not(.code-block-decoration):not(pre),
-    code-block .code-block,
-    code-block .code-block-internal-container,
-    code-block .formatted-code-block-internal-container,
-    .code-block .formatted-code-block-internal-container {
-      background: transparent !important;
-      background-color: transparent !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      border: none !important;
-      border-radius: 0 !important;
-      box-shadow: none !important;
-      margin: 0 !important;
-      padding: 0 !important;
-    }
-
-    code-block .code-block-decoration,
-    .code-block .code-block-decoration {
-      border-bottom: 1px solid var(--ga-border) !important;
-      background: rgba(255, 255, 255, 0.03) !important;
-      margin: 0 !important;
-      padding: 8px 14px !important;
-      min-height: 36px !important;
-      color: var(--ga-text-muted) !important;
-    }
-
-    code-block .code-block-decoration > :not(.buttons):not(button):not(mat-icon),
-    .code-block .code-block-decoration > :not(.buttons):not(button):not(mat-icon) {
-      font-family: ${MONO_FONT_STACK} !important;
-      font-size: 12px !important;
-      font-weight: 600 !important;
-      letter-spacing: 0.03em !important;
-      color: var(--ga-accent) !important;
-    }
-
-    code-block .code-block-decoration button,
-    .code-block .code-block-decoration button {
-      color: var(--ga-text-muted) !important;
-      border-radius: 8px !important;
-      transition: color 0.16s ease, background 0.16s ease !important;
-    }
-
-    code-block .code-block-decoration button:hover,
-    .code-block .code-block-decoration button:hover {
-      color: var(--ga-accent) !important;
-      background: rgba(255, 255, 255, 0.08) !important;
-    }
-
-    code-block pre,
-    .code-block pre,
-    code-block code,
-    .code-block code {
-      background: transparent !important;
-      background-color: transparent !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      border: none !important;
-      border-radius: 0 !important;
-      box-shadow: none !important;
-      margin: 0 !important;
-      padding: 0 !important;
-    }
-
-    code-block pre,
-    .code-block pre {
-      margin: 0 !important;
-      padding: 14px 18px !important;
-      overflow-x: auto !important;
-      tab-size: 2 !important;
-    }
-
-    code-block pre,
-    code-block code,
-    .code-block pre,
-    .code-block code {
-      font-family: ${MONO_FONT_STACK} !important;
-      font-size: calc(var(--ga-font-size) - 1.5px) !important;
-      line-height: 1.66 !important;
-      font-variant-ligatures: contextual !important;
-    }
-
-    code-block pre::selection,
-    code-block code::selection,
-    code-block pre *::selection,
-    .code-block pre::selection,
-    .code-block code::selection,
-    .code-block pre *::selection {
-      background: rgba(255, 255, 255, 0.16) !important;
-    }
-
-    /* KaTeX 独立公式块与行内公式玻璃卡片精修 */
-    .markdown .math-block,
-    message-content .math-block,
-    .markdown > .katex-display {
-      background: rgba(255, 255, 255, 0.028) !important;
-      border: 1px solid var(--ga-border) !important;
-      border-radius: 14px !important;
-      padding: 14px 20px !important;
-      margin: 14px 0 !important;
-      overflow-x: auto !important;
-      overflow-y: hidden !important;
-      text-align: center !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-      transition: border-color 0.2s ease, background 0.2s ease !important;
-    }
-
-    .markdown .math-block:hover,
-    message-content .math-block:hover,
-    .markdown > .katex-display:hover {
-      border-color: var(--ga-border-hover) !important;
-      background: rgba(255, 255, 255, 0.04) !important;
-    }
-
-    .markdown .math-block .katex-display,
-    message-content .math-block .katex-display {
-      background: transparent !important;
-      border: none !important;
-      box-shadow: none !important;
-      margin: 0 !important;
-      padding: 2px 0 !important;
-    }
-
-    .markdown .katex,
-    message-content .katex {
-      color: var(--ga-text) !important;
-      text-rendering: geometricPrecision !important;
-    }
-
-    .markdown .math-block .katex,
-    message-content .math-block .katex,
-    .markdown > .katex-display > .katex {
-      font-size: calc(var(--ga-font-size) + 2px) !important;
-      line-height: 1.45 !important;
-    }
-
-    .markdown :is(p, li, blockquote) .katex:not(.katex-display *),
-    message-content .math-inline .katex {
-      padding: 0 2px !important;
-      font-size: 1.04em !important;
-    }
-
-    .markdown .katex .katex-svg:not(.katex-svg-colored),
-    message-content .katex .katex-svg:not(.katex-svg-colored) {
-      filter: invert(100%) !important;
-    }
-
-    .markdown table :is(.math-block, .katex-display),
-    message-content table :is(.math-block, .katex-display) {
-      background: transparent !important;
-      border: none !important;
-      border-radius: 0 !important;
-      padding: 2px 0 !important;
-      margin: 0 !important;
-      box-shadow: none !important;
-      text-align: start !important;
-    }
+    ${codeMathRules}
 
     /* 8. 悬浮烟熏玻璃输入坞（避免外层输入坞与内层文本框双框叠加） */
     input-area-v2,

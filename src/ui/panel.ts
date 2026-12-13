@@ -105,6 +105,23 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     return { row, sync };
   }
 
+  function makeCheckbox(
+    labelText: string,
+    getChecked: () => boolean,
+    onChange: (nextChecked: boolean) => void
+  ): { row: HTMLDivElement; sync: () => void } {
+    const checkbox = el('input', { type: 'checkbox' });
+    checkbox.checked = getChecked();
+    checkbox.addEventListener('change', () => {
+      onChange(checkbox.checked);
+    });
+    const row = el('div', { class: 'row-inline' }, [el('label', {}, [labelText]), checkbox]);
+    const sync = () => {
+      checkbox.checked = getChecked();
+    };
+    return { row, sync };
+  }
+
   function mount(): void {
     if (document.getElementById(UI_HOST_ID)) return;
 
@@ -135,12 +152,22 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       closeBtn,
     ]);
 
-    const enabledCheck = el('input', { type: 'checkbox' });
-    enabledCheck.checked = cfg.enabled;
-    enabledCheck.addEventListener('change', () => {
-      deps.updateConfig({ enabled: enabledCheck.checked });
-      refreshTheme();
-    });
+    const enabledToggle = makeCheckbox(
+      '启用界面美化',
+      () => deps.getConfig().enabled,
+      (checked) => {
+        deps.updateConfig({ enabled: checked });
+        refreshTheme();
+      }
+    );
+
+    const codeMathToggle = makeCheckbox(
+      '代码块与公式精修',
+      () => deps.getConfig().codeMathPolish,
+      (checked) => {
+        deps.updateConfig({ codeMathPolish: checked });
+      }
+    );
 
     const zenGrid = el('div', { class: 'zen-grid' });
     const currentZenScheme =
@@ -170,29 +197,37 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       zenGrid.appendChild(btn);
     }
 
-    const rainbowTextCheck = el('input', { type: 'checkbox' });
-    rainbowTextCheck.checked = cfg.rainbowText;
-    rainbowTextCheck.addEventListener('change', () => {
-      deps.updateConfig({ rainbowText: rainbowTextCheck.checked });
-    });
+    const rainbowTextToggle = makeCheckbox(
+      '彩虹流光回复文字',
+      () => deps.getConfig().rainbowText,
+      (checked) => {
+        deps.updateConfig({ rainbowText: checked });
+      }
+    );
 
-    const glowHaloCheck = el('input', { type: 'checkbox' });
-    glowHaloCheck.checked = cfg.glowHalo;
-    glowHaloCheck.addEventListener('change', () => {
-      deps.updateConfig({ glowHalo: glowHaloCheck.checked });
-    });
+    const glowHaloToggle = makeCheckbox(
+      '流光旋转光环（侧栏/输入坞）',
+      () => deps.getConfig().glowHalo,
+      (checked) => {
+        deps.updateConfig({ glowHalo: checked });
+      }
+    );
 
-    const typingFxCheck = el('input', { type: 'checkbox' });
-    typingFxCheck.checked = cfg.typingFx;
-    typingFxCheck.addEventListener('change', () => {
-      deps.updateConfig({ typingFx: typingFxCheck.checked });
-    });
+    const typingFxToggle = makeCheckbox(
+      '打字光点粒子与输入拖尾',
+      () => deps.getConfig().typingFx,
+      (checked) => {
+        deps.updateConfig({ typingFx: checked });
+      }
+    );
 
-    const mouseTrailCheck = el('input', { type: 'checkbox' });
-    mouseTrailCheck.checked = cfg.mouseTrail;
-    mouseTrailCheck.addEventListener('change', () => {
-      deps.updateConfig({ mouseTrail: mouseTrailCheck.checked });
-    });
+    const mouseTrailToggle = makeCheckbox(
+      '鼠标指针流光拖尾',
+      () => deps.getConfig().mouseTrail,
+      (checked) => {
+        deps.updateConfig({ mouseTrail: checked });
+      }
+    );
 
     const fxPaletteRow = el('div', { class: 'btn-row' });
     const paletteOptions: Array<{ id: FxPalette; label: string }> = [
@@ -362,11 +397,12 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     });
 
     const syncAllControls = (nextCfg: BeautifyConfig) => {
-      enabledCheck.checked = nextCfg.enabled;
-      rainbowTextCheck.checked = nextCfg.rainbowText;
-      glowHaloCheck.checked = nextCfg.glowHalo;
-      typingFxCheck.checked = nextCfg.typingFx;
-      mouseTrailCheck.checked = nextCfg.mouseTrail;
+      enabledToggle.sync();
+      codeMathToggle.sync();
+      rainbowTextToggle.sync();
+      glowHaloToggle.sync();
+      typingFxToggle.sync();
+      mouseTrailToggle.sync();
 
       (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(([k, b]) => {
         b.className = `zen-btn${k === nextCfg.zenPreset ? ' active' : ''}`;
@@ -407,11 +443,12 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     drawer.append(
       header,
-      el('div', { class: 'row-inline' }, [el('label', {}, ['启用界面美化']), enabledCheck]),
-      el('div', { class: 'row-inline' }, [el('label', {}, ['彩虹流光回复文字']), rainbowTextCheck]),
-      el('div', { class: 'row-inline' }, [el('label', {}, ['流光旋转光环（侧栏/输入坞）']), glowHaloCheck]),
-      el('div', { class: 'row-inline' }, [el('label', {}, ['打字光点粒子与输入拖尾']), typingFxCheck]),
-      el('div', { class: 'row-inline' }, [el('label', {}, ['鼠标指针流光拖尾']), mouseTrailCheck]),
+      enabledToggle.row,
+      codeMathToggle.row,
+      rainbowTextToggle.row,
+      glowHaloToggle.row,
+      typingFxToggle.row,
+      mouseTrailToggle.row,
       fxPaletteRow,
       el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
       el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),

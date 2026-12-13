@@ -87,6 +87,10 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       CONFIG_LIMITS.cardOpacity.max
     ),
     zenPreset,
+    codeMathPolish:
+      typeof input.codeMathPolish === 'boolean'
+        ? input.codeMathPolish
+        : DEFAULT_CONFIG.codeMathPolish,
     rainbowText:
       typeof input.rainbowText === 'boolean' ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
     glowHalo: typeof input.glowHalo === 'boolean' ? input.glowHalo : DEFAULT_CONFIG.glowHalo,

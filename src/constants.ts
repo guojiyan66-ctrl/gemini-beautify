@@ -1,6 +1,6 @@
 import type { BeautifyConfig, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.6.5';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.6.6';
 
 export const ZEN_SCHEMES: ZenSchemeMeta[] = [
   { id: 'off', label: '关闭', description: '保持 Gemini 完整界面元素' },
@@ -40,6 +40,7 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   fontSize: 15,
   cardOpacity: 82,
   zenPreset: 'off',
+  codeMathPolish: true,
   rainbowText: true,
   glowHalo: true,
   typingFx: true,

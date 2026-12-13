@@ -150,6 +150,15 @@ describe('buildThemeCss', () => {
     assert.match(css, /:not\(\.katex\):not\(\.katex \*\)/);
     assert.match(css, /:is\(code, pre\) \*[\s\S]*-webkit-text-fill-color:\s*currentColor !important/);
     assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
+
+    const codeMathOffCss = buildThemeCss({
+      ...DEFAULT_CONFIG,
+      codeMathPolish: false,
+      rainbowText: true,
+    });
+    assert.doesNotMatch(codeMathOffCss, /\.md-has-block-component:has\(code-block\)/);
+    assert.doesNotMatch(codeMathOffCss, /\.markdown \.math-block \{/);
+    assert.match(codeMathOffCss, /:not\(\.katex\):not\(\.katex \*\)/);
   });
 });
 

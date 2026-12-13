@@ -49,12 +49,15 @@ describe('sanitizeConfig', () => {
 
   it('sanitizes FX toggles and fxPalette', () => {
     const clean = sanitizeConfig({
+      codeMathPolish: false,
       rainbowText: false,
       glowHalo: false,
       typingFx: false,
       mouseTrail: false,
       fxPalette: 'gold',
     });
+    assert.equal(clean.codeMathPolish, false);
+    assert.equal(sanitizeConfig({}).codeMathPolish, true);
     assert.equal(clean.rainbowText, false);
     assert.equal(clean.glowHalo, false);
     assert.equal(clean.typingFx, false);
