@@ -277,7 +277,8 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
     .gallery-win,
     .rotation-win,
-    .typo-win {
+    .font-win,
+    .spacing-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
@@ -295,7 +296,8 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     .rotation-win { z-index: 14; }
     .gallery-win.open,
     .rotation-win.open,
-    .typo-win.open { display: flex; }
+    .font-win.open,
+    .spacing-win.open { display: flex; }
     .gallery-auto-bar,
     .typo-launch-bar {
       padding: 7px 9px;
@@ -599,17 +601,6 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       color: ${accent};
       flex-shrink: 0;
     }
-    .typo-preview {
-      flex: 1;
-      min-height: 76px;
-      overflow-y: auto;
-      padding: 9px 11px;
-      border-radius: 10px;
-      border: 1px solid ${border};
-      background: rgba(8, 11, 20, 0.42);
-      color: ${text};
-    }
-    .typo-preview p { margin: 0; }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;

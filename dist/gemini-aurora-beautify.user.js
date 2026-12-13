@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.8.3
+// @version      1.8.4
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.8.3" : "1.8.3";
+  var APP_VERSION = true ? "1.8.4" : "1.8.4";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -3766,7 +3766,8 @@ ${CINEMA_EXTRA_RULES}`;
     .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
     .gallery-win,
     .rotation-win,
-    .typo-win {
+    .font-win,
+    .spacing-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
@@ -3784,7 +3785,8 @@ ${CINEMA_EXTRA_RULES}`;
     .rotation-win { z-index: 14; }
     .gallery-win.open,
     .rotation-win.open,
-    .typo-win.open { display: flex; }
+    .font-win.open,
+    .spacing-win.open { display: flex; }
     .gallery-auto-bar,
     .typo-launch-bar {
       padding: 7px 9px;
@@ -4088,17 +4090,6 @@ ${CINEMA_EXTRA_RULES}`;
       color: ${accent};
       flex-shrink: 0;
     }
-    .typo-preview {
-      flex: 1;
-      min-height: 76px;
-      overflow-y: auto;
-      padding: 9px 11px;
-      border-radius: 10px;
-      border: 1px solid ${border};
-      background: rgba(8, 11, 20, 0.42);
-      color: ${text};
-    }
-    .typo-preview p { margin: 0; }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;
@@ -4218,7 +4209,8 @@ ${CINEMA_EXTRA_RULES}`;
     let drawerEl = null;
     let galleryWinRef = null;
     let rotationWinRef = null;
-    let typoWinRef = null;
+    let fontWinRef = null;
+    let spacingWinRef = null;
     let statusElRef = null;
     let refreshGalleryRef = null;
     let refreshRotationRef = null;
@@ -4239,8 +4231,12 @@ ${CINEMA_EXTRA_RULES}`;
             galleryWinRef.classList.remove("open");
             return;
           }
-          if (typoWinRef?.classList.contains("open")) {
-            typoWinRef.classList.remove("open");
+          if (fontWinRef?.classList.contains("open")) {
+            fontWinRef.classList.remove("open");
+            return;
+          }
+          if (spacingWinRef?.classList.contains("open")) {
+            spacingWinRef.classList.remove("open");
             return;
           }
           if (drawerEl?.classList.contains("open")) {
@@ -4258,7 +4254,8 @@ ${CINEMA_EXTRA_RULES}`;
           }
           rotationWinRef?.classList.remove("open");
           galleryWinRef?.classList.remove("open");
-          typoWinRef?.classList.remove("open");
+          fontWinRef?.classList.remove("open");
+          spacingWinRef?.classList.remove("open");
           drawerEl.classList.remove("open");
         },
         true
@@ -5074,25 +5071,29 @@ ${CINEMA_EXTRA_RULES}`;
         renderRotation();
         setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, "ok");
       });
-      const typoOpenBtn = el("button", { class: "btn-compact" }, ["字体与间距"]);
-      const typoSummaryEl = el("div", { class: "status" });
-      const typoLaunchBar = el("div", { class: "typo-launch-bar" }, [
+      const fontOpenBtn = el("button", { class: "btn-compact" }, ["选择字体"]);
+      const fontSummaryEl = el("div", { class: "status" });
+      const fontLaunchBar = el("div", { class: "typo-launch-bar" }, [
         el("div", { class: "row-inline" }, [
-          el("span", { style: { fontSize: "12px", fontWeight: "600" } }, ["字体与阅读排版工坊"]),
-          typoOpenBtn
+          el("span", { style: { fontSize: "12px", fontWeight: "600" } }, ["阅读字体风格"]),
+          fontOpenBtn
         ]),
-        typoSummaryEl
+        fontSummaryEl
       ]);
-      const closeTypoBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const spacingOpenBtn = el("button", { class: "btn-compact" }, ["调整间距"]);
+      const spacingSummaryEl = el("div", { class: "status" });
+      const spacingLaunchBar = el("div", { class: "typo-launch-bar" }, [
+        el("div", { class: "row-inline" }, [
+          el("span", { style: { fontSize: "12px", fontWeight: "600" } }, ["间距与阅读排版"]),
+          spacingOpenBtn
+        ]),
+        spacingSummaryEl
+      ]);
+      const closeFontBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const closeSpacingBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
       const typoFontList = el("div", { class: "typo-fonts" });
-      const typoPreviewP1 = el("p", {}, [
-        "排版工坊实时预览：阅读长文与技术文档时，合适的字体与行距能显著降低视觉疲劳。"
-      ]);
-      const typoPreviewP2 = el("p", {}, [
-        "代码块与数学公式保持等宽与专业符号渲染，与正文节奏自然区分。"
-      ]);
-      const typoPreviewBox = el("div", { class: "typo-preview" }, [typoPreviewP1, typoPreviewP2]);
-      const typoResetBtn = el("button", { class: "btn" }, ["恢复默认排版"]);
+      const fontResetBtn = el("button", { class: "btn" }, ["恢复默认字体"]);
+      const spacingResetBtn = el("button", { class: "btn" }, ["恢复默认间距"]);
       const typoFontBtns = {};
       const lineHeightSlider = makeSlider(
         "正文行高比例",
@@ -5121,7 +5122,8 @@ ${CINEMA_EXTRA_RULES}`;
       const renderTypo = () => {
         const cfgNow = deps.getConfig();
         const activeFontMeta = FONT_PRESETS[cfgNow.fontPreset] ?? FONT_PRESETS.sans;
-        typoSummaryEl.textContent = `${activeFontMeta.label} · 行高 ${cfgNow.lineHeight}× · 段距 ${cfgNow.paragraphGap}px`;
+        fontSummaryEl.textContent = `${activeFontMeta.label} · ${activeFontMeta.description}`;
+        spacingSummaryEl.textContent = `行高 ${cfgNow.lineHeight}× · 段落间距 ${cfgNow.paragraphGap}px`;
         Object.entries(typoFontBtns).forEach(
           ([fid, btn]) => {
             btn.className = `typo-font-card${fid === cfgNow.fontPreset ? " active" : ""}`;
@@ -5129,10 +5131,6 @@ ${CINEMA_EXTRA_RULES}`;
         );
         lineHeightSlider.sync();
         paragraphGapSlider.sync();
-        typoPreviewBox.style.fontFamily = activeFontMeta.stack;
-        typoPreviewBox.style.fontSize = `${Math.min(16, cfgNow.fontSize)}px`;
-        typoPreviewBox.style.lineHeight = String(cfgNow.lineHeight);
-        typoPreviewP1.style.marginBottom = `${cfgNow.paragraphGap}px`;
       };
       for (const preset of Object.values(FONT_PRESETS)) {
         const btn = el(
@@ -5159,38 +5157,55 @@ ${CINEMA_EXTRA_RULES}`;
         typoFontBtns[preset.id] = btn;
         typoFontList.appendChild(btn);
       }
-      const typoWin = el("div", { class: "typo-win" }, [
+      const fontWin = el("div", { class: "font-win" }, [
         el("div", { class: "header" }, [
-          el("span", { class: "title" }, ["✦ 字体与阅读排版工坊"]),
-          closeTypoBtn
+          el("span", { class: "title" }, ["✦ 阅读字体风格"]),
+          closeFontBtn
         ]),
-        el("div", { class: "row" }, [el("label", {}, ["阅读字体风格"]), typoFontList]),
-        lineHeightSlider.row,
-        paragraphGapSlider.row,
-        el("div", { class: "row", style: { flex: "1", minHeight: "0" } }, [
-          el("label", {}, ["实时预览效果"]),
-          typoPreviewBox
+        el("div", { class: "row", style: { flex: "1" } }, [
+          el("label", {}, ["选择正文阅读字体（代码块与公式保持独立）"]),
+          typoFontList
         ]),
-        el("div", { class: "btn-row" }, [typoResetBtn])
+        el("div", { class: "btn-row" }, [fontResetBtn])
       ]);
-      typoWinRef = typoWin;
+      fontWinRef = fontWin;
+      const spacingWin = el("div", { class: "spacing-win" }, [
+        el("div", { class: "header" }, [
+          el("span", { class: "title" }, ["✦ 间距与阅读排版"]),
+          closeSpacingBtn
+        ]),
+        el("div", { class: "row", style: { flex: "1", gap: "14px" } }, [
+          lineHeightSlider.row,
+          paragraphGapSlider.row
+        ]),
+        el("div", { class: "btn-row" }, [spacingResetBtn])
+      ]);
+      spacingWinRef = spacingWin;
       refreshTypoRef = renderTypo;
       renderTypo();
-      typoOpenBtn.addEventListener("click", () => {
+      fontOpenBtn.addEventListener("click", () => {
         renderTypo();
-        typoWin.classList.add("open");
+        fontWin.classList.add("open");
       });
-      closeTypoBtn.addEventListener("click", () => {
-        typoWin.classList.remove("open");
+      closeFontBtn.addEventListener("click", () => {
+        fontWin.classList.remove("open");
       });
-      typoResetBtn.addEventListener("click", () => {
+      fontResetBtn.addEventListener("click", () => {
+        deps.updateConfig({ fontPreset: DEFAULT_CONFIG.fontPreset });
+        renderTypo();
+      });
+      spacingOpenBtn.addEventListener("click", () => {
+        renderTypo();
+        spacingWin.classList.add("open");
+      });
+      closeSpacingBtn.addEventListener("click", () => {
+        spacingWin.classList.remove("open");
+      });
+      spacingResetBtn.addEventListener("click", () => {
         deps.updateConfig({
-          fontPreset: DEFAULT_CONFIG.fontPreset,
-          fontSize: DEFAULT_CONFIG.fontSize,
           lineHeight: DEFAULT_CONFIG.lineHeight,
           paragraphGap: DEFAULT_CONFIG.paragraphGap
         });
-        fontSlider.sync();
         renderTypo();
       });
       const resetConfigBtn = el(
@@ -5229,7 +5244,8 @@ ${CINEMA_EXTRA_RULES}`;
           blurSlider.row,
           opacitySlider.row,
           fontSlider.row,
-          typoLaunchBar
+          fontLaunchBar,
+          spacingLaunchBar
         ]),
         effects: el("div", { class: "tab-panel" }, [
           el("div", { class: "row" }, [el("label", {}, ["沉浸模式方案"]), zenGrid, zenDescEl]),
@@ -5280,7 +5296,8 @@ ${CINEMA_EXTRA_RULES}`;
         footer,
         galleryWin,
         rotationWin,
-        typoWin
+        fontWin,
+        spacingWin
       );
       let dragActive = false;
       let dragMoved = false;
@@ -5339,7 +5356,8 @@ ${CINEMA_EXTRA_RULES}`;
       closeBtn.addEventListener("click", () => {
         rotationWin.classList.remove("open");
         galleryWin.classList.remove("open");
-        typoWin.classList.remove("open");
+        fontWin.classList.remove("open");
+        spacingWin.classList.remove("open");
         drawer.classList.remove("open");
       });
       shadow.append(uiStyleEl, fab, drawer);

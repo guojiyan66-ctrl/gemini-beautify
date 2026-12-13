@@ -213,8 +213,10 @@ describe('buildPanelCss', () => {
     assert.match(darkPanel, /\.tab-bar/);
     assert.match(darkPanel, /\.fab\.dragging/);
     assert.match(darkPanel, /\.gallery-win/);
-    assert.match(darkPanel, /\.typo-win/);
+    assert.match(darkPanel, /\.font-win/);
+    assert.match(darkPanel, /\.spacing-win/);
     assert.match(darkPanel, /\.gallery-card\.active/);
+    assert.doesNotMatch(darkPanel, /\.typo-preview/);
     assert.doesNotMatch(darkPanel, /\.monitor-card/);
   });
 });

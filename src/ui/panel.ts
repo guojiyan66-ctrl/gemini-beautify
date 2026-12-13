@@ -57,7 +57,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let drawerEl: HTMLDivElement | null = null;
   let galleryWinRef: HTMLDivElement | null = null;
   let rotationWinRef: HTMLDivElement | null = null;
-  let typoWinRef: HTMLDivElement | null = null;
+  let fontWinRef: HTMLDivElement | null = null;
+  let spacingWinRef: HTMLDivElement | null = null;
   let statusElRef: HTMLDivElement | null = null;
   let refreshGalleryRef: (() => void) | null = null;
   let refreshRotationRef: (() => void) | null = null;
@@ -80,8 +81,12 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           galleryWinRef.classList.remove('open');
           return;
         }
-        if (typoWinRef?.classList.contains('open')) {
-          typoWinRef.classList.remove('open');
+        if (fontWinRef?.classList.contains('open')) {
+          fontWinRef.classList.remove('open');
+          return;
+        }
+        if (spacingWinRef?.classList.contains('open')) {
+          spacingWinRef.classList.remove('open');
           return;
         }
         if (drawerEl?.classList.contains('open')) {
@@ -100,7 +105,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         }
         rotationWinRef?.classList.remove('open');
         galleryWinRef?.classList.remove('open');
-        typoWinRef?.classList.remove('open');
+        fontWinRef?.classList.remove('open');
+        spacingWinRef?.classList.remove('open');
         drawerEl.classList.remove('open');
       },
       true
@@ -1022,26 +1028,31 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, 'ok');
     });
 
-    const typoOpenBtn = el('button', { class: 'btn-compact' }, ['字体与间距']);
-    const typoSummaryEl = el('div', { class: 'status' });
-    const typoLaunchBar = el('div', { class: 'typo-launch-bar' }, [
+    const fontOpenBtn = el('button', { class: 'btn-compact' }, ['选择字体']);
+    const fontSummaryEl = el('div', { class: 'status' });
+    const fontLaunchBar = el('div', { class: 'typo-launch-bar' }, [
       el('div', { class: 'row-inline' }, [
-        el('span', { style: { fontSize: '12px', fontWeight: '600' } }, ['字体与阅读排版工坊']),
-        typoOpenBtn,
+        el('span', { style: { fontSize: '12px', fontWeight: '600' } }, ['阅读字体风格']),
+        fontOpenBtn,
       ]),
-      typoSummaryEl,
+      fontSummaryEl,
     ]);
 
-    const closeTypoBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
+    const spacingOpenBtn = el('button', { class: 'btn-compact' }, ['调整间距']);
+    const spacingSummaryEl = el('div', { class: 'status' });
+    const spacingLaunchBar = el('div', { class: 'typo-launch-bar' }, [
+      el('div', { class: 'row-inline' }, [
+        el('span', { style: { fontSize: '12px', fontWeight: '600' } }, ['间距与阅读排版']),
+        spacingOpenBtn,
+      ]),
+      spacingSummaryEl,
+    ]);
+
+    const closeFontBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
+    const closeSpacingBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
     const typoFontList = el('div', { class: 'typo-fonts' });
-    const typoPreviewP1 = el('p', {}, [
-      '排版工坊实时预览：阅读长文与技术文档时，合适的字体与行距能显著降低视觉疲劳。',
-    ]);
-    const typoPreviewP2 = el('p', {}, [
-      '代码块与数学公式保持等宽与专业符号渲染，与正文节奏自然区分。',
-    ]);
-    const typoPreviewBox = el('div', { class: 'typo-preview' }, [typoPreviewP1, typoPreviewP2]);
-    const typoResetBtn = el('button', { class: 'btn' }, ['恢复默认排版']);
+    const fontResetBtn = el('button', { class: 'btn' }, ['恢复默认字体']);
+    const spacingResetBtn = el('button', { class: 'btn' }, ['恢复默认间距']);
     const typoFontBtns: Partial<Record<FontPreset, HTMLButtonElement>> = {};
 
     const lineHeightSlider = makeSlider(
@@ -1072,7 +1083,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const renderTypo = () => {
       const cfgNow = deps.getConfig();
       const activeFontMeta = FONT_PRESETS[cfgNow.fontPreset] ?? FONT_PRESETS.sans;
-      typoSummaryEl.textContent = `${activeFontMeta.label} · 行高 ${cfgNow.lineHeight}× · 段距 ${cfgNow.paragraphGap}px`;
+      fontSummaryEl.textContent = `${activeFontMeta.label} · ${activeFontMeta.description}`;
+      spacingSummaryEl.textContent = `行高 ${cfgNow.lineHeight}× · 段落间距 ${cfgNow.paragraphGap}px`;
 
       (Object.entries(typoFontBtns) as Array<[FontPreset, HTMLButtonElement]>).forEach(
         ([fid, btn]) => {
@@ -1082,11 +1094,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
       lineHeightSlider.sync();
       paragraphGapSlider.sync();
-
-      typoPreviewBox.style.fontFamily = activeFontMeta.stack;
-      typoPreviewBox.style.fontSize = `${Math.min(16, cfgNow.fontSize)}px`;
-      typoPreviewBox.style.lineHeight = String(cfgNow.lineHeight);
-      typoPreviewP1.style.marginBottom = `${cfgNow.paragraphGap}px`;
     };
 
     for (const preset of Object.values(FONT_PRESETS)) {
@@ -1115,40 +1122,59 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       typoFontList.appendChild(btn);
     }
 
-    const typoWin = el('div', { class: 'typo-win' }, [
+    const fontWin = el('div', { class: 'font-win' }, [
       el('div', { class: 'header' }, [
-        el('span', { class: 'title' }, ['✦ 字体与阅读排版工坊']),
-        closeTypoBtn,
+        el('span', { class: 'title' }, ['✦ 阅读字体风格']),
+        closeFontBtn,
       ]),
-      el('div', { class: 'row' }, [el('label', {}, ['阅读字体风格']), typoFontList]),
-      lineHeightSlider.row,
-      paragraphGapSlider.row,
-      el('div', { class: 'row', style: { flex: '1', minHeight: '0' } }, [
-        el('label', {}, ['实时预览效果']),
-        typoPreviewBox,
+      el('div', { class: 'row', style: { flex: '1' } }, [
+        el('label', {}, ['选择正文阅读字体（代码块与公式保持独立）']),
+        typoFontList,
       ]),
-      el('div', { class: 'btn-row' }, [typoResetBtn]),
+      el('div', { class: 'btn-row' }, [fontResetBtn]),
     ]);
-    typoWinRef = typoWin;
+    fontWinRef = fontWin;
+
+    const spacingWin = el('div', { class: 'spacing-win' }, [
+      el('div', { class: 'header' }, [
+        el('span', { class: 'title' }, ['✦ 间距与阅读排版']),
+        closeSpacingBtn,
+      ]),
+      el('div', { class: 'row', style: { flex: '1', gap: '14px' } }, [
+        lineHeightSlider.row,
+        paragraphGapSlider.row,
+      ]),
+      el('div', { class: 'btn-row' }, [spacingResetBtn]),
+    ]);
+    spacingWinRef = spacingWin;
 
     refreshTypoRef = renderTypo;
     renderTypo();
 
-    typoOpenBtn.addEventListener('click', () => {
+    fontOpenBtn.addEventListener('click', () => {
       renderTypo();
-      typoWin.classList.add('open');
+      fontWin.classList.add('open');
     });
-    closeTypoBtn.addEventListener('click', () => {
-      typoWin.classList.remove('open');
+    closeFontBtn.addEventListener('click', () => {
+      fontWin.classList.remove('open');
     });
-    typoResetBtn.addEventListener('click', () => {
+    fontResetBtn.addEventListener('click', () => {
+      deps.updateConfig({ fontPreset: DEFAULT_CONFIG.fontPreset });
+      renderTypo();
+    });
+
+    spacingOpenBtn.addEventListener('click', () => {
+      renderTypo();
+      spacingWin.classList.add('open');
+    });
+    closeSpacingBtn.addEventListener('click', () => {
+      spacingWin.classList.remove('open');
+    });
+    spacingResetBtn.addEventListener('click', () => {
       deps.updateConfig({
-        fontPreset: DEFAULT_CONFIG.fontPreset,
-        fontSize: DEFAULT_CONFIG.fontSize,
         lineHeight: DEFAULT_CONFIG.lineHeight,
         paragraphGap: DEFAULT_CONFIG.paragraphGap,
       });
-      fontSlider.sync();
       renderTypo();
     });
 
@@ -1191,7 +1217,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         blurSlider.row,
         opacitySlider.row,
         fontSlider.row,
-        typoLaunchBar,
+        fontLaunchBar,
+        spacingLaunchBar,
       ]),
       effects: el('div', { class: 'tab-panel' }, [
         el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
@@ -1247,7 +1274,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       footer,
       galleryWin,
       rotationWin,
-      typoWin
+      fontWin,
+      spacingWin
     );
 
     let dragActive = false;
@@ -1313,7 +1341,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     closeBtn.addEventListener('click', () => {
       rotationWin.classList.remove('open');
       galleryWin.classList.remove('open');
-      typoWin.classList.remove('open');
+      fontWin.classList.remove('open');
+      spacingWin.classList.remove('open');
       drawer.classList.remove('open');
     });
 
