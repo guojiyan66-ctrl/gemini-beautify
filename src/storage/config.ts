@@ -91,6 +91,17 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       typeof input.codeMathPolish === 'boolean'
         ? input.codeMathPolish
         : DEFAULT_CONFIG.codeMathPolish,
+    streamingGlow:
+      typeof input.streamingGlow === 'boolean'
+        ? input.streamingGlow
+        : DEFAULT_CONFIG.streamingGlow,
+    miniToc:
+      typeof input.miniToc === 'boolean' ? input.miniToc : DEFAULT_CONFIG.miniToc,
+    fabTopPct: clamp(
+      numOr(input.fabTopPct, DEFAULT_CONFIG.fabTopPct),
+      CONFIG_LIMITS.fabTopPct.min,
+      CONFIG_LIMITS.fabTopPct.max
+    ),
     rainbowText:
       typeof input.rainbowText === 'boolean' ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
     glowHalo: typeof input.glowHalo === 'boolean' ? input.glowHalo : DEFAULT_CONFIG.glowHalo,

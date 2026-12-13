@@ -1,4 +1,4 @@
-import { STYLE_ELEMENT_ID, UI_HOST_ID } from '../constants';
+import { STYLE_ELEMENT_ID, TOC_HOST_ID, UI_HOST_ID } from '../constants';
 
 export function injectStyle(cssText: string): void {
   let el = document.getElementById(STYLE_ELEMENT_ID) as HTMLStyleElement | null;
@@ -30,7 +30,7 @@ export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () =>
   });
 
   const bodyObserver = new MutationObserver(() => {
-    if (!document.getElementById(UI_HOST_ID)) {
+    if (!document.getElementById(UI_HOST_ID) || !document.getElementById(TOC_HOST_ID)) {
       onEnsureUi();
     }
   });

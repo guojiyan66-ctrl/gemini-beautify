@@ -31,6 +31,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
   let statusElRef: HTMLDivElement | null = null;
+  let syncAllControlsRef: ((nextCfg: BeautifyConfig) => void) | null = null;
+  let lastActiveZen: ZenPreset = 'clean';
   let globalListenersAttached = false;
 
   function attachGlobalCloseListeners(): void {
@@ -38,8 +40,27 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     globalListenersAttached = true;
 
     window.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
       if (e.key === 'Escape' && drawerEl?.classList.contains('open')) {
         drawerEl.classList.remove('open');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'b') {
+          e.preventDefault();
+          toggleDrawer();
+        } else if (key === 'z') {
+          e.preventDefault();
+          const current = deps.getConfig();
+          if (current.zenPreset !== 'off') {
+            lastActiveZen = current.zenPreset;
+            deps.updateConfig({ zenPreset: 'off' });
+          } else {
+            deps.updateConfig({ zenPreset: lastActiveZen });
+          }
+          syncAllControlsRef?.(deps.getConfig());
+        }
       }
     });
 
@@ -126,11 +147,18 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     if (document.getElementById(UI_HOST_ID)) return;
 
     const cfg = deps.getConfig();
+    if (cfg.zenPreset !== 'off') {
+      lastActiveZen = cfg.zenPreset;
+    }
+    const clampedTopPct = Math.max(
+      CONFIG_LIMITS.fabTopPct.min,
+      Math.min(CONFIG_LIMITS.fabTopPct.max, cfg.fabTopPct)
+    );
     const host = el('div', {
       id: UI_HOST_ID,
       style: {
         position: 'fixed',
-        top: '50%',
+        top: `${clampedTopPct}%`,
         right: '0',
         transform: 'translateY(-50%)',
         zIndex: '2147483640',
@@ -142,7 +170,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const shadow = host.attachShadow({ mode: 'open' });
     uiStyleEl = el('style', {}, [buildPanelCss(cfg)]);
 
-    const fab = el('button', { class: 'fab', title: '打开 Gemini 美化面板' }, ['✦']);
+    const fab = el('button', { class: 'fab', title: '点击打开面板 · 上下拖拽可调位置 (Alt+B)' }, [
+      '✦',
+    ]);
     const drawer = el('div', { class: 'drawer' });
     drawerEl = drawer;
 
@@ -182,6 +212,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           class: `zen-btn${cfg.zenPreset === scheme.id ? ' active' : ''}`,
           title: scheme.description,
           onClick: () => {
+            if (scheme.id !== 'off') {
+              lastActiveZen = scheme.id;
+            }
             deps.updateConfig({ zenPreset: scheme.id });
             (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(
               ([k, b]) => {
@@ -226,6 +259,22 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().mouseTrail,
       (checked) => {
         deps.updateConfig({ mouseTrail: checked });
+      }
+    );
+
+    const streamingGlowToggle = makeCheckbox(
+      'AI 输出中呼吸光效',
+      () => deps.getConfig().streamingGlow,
+      (checked) => {
+        deps.updateConfig({ streamingGlow: checked });
+      }
+    );
+
+    const miniTocToggle = makeCheckbox(
+      '长对话悬浮目录条',
+      () => deps.getConfig().miniToc,
+      (checked) => {
+        deps.updateConfig({ miniToc: checked });
       }
     );
 
@@ -401,8 +450,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       codeMathToggle.sync();
       rainbowTextToggle.sync();
       glowHaloToggle.sync();
+      streamingGlowToggle.sync();
+      miniTocToggle.sync();
       typingFxToggle.sync();
       mouseTrailToggle.sync();
+      host.style.top = `${nextCfg.fabTopPct}%`;
 
       (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(([k, b]) => {
         b.className = `zen-btn${k === nextCfg.zenPreset ? ' active' : ''}`;
@@ -427,6 +479,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       dimSlider.sync();
     };
 
+    syncAllControlsRef = syncAllControls;
+
     const resetConfigBtn = el(
       'button',
       {
@@ -441,31 +495,138 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       ['恢复默认设置']
     );
 
-    drawer.append(
-      header,
-      enabledToggle.row,
-      codeMathToggle.row,
-      rainbowTextToggle.row,
-      glowHaloToggle.row,
-      typingFxToggle.row,
-      mouseTrailToggle.row,
-      fxPaletteRow,
-      el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
-      el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
-      widthSlider.row,
-      blurSlider.row,
-      opacitySlider.row,
-      fontSlider.row,
-      dimSlider.row,
-      el('div', { class: 'row' }, [
-        el('label', {}, ['自定义背景壁纸']),
-        el('div', { class: 'btn-row' }, [uploadBtn, clearWallBtn, fileInput]),
-        statusEl,
+    type TabId = 'themes' | 'layout' | 'effects';
+    let activeTab: TabId = 'themes';
+    const tabDefs: Array<{ id: TabId; label: string }> = [
+      { id: 'themes', label: '主题壁纸' },
+      { id: 'layout', label: '质感排版' },
+      { id: 'effects', label: '沉浸特效' },
+    ];
+    const tabBar = el('div', { class: 'tab-bar' });
+    const tabButtons: Partial<Record<TabId, HTMLButtonElement>> = {};
+    const tabPanels: Record<TabId, HTMLDivElement> = {
+      themes: el('div', { class: 'tab-panel active' }, [
+        el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
+        el('div', { class: 'row' }, [
+          el('label', {}, ['自定义背景壁纸']),
+          el('div', { class: 'btn-row' }, [uploadBtn, clearWallBtn, fileInput]),
+          statusEl,
+        ]),
+        dimSlider.row,
       ]),
-      el('div', { class: 'btn-row' }, [resetConfigBtn])
-    );
+      layout: el('div', { class: 'tab-panel' }, [
+        widthSlider.row,
+        blurSlider.row,
+        opacitySlider.row,
+        fontSlider.row,
+        codeMathToggle.row,
+      ]),
+      effects: el('div', { class: 'tab-panel' }, [
+        el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
+        streamingGlowToggle.row,
+        miniTocToggle.row,
+        rainbowTextToggle.row,
+        glowHaloToggle.row,
+        typingFxToggle.row,
+        mouseTrailToggle.row,
+        fxPaletteRow,
+      ]),
+    };
+
+    const setActiveTab = (nextTab: TabId) => {
+      activeTab = nextTab;
+      (Object.entries(tabButtons) as Array<[TabId, HTMLButtonElement]>).forEach(([id, btn]) => {
+        btn.className = `tab-btn${id === activeTab ? ' active' : ''}`;
+      });
+      (Object.entries(tabPanels) as Array<[TabId, HTMLDivElement]>).forEach(([id, panel]) => {
+        panel.className = `tab-panel${id === activeTab ? ' active' : ''}`;
+      });
+    };
+
+    for (const def of tabDefs) {
+      const btn = el(
+        'button',
+        {
+          class: `tab-btn${def.id === activeTab ? ' active' : ''}`,
+          onClick: () => setActiveTab(def.id),
+        },
+        [def.label]
+      );
+      tabButtons[def.id] = btn;
+      tabBar.appendChild(btn);
+    }
+
+    const tabBody = el('div', { class: 'tab-body' }, [
+      tabPanels.themes,
+      tabPanels.layout,
+      tabPanels.effects,
+    ]);
+
+    const footer = el('div', { class: 'drawer-footer' }, [
+      el('div', { class: 'btn-row' }, [resetConfigBtn]),
+      el('div', { class: 'shortcut-hint' }, ['Alt+B 开关面板 · Alt+Z 切换沉浸 · 浮标可上下拖拽']),
+    ]);
+
+    drawer.append(header, enabledToggle.row, tabBar, tabBody, footer);
+
+    let dragActive = false;
+    let dragMoved = false;
+    let suppressNextClick = false;
+    let dragStartY = 0;
+    let dragStartPct = clampedTopPct;
+    let currentDragPct = clampedTopPct;
+
+    fab.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragActive = true;
+      dragMoved = false;
+      dragStartY = e.clientY;
+      dragStartPct = deps.getConfig().fabTopPct;
+      currentDragPct = dragStartPct;
+      if (typeof fab.setPointerCapture === 'function') {
+        try {
+          fab.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore pointer capture issues
+        }
+      }
+    });
+
+    fab.addEventListener('pointermove', (e) => {
+      if (!dragActive) return;
+      const dy = e.clientY - dragStartY;
+      if (!dragMoved && Math.abs(dy) > 4) {
+        dragMoved = true;
+        fab.classList.add('dragging');
+      }
+      if (!dragMoved) return;
+      const viewportH = Math.max(240, window.innerHeight || 800);
+      const rawPct = Math.round(dragStartPct + (dy / viewportH) * 100);
+      currentDragPct = Math.max(
+        CONFIG_LIMITS.fabTopPct.min,
+        Math.min(CONFIG_LIMITS.fabTopPct.max, rawPct)
+      );
+      host.style.top = `${currentDragPct}%`;
+    });
+
+    const finishFabDrag = () => {
+      if (!dragActive) return;
+      dragActive = false;
+      fab.classList.remove('dragging');
+      if (dragMoved) {
+        suppressNextClick = true;
+        deps.updateConfig({ fabTopPct: currentDragPct });
+      }
+    };
+
+    fab.addEventListener('pointerup', finishFabDrag);
+    fab.addEventListener('pointercancel', finishFabDrag);
 
     fab.addEventListener('click', () => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
       drawer.classList.toggle('open');
     });
     closeBtn.addEventListener('click', () => {

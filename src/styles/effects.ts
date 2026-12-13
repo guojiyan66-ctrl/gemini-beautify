@@ -1,7 +1,9 @@
+import { STREAMING_ATTR, TOC_FLASH_ATTR } from '../constants';
 import type { BeautifyConfig } from '../types';
 
 export function buildEffectsCss(cfg: BeautifyConfig): string {
   const parts: string[] = [];
+  const streamingEnabled = cfg.streamingGlow !== false;
 
   if (cfg.glowHalo || cfg.rainbowText) {
     parts.push(`
@@ -193,7 +195,64 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
     `);
   }
 
-  if (cfg.glowHalo || cfg.rainbowText) {
+  if (streamingEnabled) {
+    parts.push(`
+      @keyframes ga-streaming-breathe {
+        0%, 100% {
+          border-color: var(--ga-border-hover);
+          box-shadow:
+            0 8px 26px rgba(0, 0, 0, 0.22),
+            0 0 14px -4px var(--ga-border-glow),
+            var(--ga-specular);
+        }
+        50% {
+          border-color: var(--ga-border-glow);
+          box-shadow:
+            0 12px 34px rgba(0, 0, 0, 0.30),
+            0 0 30px -2px var(--ga-border-glow),
+            var(--ga-specular);
+        }
+      }
+
+      @keyframes ga-stop-pulse {
+        0%, 100% {
+          box-shadow: 0 0 0 0 rgba(255, 255, 255, 0), 0 0 10px -2px var(--ga-border-glow);
+        }
+        50% {
+          box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), 0 0 18px 0 var(--ga-border-glow);
+        }
+      }
+
+      model-response[${STREAMING_ATTR}="true"],
+      generative-ui-response[${STREAMING_ATTR}="true"],
+      .response-container[${STREAMING_ATTR}="true"] {
+        animation: ga-streaming-breathe 2.4s ease-in-out infinite !important;
+      }
+
+      html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) button:is([aria-label*="Stop" i], [aria-label*="停止"], [data-test-id*="stop"]) {
+        border-radius: 999px !important;
+        animation: ga-stop-pulse 1.8s ease-in-out infinite !important;
+      }
+    `);
+  }
+
+  parts.push(`
+    @keyframes ga-toc-target-flash {
+      0% {
+        box-shadow: 0 0 0 2px var(--ga-border-glow), 0 0 26px -2px var(--ga-border-glow);
+      }
+      100% {
+        box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent;
+      }
+    }
+
+    [${TOC_FLASH_ATTR}="true"] {
+      border-radius: 12px !important;
+      animation: ga-toc-target-flash 1.1s ease-out forwards !important;
+    }
+  `);
+
+  if (cfg.glowHalo || cfg.rainbowText || streamingEnabled) {
     parts.push(`
       @media (prefers-reduced-motion: reduce) {
         input-area-v2::after,
@@ -205,6 +264,11 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         bard-sidenav [aria-selected="true"]::after,
         mat-sidenav [aria-current="page"]::after,
         mat-sidenav .mdc-list-item--activated::after,
+        model-response[${STREAMING_ATTR}="true"],
+        generative-ui-response[${STREAMING_ATTR}="true"],
+        .response-container[${STREAMING_ATTR}="true"],
+        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) button:is([aria-label*="Stop" i], [aria-label*="停止"], [data-test-id*="stop"]),
+        [${TOC_FLASH_ATTR}="true"],
         :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
           animation: none !important;
         }

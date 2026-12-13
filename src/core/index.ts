@@ -16,3 +16,8 @@ export {
   startTypingFxEngine,
   stepTrailNodes,
 } from './effects';
+export {
+  isStreamingActive,
+  observeStreamingState,
+  syncStreamingTag,
+} from './streaming';

@@ -50,6 +50,9 @@ describe('sanitizeConfig', () => {
   it('sanitizes FX toggles and fxPalette', () => {
     const clean = sanitizeConfig({
       codeMathPolish: false,
+      streamingGlow: false,
+      miniToc: false,
+      fabTopPct: 99,
       rainbowText: false,
       glowHalo: false,
       typingFx: false,
@@ -57,7 +60,14 @@ describe('sanitizeConfig', () => {
       fxPalette: 'gold',
     });
     assert.equal(clean.codeMathPolish, false);
+    assert.equal(clean.streamingGlow, false);
+    assert.equal(clean.miniToc, false);
+    assert.equal(clean.fabTopPct, 90);
+    assert.equal(sanitizeConfig({ fabTopPct: 2 }).fabTopPct, 10);
     assert.equal(sanitizeConfig({}).codeMathPolish, true);
+    assert.equal(sanitizeConfig({}).streamingGlow, true);
+    assert.equal(sanitizeConfig({}).miniToc, true);
+    assert.equal(sanitizeConfig({}).fabTopPct, 50);
     assert.equal(clean.rainbowText, false);
     assert.equal(clean.glowHalo, false);
     assert.equal(clean.typingFx, false);

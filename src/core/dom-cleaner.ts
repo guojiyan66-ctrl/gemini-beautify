@@ -1,4 +1,4 @@
-import { UI_HOST_ID } from '../constants';
+import { TOC_HOST_ID, UI_HOST_ID } from '../constants';
 
 export const HIDDEN_ATTR = 'data-ga-hidden';
 const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
@@ -45,7 +45,7 @@ const SHARE_EXACT_LABELS = new Set([
 ]);
 
 const PROTECTED_ANCESTORS =
-  `#${UI_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
+  `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
 
 const TOP_BAR_ANCESTORS = 'header, [role="banner"], top-bar-actions, .top-bar-container';
 
@@ -371,7 +371,7 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
         if (m.type === 'childList' && m.addedNodes.length === 0) continue;
         if (
           m.target instanceof Element &&
-          m.target.closest(`#${UI_HOST_ID}, model-response, user-query, .conversation-container`)
+          m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container`)
         ) {
           continue;
         }
@@ -398,7 +398,7 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
         const target = e.target;
         if (
           target instanceof Element &&
-          target.closest(`#${UI_HOST_ID}, model-response, user-query`)
+          target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query`)
         ) {
           return;
         }

@@ -37,12 +37,14 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       border: 1px solid ${activeBorder};
       border-right: none;
       color: ${accent};
-      cursor: pointer;
+      cursor: grab;
+      touch-action: none;
       box-shadow: -4px 4px 20px rgba(0, 0, 0, 0.35), ${specular};
       transition: width 0.18s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
       font-size: 16px;
       user-select: none;
     }
+    .fab.dragging { cursor: grabbing; width: 42px; }
     .fab:hover {
       width: 42px;
       background: ${fabHover};
@@ -54,10 +56,10 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       top: 50%;
       right: 52px;
       transform: translateY(-50%);
-      width: 328px;
+      width: 336px;
       max-width: calc(100vw - 68px);
       max-height: 84vh;
-      overflow-y: auto;
+      overflow: hidden;
       padding: 16px;
       border-radius: 18px;
       background: ${bg};
@@ -68,26 +70,80 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       color: ${text};
       display: none;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       font-size: 13px;
     }
-    .drawer::-webkit-scrollbar { width: 5px; }
-    .drawer::-webkit-scrollbar-track { background: transparent; }
-    .drawer::-webkit-scrollbar-thumb {
+    .drawer.open { display: flex; }
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 4px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid ${border};
+    }
+    .tab-btn {
+      padding: 6px 6px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: ${muted};
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .tab-btn:hover { color: ${text}; background: rgba(255, 255, 255, 0.05); }
+    .tab-btn.active {
+      background: ${activeBg};
+      border-color: ${activeBorder};
+      color: ${text};
+      font-weight: 600;
+    }
+    .tab-body {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-right: 2px;
+      max-height: calc(84vh - 205px);
+    }
+    .tab-body::-webkit-scrollbar { width: 5px; }
+    .tab-body::-webkit-scrollbar-track { background: transparent; }
+    .tab-body::-webkit-scrollbar-thumb {
       background: rgba(150, 165, 190, 0.28);
       border-radius: 999px;
     }
-    .drawer.open { display: flex; }
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tab-panel.active { display: flex; }
+    .drawer-footer {
+      border-top: 1px solid ${border};
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .shortcut-hint {
+      font-size: 10.5px;
+      color: ${muted};
+      text-align: center;
+      opacity: 0.85;
+    }
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      padding-bottom: 8px;
       border-bottom: 1px solid ${border};
-      padding-bottom: 10px;
     }
-    .title { font-weight: 600; font-size: 14px; color: ${text}; }
+    .title { font-weight: 600; font-size: 14px; letter-spacing: 0.2px; }
     .close-btn {
-      background: transparent;
+      background: ${btnBg};
       border: none;
       color: ${muted};
       width: 26px;

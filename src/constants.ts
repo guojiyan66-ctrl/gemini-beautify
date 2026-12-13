@@ -1,6 +1,6 @@
 import type { BeautifyConfig, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.6.6';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.7.0';
 
 export const ZEN_SCHEMES: ZenSchemeMeta[] = [
   { id: 'off', label: '关闭', description: '保持 Gemini 完整界面元素' },
@@ -19,6 +19,9 @@ export const WALLPAPER_STORAGE_KEY = 'gemini_aurora_beautify_wallpaper_v1';
 
 export const STYLE_ELEMENT_ID = 'gemini-aurora-beautify-style';
 export const UI_HOST_ID = 'gemini-aurora-beautify-ui';
+export const TOC_HOST_ID = 'gemini-aurora-beautify-toc';
+export const STREAMING_ATTR = 'data-ga-streaming';
+export const TOC_FLASH_ATTR = 'data-ga-toc-flash';
 
 export const IDB_NAME = 'gemini_aurora_beautify_db';
 export const IDB_STORE = 'assets';
@@ -30,6 +33,7 @@ export const CONFIG_LIMITS = {
   fontSize: { min: 13, max: 20, step: 1 },
   cardOpacity: { min: 30, max: 100, step: 5 },
   wallpaperDim: { min: 0, max: 90, step: 5 },
+  fabTopPct: { min: 10, max: 90, step: 1 },
 } as const;
 
 export const DEFAULT_CONFIG: BeautifyConfig = {
@@ -41,6 +45,9 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   cardOpacity: 82,
   zenPreset: 'off',
   codeMathPolish: true,
+  streamingGlow: true,
+  miniToc: true,
+  fabTopPct: 50,
   rainbowText: true,
   glowHalo: true,
   typingFx: true,

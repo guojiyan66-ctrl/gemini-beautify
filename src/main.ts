@@ -2,9 +2,11 @@ import {
   injectStyle,
   observeDomCleanup,
   observeDomIntegrity,
+  observeStreamingState,
   startTypingFxEngine,
   syncActiveConversationTag,
   syncCleanUiVisibility,
+  syncStreamingTag,
 } from './core';
 import {
   loadConfigAndMigrateWallpaper,
@@ -15,7 +17,7 @@ import {
 } from './storage';
 import { buildThemeCss } from './styles';
 import type { BeautifyConfig } from './types';
-import { createPanelController } from './ui';
+import { createPanelController, createTocController } from './ui';
 
 function bootstrap(): void {
   const initial = loadConfigAndMigrateWallpaper();
@@ -25,11 +27,21 @@ function bootstrap(): void {
 
   const shouldHideTopDistractions = (): boolean => config.enabled && config.zenPreset !== 'off';
   const shouldGlowActiveConv = (): boolean => config.enabled && config.glowHalo;
+  const shouldStreamGlow = (): boolean => config.enabled && config.streamingGlow;
+  const shouldShowToc = (): boolean => config.enabled && config.miniToc;
+
+  const toc = createTocController({
+    isEnabled: shouldShowToc,
+    getConfig: () => config,
+  });
 
   const applyTheme = (): void => {
     injectStyle(buildThemeCss(config, wallpaperDataUrl));
     syncCleanUiVisibility(shouldHideTopDistractions());
     syncActiveConversationTag(shouldGlowActiveConv());
+    syncStreamingTag(shouldStreamGlow());
+    toc.refreshTheme();
+    toc.refresh();
   };
 
   const panel = createPanelController({
@@ -49,8 +61,12 @@ function bootstrap(): void {
   });
 
   applyTheme();
-  observeDomIntegrity(applyTheme, () => panel.mount());
+  observeDomIntegrity(applyTheme, () => {
+    panel.mount();
+    toc.mount();
+  });
   observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
+  observeStreamingState(shouldStreamGlow);
   startTypingFxEngine({
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,

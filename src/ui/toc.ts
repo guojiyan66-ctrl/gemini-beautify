@@ -1,0 +1,472 @@
+import { TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
+import { getThemePreset } from '../themes';
+import type { BeautifyConfig } from '../types';
+import { el } from './dom';
+
+export interface TocHeading {
+  label: string;
+  target: Element;
+}
+
+export interface TocTurn {
+  index: number;
+  label: string;
+  target: Element;
+  headings: TocHeading[];
+}
+
+export interface TocController {
+  mount(): void;
+  refresh(): void;
+  refreshTheme(): void;
+}
+
+export interface TocDependencies {
+  isEnabled(): boolean;
+  getConfig(): BeautifyConfig;
+}
+
+function truncateText(raw: string, maxLen: number): string {
+  const normalized = raw.replace(/\s+/g, ' ').trim();
+  if (!normalized) return '';
+  return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 1)}…` : normalized;
+}
+
+function findPairedResponse(queryEl: Element): Element | null {
+  let cursor: Element | null = queryEl.nextElementSibling;
+  while (cursor) {
+    if (cursor.matches('user-query, .user-query-container')) {
+      return null;
+    }
+    if (cursor.matches('model-response')) {
+      return cursor;
+    }
+    const nested = cursor.querySelector('model-response');
+    if (nested) return nested;
+    cursor = cursor.nextElementSibling;
+  }
+
+  const parentTurn = queryEl.closest('.conversation-container, .turn-container');
+  if (parentTurn) {
+    return parentTurn.querySelector('model-response');
+  }
+  return null;
+}
+
+export function extractConversationOutline(
+  root: ParentNode | null = typeof document !== 'undefined' ? document : null
+): TocTurn[] {
+  if (!root) return [];
+
+  const queryNodes = Array.from(
+    root.querySelectorAll('user-query, .user-query-container:not(user-query *)')
+  );
+  if (queryNodes.length === 0) return [];
+
+  const turns: TocTurn[] = [];
+  queryNodes.forEach((queryEl, idx) => {
+    const textSource =
+      queryEl.querySelector('.query-text, .user-query-bubble-with-background, p') ?? queryEl;
+    const label = truncateText(textSource.textContent ?? '', 30) || `提问 #${idx + 1}`;
+
+    const headings: TocHeading[] = [];
+    const responseEl = findPairedResponse(queryEl);
+    if (responseEl) {
+      const hNodes = Array.from(responseEl.querySelectorAll('.markdown h1, .markdown h2, .markdown h3'));
+      for (const h of hNodes) {
+        if (headings.length >= 3) break;
+        const hLabel = truncateText(h.textContent ?? '', 24);
+        if (hLabel) {
+          headings.push({ label: hLabel, target: h });
+        }
+      }
+    }
+
+    turns.push({
+      index: idx + 1,
+      label,
+      target: queryEl,
+      headings,
+    });
+  });
+
+  return turns;
+}
+
+function buildTocCss(cfg: BeautifyConfig): string {
+  const t = getThemePreset(cfg.theme);
+  return `
+    * { box-sizing: border-box; }
+    .toc-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      pointer-events: auto;
+    }
+    .toc-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 7px;
+      padding: 10px 6px;
+      border-radius: 999px;
+      background: ${t.surface};
+      backdrop-filter: blur(14px) saturate(150%);
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      border: 1px solid ${t.border};
+      box-shadow: ${t.specular}, 0 6px 20px rgba(0, 0, 0, 0.25);
+      transition: border-color 0.2s ease, opacity 0.2s ease;
+      opacity: 0.78;
+    }
+    .toc-wrap:hover .toc-rail {
+      opacity: 1;
+      border-color: ${t.borderHover};
+    }
+    .toc-dot {
+      width: 7px;
+      height: 5px;
+      border-radius: 999px;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      background: ${t.textMuted};
+      opacity: 0.55;
+      transition: width 0.18s ease, background 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
+    }
+    .toc-dot:hover,
+    .toc-dot.active {
+      width: 15px;
+      opacity: 1;
+      background: ${t.accent};
+      box-shadow: 0 0 10px ${t.borderGlow};
+    }
+    .toc-popover {
+      position: absolute;
+      right: 26px;
+      top: 0;
+      width: 248px;
+      max-height: 54vh;
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: 16px;
+      background: ${t.surfaceElevated};
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid ${t.border};
+      box-shadow: ${t.shadow}, ${t.specular};
+      color: ${t.text};
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .toc-wrap.bottom-anchor .toc-popover {
+      top: auto;
+      bottom: 0;
+    }
+    .toc-wrap:hover .toc-popover,
+    .toc-wrap:focus-within .toc-popover {
+      display: flex;
+    }
+    .toc-popover::-webkit-scrollbar { width: 4px; }
+    .toc-popover::-webkit-scrollbar-track { background: transparent; }
+    .toc-popover::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .toc-header {
+      font-size: 11px;
+      font-weight: 600;
+      color: ${t.textMuted};
+      padding: 2px 6px 6px;
+      border-bottom: 1px solid ${t.border};
+      margin-bottom: 2px;
+    }
+    .toc-item {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: ${t.text};
+      font-size: 12px;
+      line-height: 1.35;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .toc-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .toc-item.active {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: ${t.borderGlow};
+    }
+    .toc-num {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: ${t.accent};
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .toc-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .toc-sub {
+      padding: 3px 8px 3px 24px;
+      border: none;
+      background: transparent;
+      color: ${t.textMuted};
+      font-size: 11px;
+      text-align: left;
+      cursor: pointer;
+      border-radius: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .toc-sub:hover {
+      color: ${t.accentSecondary};
+      background: rgba(255, 255, 255, 0.05);
+    }
+  `;
+}
+
+export function createTocController(deps: TocDependencies): TocController {
+  let hostEl: HTMLDivElement | null = null;
+  let styleEl: HTMLStyleElement | null = null;
+  let wrapEl: HTMLDivElement | null = null;
+  let railEl: HTMLDivElement | null = null;
+  let popoverEl: HTMLDivElement | null = null;
+  let currentTurns: TocTurn[] = [];
+  let lastSignature = '';
+  let activeIndex = 0;
+  let flashTimer: number | null = null;
+  let listenersAttached = false;
+
+  function applyAnchorPosition(): void {
+    if (!hostEl || !wrapEl) return;
+    const bottomAnchor = deps.getConfig().fabTopPct < 42;
+    if (bottomAnchor) {
+      hostEl.style.top = 'auto';
+      hostEl.style.bottom = '96px';
+      wrapEl.className = 'toc-wrap bottom-anchor';
+    } else {
+      hostEl.style.top = '78px';
+      hostEl.style.bottom = 'auto';
+      wrapEl.className = 'toc-wrap';
+    }
+  }
+
+  function updateActiveDot(): void {
+    if (!railEl || !popoverEl || currentTurns.length === 0) return;
+    const viewportPivot = (window.innerHeight || 800) * 0.28;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+
+    currentTurns.forEach((turn, idx) => {
+      if (!turn.target.isConnected) return;
+      const rect = turn.target.getBoundingClientRect();
+      const dist = Math.abs(rect.top - viewportPivot);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    });
+
+    activeIndex = bestIdx;
+    const dots = railEl.querySelectorAll('.toc-dot');
+    dots.forEach((d, i) => {
+      d.className = `toc-dot${i === activeIndex ? ' active' : ''}`;
+    });
+    const items = popoverEl.querySelectorAll('.toc-item');
+    items.forEach((it, i) => {
+      it.className = `toc-item${i === activeIndex ? ' active' : ''}`;
+    });
+  }
+
+  function scrollToElement(target: Element): void {
+    if (!target.isConnected) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelectorAll(`[${TOC_FLASH_ATTR}="true"]`).forEach((node) => {
+      node.removeAttribute(TOC_FLASH_ATTR);
+    });
+    target.setAttribute(TOC_FLASH_ATTR, 'true');
+    if (flashTimer !== null) {
+      window.clearTimeout(flashTimer);
+    }
+    flashTimer = window.setTimeout(() => {
+      target.removeAttribute(TOC_FLASH_ATTR);
+      flashTimer = null;
+    }, 1150);
+  }
+
+  function renderOutline(): void {
+    if (!hostEl || !railEl || !popoverEl) return;
+
+    applyAnchorPosition();
+
+    if (!deps.isEnabled()) {
+      hostEl.style.display = 'none';
+      currentTurns = [];
+      lastSignature = '';
+      return;
+    }
+
+    const turns = extractConversationOutline(document);
+    if (turns.length === 0) {
+      hostEl.style.display = 'none';
+      currentTurns = [];
+      lastSignature = '';
+      return;
+    }
+
+    hostEl.style.display = 'block';
+    const sig = turns
+      .map((t) => `${t.index}:${t.label}:${t.headings.map((h) => h.label).join(',')}`)
+      .join('|');
+    currentTurns = turns;
+    if (sig === lastSignature) {
+      updateActiveDot();
+      return;
+    }
+    lastSignature = sig;
+
+    railEl.textContent = '';
+    popoverEl.textContent = '';
+    popoverEl.appendChild(
+      el('div', { class: 'toc-header' }, [`对话目录 (${turns.length})`])
+    );
+
+    turns.forEach((turn, idx) => {
+      const dot = el('button', {
+        class: `toc-dot${idx === activeIndex ? ' active' : ''}`,
+        title: `${turn.index}. ${turn.label}`,
+        onClick: () => scrollToElement(turn.target),
+      });
+      railEl?.appendChild(dot);
+
+      const numStr = String(turn.index).padStart(2, '0');
+      const itemBtn = el(
+        'button',
+        {
+          class: `toc-item${idx === activeIndex ? ' active' : ''}`,
+          onClick: () => scrollToElement(turn.target),
+        },
+        [el('span', { class: 'toc-num' }, [numStr]), el('span', { class: 'toc-text' }, [turn.label])]
+      );
+      popoverEl?.appendChild(itemBtn);
+
+      for (const h of turn.headings) {
+        const subBtn = el(
+          'button',
+          {
+            class: 'toc-sub',
+            title: h.label,
+            onClick: () => scrollToElement(h.target),
+          },
+          [`↳ ${h.label}`]
+        );
+        popoverEl?.appendChild(subBtn);
+      }
+    });
+
+    updateActiveDot();
+  }
+
+  function attachListeners(): void {
+    if (listenersAttached) return;
+    listenersAttached = true;
+
+    let mutTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (mutTimer !== null) return;
+      mutTimer = window.setTimeout(() => {
+        mutTimer = null;
+        renderOutline();
+      }, 280);
+    };
+
+    if (document.body) {
+      const observer = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          if (
+            m.target instanceof Element &&
+            m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}`)
+          ) {
+            continue;
+          }
+          scheduleRefresh();
+          break;
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    let scrollScheduled = false;
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (scrollScheduled || !deps.isEnabled()) return;
+        scrollScheduled = true;
+        window.requestAnimationFrame(() => {
+          scrollScheduled = false;
+          updateActiveDot();
+        });
+      },
+      true
+    );
+    window.addEventListener('popstate', scheduleRefresh);
+  }
+
+  function mount(): void {
+    if (document.getElementById(TOC_HOST_ID)) return;
+
+    const host = el('div', {
+      id: TOC_HOST_ID,
+      style: {
+        position: 'fixed',
+        top: '78px',
+        right: '10px',
+        zIndex: '2147483635',
+        pointerEvents: 'none',
+        display: 'none',
+      },
+    });
+    hostEl = host;
+
+    const shadow = host.attachShadow({ mode: 'open' });
+    styleEl = el('style', {}, [buildTocCss(deps.getConfig())]);
+    railEl = el('div', { class: 'toc-rail' });
+    popoverEl = el('div', { class: 'toc-popover' });
+    wrapEl = el('div', { class: 'toc-wrap' }, [popoverEl, railEl]);
+
+    shadow.append(styleEl, wrapEl);
+    (document.body || document.documentElement).appendChild(host);
+    attachListeners();
+    renderOutline();
+  }
+
+  function refresh(): void {
+    if (!hostEl) {
+      mount();
+      return;
+    }
+    renderOutline();
+  }
+
+  function refreshTheme(): void {
+    if (styleEl) {
+      styleEl.textContent = buildTocCss(deps.getConfig());
+    }
+    applyAnchorPosition();
+  }
+
+  return { mount, refresh, refreshTheme };
+}

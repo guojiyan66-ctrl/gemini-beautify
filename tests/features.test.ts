@@ -1,0 +1,153 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { STREAMING_ATTR } from '../src/constants';
+import { isStreamingActive, syncStreamingTag } from '../src/core';
+import { extractConversationOutline } from '../src/ui/toc';
+
+interface MockElem {
+  tagName: string;
+  textContent: string;
+  attrs: Map<string, string>;
+  disabled?: boolean;
+  children: MockElem[];
+  nextElementSibling: MockElem | null;
+  selectorsMatched: Set<string>;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  matches(selector: string): boolean;
+  closest(selector: string): MockElem | null;
+  querySelector(selector: string): MockElem | null;
+  querySelectorAll(selector: string): MockElem[];
+}
+
+function createMockElem(
+  tagName: string,
+  opts: {
+    textContent?: string;
+    attrs?: Record<string, string>;
+    disabled?: boolean;
+    selectors?: string[];
+    children?: MockElem[];
+  } = {}
+): MockElem {
+  const attrs = new Map<string, string>(Object.entries(opts.attrs ?? {}));
+  const selectors = new Set<string>(opts.selectors ?? []);
+  selectors.add(tagName.toLowerCase());
+  const children = opts.children ?? [];
+  for (let i = 0; i < children.length - 1; i++) {
+    children[i].nextElementSibling = children[i + 1];
+  }
+
+  const walk = (node: MockElem, out: MockElem[] = []): MockElem[] => {
+    for (const c of node.children) {
+      out.push(c);
+      walk(c, out);
+    }
+    return out;
+  };
+
+  const elem: MockElem = {
+    tagName: tagName.toUpperCase(),
+    textContent: opts.textContent ?? '',
+    attrs,
+    disabled: opts.disabled,
+    children,
+    nextElementSibling: null,
+    selectorsMatched: selectors,
+    getAttribute(name: string) {
+      return attrs.get(name) ?? null;
+    },
+    setAttribute(name: string, value: string) {
+      attrs.set(name, value);
+      if (name === STREAMING_ATTR) {
+        selectors.add(`[${STREAMING_ATTR}="${value}"]`);
+      }
+    },
+    removeAttribute(name: string) {
+      const prev = attrs.get(name);
+      attrs.delete(name);
+      if (name === STREAMING_ATTR && prev) {
+        selectors.delete(`[${STREAMING_ATTR}="${prev}"]`);
+      }
+    },
+    matches(selector: string) {
+      return selector
+        .split(',')
+        .map((s) => s.trim())
+        .some((s) => selectors.has(s));
+    },
+    closest() {
+      return null;
+    },
+    querySelector(selector: string) {
+      return elem.querySelectorAll(selector)[0] ?? null;
+    },
+    querySelectorAll(selector: string) {
+      const parts = selector.split(',').map((s) => s.trim());
+      return walk(elem).filter((desc) => parts.some((p) => desc.selectorsMatched.has(p)));
+    },
+  };
+  return elem;
+}
+
+describe('streaming indicator', () => {
+  it('detects active stop button while ignoring microphone voice buttons, and tags only the last response', () => {
+    const micBtn = createMockElem('button', {
+      attrs: { 'aria-label': '使用语音输入' },
+    });
+    const stopBtn = createMockElem('button', {
+      attrs: { 'aria-label': '停止生成' },
+    });
+    const inputArea = createMockElem('input-area-v2', {
+      children: [micBtn, stopBtn],
+    });
+    const r1 = createMockElem('model-response');
+    const r2 = createMockElem('model-response');
+    const root = createMockElem('main', {
+      children: [r1, r2, inputArea],
+    });
+
+    assert.equal(isStreamingActive(root as unknown as ParentNode), true);
+    assert.equal(syncStreamingTag(true, root as unknown as ParentNode), true);
+    assert.equal(r1.getAttribute(STREAMING_ATTR), null);
+    assert.equal(r2.getAttribute(STREAMING_ATTR), 'true');
+
+    // Removing stop button clears streaming tag cleanly
+    stopBtn.disabled = true;
+    assert.equal(isStreamingActive(root as unknown as ParentNode), false);
+    assert.equal(syncStreamingTag(true, root as unknown as ParentNode), false);
+    assert.equal(r2.getAttribute(STREAMING_ATTR), null);
+  });
+});
+
+describe('extractConversationOutline', () => {
+  it('extracts turn queries and up to 3 reply headings per turn', () => {
+    const q1Text = createMockElem('p', {
+      textContent: '  帮我解释一下   一维卡尔曼滤波器的原理与步骤  ',
+      selectors: ['.query-text'],
+    });
+    const q1 = createMockElem('user-query', { children: [q1Text] });
+    const h1 = createMockElem('h2', { textContent: '1. 数学模型', selectors: ['.markdown h2'] });
+    const h2 = createMockElem('h2', { textContent: '2. 状态预测', selectors: ['.markdown h2'] });
+    const h3 = createMockElem('h3', { textContent: '3. 测量更新', selectors: ['.markdown h3'] });
+    const h4 = createMockElem('h3', { textContent: '4. 代码示例', selectors: ['.markdown h3'] });
+    const r1 = createMockElem('model-response', { children: [h1, h2, h3, h4] });
+
+    const q2 = createMockElem('user-query', { textContent: '继续补充 Python 实现' });
+    const root = createMockElem('chat-window', { children: [q1, r1, q2] });
+
+    const outline = extractConversationOutline(root as unknown as ParentNode);
+    assert.equal(outline.length, 2);
+    assert.equal(outline[0].index, 1);
+    assert.equal(outline[0].label, '帮我解释一下 一维卡尔曼滤波器的原理与步骤');
+    assert.equal(outline[0].headings.length, 3);
+    assert.deepEqual(
+      outline[0].headings.map((h) => h.label),
+      ['1. 数学模型', '2. 状态预测', '3. 测量更新']
+    );
+    assert.equal(outline[1].index, 2);
+    assert.equal(outline[1].label, '继续补充 Python 实现');
+    assert.equal(outline[1].headings.length, 0);
+  });
+});

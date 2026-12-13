@@ -48,6 +48,9 @@ export interface BeautifyConfig {
   cardOpacity: number;
   zenPreset: ZenPreset;
   codeMathPolish: boolean;
+  streamingGlow: boolean;
+  miniToc: boolean;
+  fabTopPct: number;
   rainbowText: boolean;
   glowHalo: boolean;
   typingFx: boolean;

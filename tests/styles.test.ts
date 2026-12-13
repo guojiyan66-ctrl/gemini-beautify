@@ -160,6 +160,15 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(codeMathOffCss, /\.markdown \.math-block \{/);
     assert.match(codeMathOffCss, /:not\(\.katex\):not\(\.katex \*\)/);
   });
+
+  it('includes streaming breathing glow rules only when streamingGlow is enabled', () => {
+    const onCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: true });
+    const offCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: false });
+    assert.match(onCss, /@keyframes ga-streaming-breathe/);
+    assert.match(onCss, /data-ga-streaming="true"/);
+    assert.doesNotMatch(offCss, /@keyframes ga-streaming-breathe/);
+    assert.match(offCss, /@keyframes ga-toc-target-flash/);
+  });
 });
 
 describe('buildPanelCss', () => {
@@ -170,5 +179,7 @@ describe('buildPanelCss', () => {
     assert.match(disabledPanel, /#eef2ff/);
     assert.match(darkPanel, /#fdf4f7/);
     assert.match(darkPanel, /right:\s*52px;/);
+    assert.match(darkPanel, /\.tab-bar/);
+    assert.match(darkPanel, /\.fab\.dragging/);
   });
 });
