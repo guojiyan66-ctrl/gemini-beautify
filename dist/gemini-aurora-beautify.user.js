@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.8.1
+// @version      1.8.2
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.8.1" : "1.8.1";
+  var APP_VERSION = true ? "1.8.2" : "1.8.2";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -3703,8 +3703,18 @@ ${CINEMA_EXTRA_RULES}`;
       flex-direction: column;
       gap: 10px;
     }
+    .rotation-win { z-index: 14; }
     .gallery-win.open,
     .rotation-win.open { display: flex; }
+    .gallery-auto-bar {
+      padding: 7px 9px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: rgba(255, 255, 255, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -4430,11 +4440,28 @@ ${CINEMA_EXTRA_RULES}`;
       const galleryAddBtn = el("button", { class: "btn btn-accent", onClick: () => fileInput.click() }, [
         "+ 添加壁纸"
       ]);
+      const autoSwitchMainCheck = el("input", {
+        type: "checkbox"
+      });
+      autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
+      const autoSwitchOpenBtn = el("button", { class: "btn-compact" }, ["顺序与时间"]);
+      const autoSwitchSummaryEl = el("div", { class: "status" });
+      const galleryAutoBar = el("div", { class: "gallery-auto-bar" }, [
+        el("div", { class: "row-inline" }, [
+          el("label", { class: "row-inline", style: { cursor: "pointer", gap: "6px", color: "inherit" } }, [
+            autoSwitchMainCheck,
+            "定时自动轮换"
+          ]),
+          autoSwitchOpenBtn
+        ]),
+        autoSwitchSummaryEl
+      ]);
       const galleryThemeBar = el("div", { class: "gallery-theme-bar" });
       const galleryGrid = el("div", { class: "gallery-grid" });
       const galleryWin = el("div", { class: "gallery-win" }, [
         el("div", { class: "header" }, [galleryTitle, closeGalleryBtn]),
         el("div", { class: "btn-row" }, [galleryAddBtn]),
+        galleryAutoBar,
         galleryThemeBar,
         galleryGrid,
         galleryStatusEl
@@ -4701,13 +4728,7 @@ ${CINEMA_EXTRA_RULES}`;
         refreshRotationRef?.();
       };
       syncAllControlsRef = syncAllControls;
-      const autoSwitchMainCheck = el("input", {
-        type: "checkbox"
-      });
-      autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
-      const autoSwitchOpenBtn = el("button", { class: "btn-compact" }, ["顺序与时间"]);
-      const autoSwitchSummaryEl = el("div", { class: "status" });
-      const closeRotationBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const closeRotationBtn = el("button", { class: "close-btn", title: "返回预设壁纸" }, ["✕"]);
       const rotEnableCheck = el("input", { type: "checkbox" });
       const rotIntervalGrid = el("div", { class: "rotation-intervals" });
       const rotCustomNum = el("input", {
@@ -4948,17 +4969,7 @@ ${CINEMA_EXTRA_RULES}`;
             el("div", { class: "btn-row" }, [presetWallBtn, auroraBgBtn, fileInput]),
             statusEl
           ]),
-          dimSlider.row,
-          el("div", { class: "row" }, [
-            el("div", { class: "row-inline" }, [
-              el("label", { class: "row-inline", style: { cursor: "pointer", gap: "6px" } }, [
-                autoSwitchMainCheck,
-                "定时自动轮换"
-              ]),
-              autoSwitchOpenBtn
-            ]),
-            autoSwitchSummaryEl
-          ])
+          dimSlider.row
         ]),
         layout: el("div", { class: "tab-panel" }, [
           widthSlider.row,

@@ -449,12 +449,29 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const galleryAddBtn = el('button', { class: 'btn btn-accent', onClick: () => fileInput.click() }, [
       '+ 添加壁纸',
     ]);
+    const autoSwitchMainCheck = el('input', {
+      type: 'checkbox',
+    }) as HTMLInputElement;
+    autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
+    const autoSwitchOpenBtn = el('button', { class: 'btn-compact' }, ['顺序与时间']);
+    const autoSwitchSummaryEl = el('div', { class: 'status' });
+    const galleryAutoBar = el('div', { class: 'gallery-auto-bar' }, [
+      el('div', { class: 'row-inline' }, [
+        el('label', { class: 'row-inline', style: { cursor: 'pointer', gap: '6px', color: 'inherit' } }, [
+          autoSwitchMainCheck,
+          '定时自动轮换',
+        ]),
+        autoSwitchOpenBtn,
+      ]),
+      autoSwitchSummaryEl,
+    ]);
     const galleryThemeBar = el('div', { class: 'gallery-theme-bar' });
     const galleryGrid = el('div', { class: 'gallery-grid' });
 
     const galleryWin = el('div', { class: 'gallery-win' }, [
       el('div', { class: 'header' }, [galleryTitle, closeGalleryBtn]),
       el('div', { class: 'btn-row' }, [galleryAddBtn]),
+      galleryAutoBar,
       galleryThemeBar,
       galleryGrid,
       galleryStatusEl,
@@ -761,15 +778,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     };
     syncAllControlsRef = syncAllControls;
 
-    const autoSwitchMainCheck = el('input', {
-      type: 'checkbox',
-    }) as HTMLInputElement;
-    autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
-
-    const autoSwitchOpenBtn = el('button', { class: 'btn-compact' }, ['顺序与时间']);
-    const autoSwitchSummaryEl = el('div', { class: 'status' });
-
-    const closeRotationBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
+    const closeRotationBtn = el('button', { class: 'close-btn', title: '返回预设壁纸' }, ['✕']);
     const rotEnableCheck = el('input', { type: 'checkbox' }) as HTMLInputElement;
     const rotIntervalGrid = el('div', { class: 'rotation-intervals' });
     const rotCustomNum = el('input', {
@@ -1036,16 +1045,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           statusEl,
         ]),
         dimSlider.row,
-        el('div', { class: 'row' }, [
-          el('div', { class: 'row-inline' }, [
-            el('label', { class: 'row-inline', style: { cursor: 'pointer', gap: '6px' } }, [
-              autoSwitchMainCheck,
-              '定时自动轮换',
-            ]),
-            autoSwitchOpenBtn,
-          ]),
-          autoSwitchSummaryEl,
-        ]),
       ]),
       layout: el('div', { class: 'tab-panel' }, [
         widthSlider.row,

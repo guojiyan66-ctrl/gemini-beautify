@@ -1,6 +1,6 @@
 import type { BeautifyConfig, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.8.1';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.8.2';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',

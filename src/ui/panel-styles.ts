@@ -291,8 +291,18 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       flex-direction: column;
       gap: 10px;
     }
+    .rotation-win { z-index: 14; }
     .gallery-win.open,
     .rotation-win.open { display: flex; }
+    .gallery-auto-bar {
+      padding: 7px 9px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: rgba(255, 255, 255, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
