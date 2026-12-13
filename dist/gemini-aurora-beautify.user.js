@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.7.5
+// @version      1.7.6
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.7.5" : "1.7.5";
+  var APP_VERSION = true ? "1.7.6" : "1.7.6";
   var ZEN_SCHEMES = [
     { id: "off", label: "关闭", description: "保持 Gemini 完整界面元素" },
     {
@@ -3332,12 +3332,6 @@ ${CINEMA_EXTRA_RULES}`;
       flex-direction: column;
       gap: 6px;
     }
-    .shortcut-hint {
-      font-size: 10.5px;
-      color: ${muted};
-      text-align: center;
-      opacity: 0.85;
-    }
     .header {
       display: flex;
       align-items: center;
@@ -3623,9 +3617,7 @@ ${CINEMA_EXTRA_RULES}`;
     let uiStyleEl = null;
     let drawerEl = null;
     let statusElRef = null;
-    let syncAllControlsRef = null;
     let onOpenRefreshRef = null;
-    let lastActiveZen = "clean";
     let globalListenersAttached = false;
     function attachGlobalCloseListeners() {
       if (globalListenersAttached) return;
@@ -3634,24 +3626,6 @@ ${CINEMA_EXTRA_RULES}`;
         if (e.isComposing) return;
         if (e.key === "Escape" && drawerEl?.classList.contains("open")) {
           drawerEl.classList.remove("open");
-          return;
-        }
-        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-          const key = e.key.toLowerCase();
-          if (key === "b" || e.code === "KeyB") {
-            e.preventDefault();
-            toggleDrawer();
-          } else if (key === "z" || e.code === "KeyZ") {
-            e.preventDefault();
-            const current = deps.getConfig();
-            if (current.zenPreset !== "off") {
-              lastActiveZen = current.zenPreset;
-              deps.updateConfig({ zenPreset: "off" });
-            } else {
-              deps.updateConfig({ zenPreset: lastActiveZen });
-            }
-            syncAllControlsRef?.(deps.getConfig());
-          }
         }
       });
       window.addEventListener(
@@ -3717,9 +3691,6 @@ ${CINEMA_EXTRA_RULES}`;
     function mount() {
       if (!document.body || document.getElementById(UI_HOST_ID)) return;
       const cfg = deps.getConfig();
-      if (cfg.zenPreset !== "off") {
-        lastActiveZen = cfg.zenPreset;
-      }
       const clampedTopPct = Math.max(
         CONFIG_LIMITS.fabTopPct.min,
         Math.min(CONFIG_LIMITS.fabTopPct.max, cfg.fabTopPct)
@@ -3739,7 +3710,7 @@ ${CINEMA_EXTRA_RULES}`;
       hostEl = host;
       const shadow = host.attachShadow({ mode: "open" });
       uiStyleEl = el("style", {}, [buildPanelCss(cfg)]);
-      const fab = el("button", { class: "fab", title: "点击打开面板 · 上下拖拽可调位置 (Alt+B)" }, [
+      const fab = el("button", { class: "fab", title: "点击打开面板 · 上下拖拽可调位置" }, [
         "✦"
       ]);
       const drawer = el("div", { class: "drawer" });
@@ -3775,9 +3746,6 @@ ${CINEMA_EXTRA_RULES}`;
             class: `zen-btn${cfg.zenPreset === scheme.id ? " active" : ""}`,
             title: scheme.description,
             onClick: () => {
-              if (scheme.id !== "off") {
-                lastActiveZen = scheme.id;
-              }
               deps.updateConfig({ zenPreset: scheme.id });
               Object.entries(zenButtons).forEach(
                 ([k, b]) => {
@@ -4020,7 +3988,6 @@ ${CINEMA_EXTRA_RULES}`;
         fontSlider.sync();
         dimSlider.sync();
       };
-      syncAllControlsRef = syncAllControls;
       const resetConfigBtn = el(
         "button",
         {
@@ -4200,8 +4167,7 @@ ${CINEMA_EXTRA_RULES}`;
         tabPanels.effects
       ]);
       const footer = el("div", { class: "drawer-footer" }, [
-        el("div", { class: "btn-row" }, [resetConfigBtn]),
-        el("div", { class: "shortcut-hint" }, ["Alt+B 开关面板 · Alt+Z 切换沉浸 · 浮标可上下拖拽"])
+        el("div", { class: "btn-row" }, [resetConfigBtn])
       ]);
       drawer.append(header, enabledToggle.row, tabBar, tabBody, footer);
       let dragActive = false;

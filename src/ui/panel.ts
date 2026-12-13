@@ -34,9 +34,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
   let statusElRef: HTMLDivElement | null = null;
-  let syncAllControlsRef: ((nextCfg: BeautifyConfig) => void) | null = null;
   let onOpenRefreshRef: (() => void) | null = null;
-  let lastActiveZen: ZenPreset = 'clean';
   let globalListenersAttached = false;
 
   function attachGlobalCloseListeners(): void {
@@ -47,24 +45,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       if (e.isComposing) return;
       if (e.key === 'Escape' && drawerEl?.classList.contains('open')) {
         drawerEl.classList.remove('open');
-        return;
-      }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        const key = e.key.toLowerCase();
-        if (key === 'b' || e.code === 'KeyB') {
-          e.preventDefault();
-          toggleDrawer();
-        } else if (key === 'z' || e.code === 'KeyZ') {
-          e.preventDefault();
-          const current = deps.getConfig();
-          if (current.zenPreset !== 'off') {
-            lastActiveZen = current.zenPreset;
-            deps.updateConfig({ zenPreset: 'off' });
-          } else {
-            deps.updateConfig({ zenPreset: lastActiveZen });
-          }
-          syncAllControlsRef?.(deps.getConfig());
-        }
       }
     });
 
@@ -151,9 +131,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     if (!document.body || document.getElementById(UI_HOST_ID)) return;
 
     const cfg = deps.getConfig();
-    if (cfg.zenPreset !== 'off') {
-      lastActiveZen = cfg.zenPreset;
-    }
     const clampedTopPct = Math.max(
       CONFIG_LIMITS.fabTopPct.min,
       Math.min(CONFIG_LIMITS.fabTopPct.max, cfg.fabTopPct)
@@ -175,7 +152,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const shadow = host.attachShadow({ mode: 'open' });
     uiStyleEl = el('style', {}, [buildPanelCss(cfg)]);
 
-    const fab = el('button', { class: 'fab', title: '点击打开面板 · 上下拖拽可调位置 (Alt+B)' }, [
+    const fab = el('button', { class: 'fab', title: '点击打开面板 · 上下拖拽可调位置' }, [
       '✦',
     ]);
     const drawer = el('div', { class: 'drawer' });
@@ -217,9 +194,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           class: `zen-btn${cfg.zenPreset === scheme.id ? ' active' : ''}`,
           title: scheme.description,
           onClick: () => {
-            if (scheme.id !== 'off') {
-              lastActiveZen = scheme.id;
-            }
             deps.updateConfig({ zenPreset: scheme.id });
             (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(
               ([k, b]) => {
@@ -484,8 +458,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       dimSlider.sync();
     };
 
-    syncAllControlsRef = syncAllControls;
-
     const resetConfigBtn = el(
       'button',
       {
@@ -691,7 +663,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const footer = el('div', { class: 'drawer-footer' }, [
       el('div', { class: 'btn-row' }, [resetConfigBtn]),
-      el('div', { class: 'shortcut-hint' }, ['Alt+B 开关面板 · Alt+Z 切换沉浸 · 浮标可上下拖拽']),
     ]);
 
     drawer.append(header, enabledToggle.row, tabBar, tabBody, footer);

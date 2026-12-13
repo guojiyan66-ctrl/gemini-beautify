@@ -132,12 +132,6 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       flex-direction: column;
       gap: 6px;
     }
-    .shortcut-hint {
-      font-size: 10.5px;
-      color: ${muted};
-      text-align: center;
-      opacity: 0.85;
-    }
     .header {
       display: flex;
       align-items: center;
