@@ -15,7 +15,9 @@ const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   catppuccin: 'sakura-twilight',
   nord: 'emerald-abyss',
   cyber: 'cyber-grid',
-  paper: 'ivory-silk',
+  paper: 'woodfish',
+  'ivory-silk': 'woodfish',
+  'matcha-paper': 'emerald-abyss',
 };
 
 const SAFE_WALLPAPER_DATA_URL_RE =

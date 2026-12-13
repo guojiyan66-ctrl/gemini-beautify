@@ -1,6 +1,6 @@
 import type { BeautifyConfig } from '../types';
 
-export function buildEffectsCss(cfg: BeautifyConfig, isLight: boolean): string {
+export function buildEffectsCss(cfg: BeautifyConfig): string {
   const parts: string[] = [];
 
   if (cfg.glowHalo || cfg.rainbowText) {
@@ -26,9 +26,8 @@ export function buildEffectsCss(cfg: BeautifyConfig, isLight: boolean): string {
   if (cfg.glowHalo) {
     const haloGradient =
       'conic-gradient(from var(--ga-halo-angle), #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)';
-    const outerBloom = isLight
-      ? '0 8px 26px rgba(59, 118, 214, 0.16), 0 0 18px -4px rgba(192, 132, 252, 0.22)'
-      : '0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)';
+    const outerBloom =
+      '0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)';
 
     parts.push(`
       /* 旋转七彩流光光环：悬浮输入坞 */
@@ -102,9 +101,8 @@ export function buildEffectsCss(cfg: BeautifyConfig, isLight: boolean): string {
 
   if (cfg.rainbowText) {
     // 200% 宽度内铺满完整双周期高辨识度彩虹色谱，确保单行文字也能呈现明显流光渐变
-    const textGradient = isLight
-      ? 'linear-gradient(95deg, #db2777 0%, #d97706 10%, #059669 20%, #2563eb 30%, #7c3aed 40%, #db2777 50%, #d97706 60%, #059669 70%, #2563eb 80%, #7c3aed 90%, #db2777 100%)'
-      : 'linear-gradient(95deg, #ff8fab 0%, #ffd166 10%, #5eead4 20%, #60a5fa 30%, #c084fc 40%, #ff8fab 50%, #ffd166 60%, #5eead4 70%, #60a5fa 80%, #c084fc 90%, #ff8fab 100%)';
+    const textGradient =
+      'linear-gradient(95deg, #ff8fab 0%, #ffd166 10%, #5eead4 20%, #60a5fa 30%, #c084fc 40%, #ff8fab 50%, #ffd166 60%, #5eead4 70%, #60a5fa 80%, #c084fc 90%, #ff8fab 100%)';
 
     const replyTarget =
       ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown';

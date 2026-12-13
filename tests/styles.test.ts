@@ -24,10 +24,10 @@ describe('buildThemeCss', () => {
     assert.match(css, /--ga-model-card:\s*rgba\(6, 23, 20, 0\.23\)/);
   });
 
-  it('uses theme-aware borderHover for ivory-silk light theme instead of white', () => {
-    const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'ivory-silk' });
-    assert.match(css, /color-scheme:\s*light/);
-    assert.match(css, /--ga-border-hover:\s*rgba\(37, 99, 235, 0\.32\)/);
+  it('uses theme-aware borderHover and dark color-scheme for dark presets', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'sakura-twilight' });
+    assert.match(css, /color-scheme:\s*dark !important/);
+    assert.match(css, /--ga-border-hover:\s*rgba\(249, 168, 212, 0\.42\)/);
     assert.match(css, /border-color:\s*var\(--ga-border-hover\)/);
   });
 
@@ -103,16 +103,16 @@ describe('buildThemeCss', () => {
 
   it('embeds wallpaper url with dim overlay when wallpaperDataUrl is provided', () => {
     const css = buildThemeCss(
-      { ...DEFAULT_CONFIG, theme: 'ivory-silk', wallpaperDim: 30 },
+      { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 30 },
       'data:image/webp;base64,AAAA'
     );
     assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
-    assert.match(css, /rgba\(248, 245, 238, 0\.3\)/);
+    assert.match(css, /rgba\(8, 11, 18, 0\.3\)/);
   });
 
   it('respects zero blurPx, zero wallpaperDim, rejects unsafe wallpaper URLs, and keeps excluded elements visible', () => {
     const css = buildThemeCss(
-      { ...DEFAULT_CONFIG, theme: 'ivory-silk', blurPx: 0, wallpaperDim: 0, rainbowText: true },
+      { ...DEFAULT_CONFIG, theme: 'emerald-abyss', blurPx: 0, wallpaperDim: 0, rainbowText: true },
       'data:image/png;base64,broken")alert('
     );
     assert.match(css, /backdrop-filter:\s*none !important;/);
@@ -120,10 +120,10 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(css, /broken"\)/);
 
     const zeroDimCss = buildThemeCss(
-      { ...DEFAULT_CONFIG, theme: 'ivory-silk', wallpaperDim: 0 },
+      { ...DEFAULT_CONFIG, theme: 'emerald-abyss', wallpaperDim: 0 },
       'data:image/webp;base64,AAAA'
     );
-    assert.match(zeroDimCss, /rgba\(248, 245, 238, 0\)/);
+    assert.match(zeroDimCss, /rgba\(8, 11, 18, 0\)/);
     assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
   });
 
@@ -138,11 +138,11 @@ describe('buildThemeCss', () => {
 });
 
 describe('buildPanelCss', () => {
-  it('adapts drawer and fab colors for light ivory-silk and dark woodfish themes', () => {
-    const lightPanel = buildPanelCss({ ...DEFAULT_CONFIG, theme: 'ivory-silk', enabled: true });
+  it('adapts drawer and fab colors for enabled dark themes and disabled fallback state', () => {
+    const disabledPanel = buildPanelCss({ ...DEFAULT_CONFIG, enabled: false });
     const darkPanel = buildPanelCss({ ...DEFAULT_CONFIG, theme: 'woodfish', enabled: true });
-    assert.match(lightPanel, /rgba\(255, 253, 249, 0\.92\)/);
-    assert.match(lightPanel, /#1c1917/);
+    assert.match(disabledPanel, /rgba\(16, 21, 34, 0\.90\)/);
+    assert.match(disabledPanel, /#eef2ff/);
     assert.match(darkPanel, /#fdf4f7/);
     assert.match(darkPanel, /right:\s*52px;/);
   });

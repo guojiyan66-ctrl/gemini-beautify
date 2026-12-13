@@ -13,7 +13,7 @@ src/
 ├── core/               # 样式注入、DOM 清理与 Canvas 打字/拖尾特效引擎
 ├── storage/            # 分层持久化（GM_storage + localStorage + IndexedDB 壁纸库）
 ├── styles/             # 主题/沉浸模式/流光 CSS 生成器与 rgba 透明度动态缩放
-├── themes/             # 7 套高区分度内置审美主题预设（深色 + 浅色）
+├── themes/             # 5 套高区分度内置审美主题预设
 └── ui/                 # 零 innerHTML 安全控制台（Shadow DOM + 主题联动 + 壁纸压缩）
 scripts/
 ├── build.mjs           # 打包单文件 dist/gemini-aurora-beautify.user.js

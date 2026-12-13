@@ -60,7 +60,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
 
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
-  const dimRgb = t.mode === 'light' ? '248, 245, 238' : '8, 11, 18';
+  const dimRgb = '8, 11, 18';
   const backdropRule = hasWallpaper
     ? `linear-gradient(rgba(${dimRgb}, ${dimAlpha}), rgba(${dimRgb}, ${dimAlpha})), url("${safeWallpaperUrl}") center / cover no-repeat fixed`
     : t.backdrop;
@@ -75,31 +75,23 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
   const inputGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 160);
   const popupGlass = glassFilter(blur === 0 ? 0 : Math.max(8, blur), 160);
 
-  const isLight = t.mode === 'light';
   const backdropSizeRule =
     !hasWallpaper && t.id === 'cyber-grid'
       ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
       : 'background-size: cover !important;';
-  const cardSheen = isLight
-    ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.42) 0%, transparent 46%)'
-    : 'linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)';
-  const bubbleShadow = isLight
-    ? '0 4px 16px rgba(55, 45, 30, 0.08)'
-    : '0 6px 20px rgba(0, 0, 0, 0.22)';
-  const cardShadow = isLight
-    ? '0 6px 20px rgba(55, 45, 30, 0.06)'
-    : '0 8px 26px rgba(0, 0, 0, 0.18)';
-  const quoteWash = isLight ? 'rgba(60, 52, 40, 0.04)' : 'rgba(255, 255, 255, 0.035)';
-  const tableHeaderBg = isLight ? 'rgba(60, 52, 40, 0.05)' : 'rgba(255, 255, 255, 0.045)';
-  const tableHoverBg = isLight ? 'rgba(60, 52, 40, 0.03)' : 'rgba(255, 255, 255, 0.025)';
-  const scrollThumb = isLight ? 'rgba(60, 52, 40, 0.22)' : 'rgba(150, 165, 190, 0.26)';
-  const scrollThumbHover = isLight ? 'rgba(60, 52, 40, 0.42)' : 'rgba(150, 165, 190, 0.48)';
+  const cardSheen = 'linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)';
+  const bubbleShadow = '0 6px 20px rgba(0, 0, 0, 0.22)';
+  const cardShadow = '0 8px 26px rgba(0, 0, 0, 0.18)';
+  const quoteWash = 'rgba(255, 255, 255, 0.035)';
+  const tableHeaderBg = 'rgba(255, 255, 255, 0.045)';
+  const tableHoverBg = 'rgba(255, 255, 255, 0.025)';
+  const scrollThumb = 'rgba(150, 165, 190, 0.26)';
+  const scrollThumbHover = 'rgba(150, 165, 190, 0.48)';
 
   const zenRules = buildZenCss(cfg.zenPreset);
-  const effectsRules = buildEffectsCss(cfg, isLight);
+  const effectsRules = buildEffectsCss(cfg);
 
-  const darkModeContrastRules = !isLight
-    ? `
+  const darkModeContrastRules = `
       /* 深色主题文字与占位符对比度兜底（适配浅色原生状态） */
       bard-sidenav,
       mat-sidenav,
@@ -123,8 +115,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
         color: var(--ga-text-muted) !important;
         opacity: 0.85 !important;
       }
-    `
-    : '';
+    `;
 
   return `
     :root {
@@ -151,7 +142,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
 
     /* 1. 全局背景与渲染质感 */
     html, body {
-      color-scheme: ${t.mode};
+      color-scheme: dark !important;
       background: ${backdropRule} !important;
       ${backdropSizeRule}
       background-attachment: fixed !important;

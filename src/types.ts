@@ -3,11 +3,7 @@ export type ThemeId =
   | 'emerald-abyss'
   | 'velvet-crimson'
   | 'sakura-twilight'
-  | 'cyber-grid'
-  | 'ivory-silk'
-  | 'matcha-paper';
-
-export type ThemeMode = 'dark' | 'light';
+  | 'cyber-grid';
 
 export type ZenPreset = 'off' | 'clean' | 'focus' | 'pure' | 'cinema';
 
@@ -23,7 +19,6 @@ export interface ThemePreset {
   id: ThemeId;
   name: string;
   tag: string;
-  mode: ThemeMode;
   bg: string;
   backdrop: string;
   surface: string;

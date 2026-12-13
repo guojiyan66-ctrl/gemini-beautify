@@ -1,8 +1,8 @@
 import type { ThemeId, ThemePreset } from '../types';
 
 /**
- * 7 套高区分度精选主题预设：
- * 涵盖暮色彩云、翡翠极光、绯夜黑金、樱吹雪夜、赛博微网、奶油琉璃、抹茶和纸。
+ * 5 套高区分度精选主题预设：
+ * 涵盖彩云流光、翡翠极昼、绯夜魅影、樱吹雪夜、赛博霓虹。
  * 全部使用纯 CSS 渐变与玻璃材质实现，兼容 CSP 与离线 PWA。
  */
 export const THEMES: Record<ThemeId, ThemePreset> = {
@@ -10,7 +10,6 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
     id: 'woodfish',
     name: '彩云流光 · Sunset Nebula',
     tag: '暖杏粉紫彩云',
-    mode: 'dark',
     bg: '#110d1f',
     backdrop:
       'radial-gradient(64% 52% at 18% 20%, rgba(251, 146, 60, 0.30) 0%, transparent 65%), ' +
@@ -39,7 +38,6 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
     id: 'emerald-abyss',
     name: '翡翠极昼 · Emerald Aurora',
     tag: '深海青翠极光',
-    mode: 'dark',
     bg: '#041412',
     backdrop:
       'radial-gradient(66% 52% at 16% 14%, rgba(16, 185, 129, 0.28) 0%, transparent 66%), ' +
@@ -67,7 +65,6 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
     id: 'velvet-crimson',
     name: '绯夜魅影 · Velvet Crimson',
     tag: '黑曜石与香槟金',
-    mode: 'dark',
     bg: '#0c070a',
     backdrop:
       'radial-gradient(60% 48% at 14% 16%, rgba(225, 29, 72, 0.25) 0%, transparent 65%), ' +
@@ -95,7 +92,6 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
     id: 'sakura-twilight',
     name: '樱吹雪夜 · Sakura Twilight',
     tag: '靛蓝夜樱梦幻',
-    mode: 'dark',
     bg: '#100e23',
     backdrop:
       'radial-gradient(62% 52% at 20% 16%, rgba(244, 114, 182, 0.25) 0%, transparent 66%), ' +
@@ -123,7 +119,6 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
     id: 'cyber-grid',
     name: '赛博霓虹 · Cyberpunk',
     tag: '电光青粉微网格',
-    mode: 'dark',
     bg: '#05060b',
     backdrop:
       'linear-gradient(rgba(0, 245, 212, 0.035) 1px, transparent 1px), ' +
@@ -147,62 +142,6 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
     codeBg: 'rgba(6, 8, 14, 0.90)',
     specular: 'inset 0 1px 0 rgba(0, 245, 212, 0.18)',
     shadow: '0 14px 38px rgba(0, 0, 0, 0.60)',
-  },
-  'ivory-silk': {
-    id: 'ivory-silk',
-    name: '奶油琉璃 · Ivory Porcelain',
-    tag: '通透晴空奶白浅色',
-    mode: 'light',
-    bg: '#f7f4ee',
-    backdrop:
-      'radial-gradient(58% 50% at 14% 12%, rgba(253, 186, 116, 0.30) 0%, transparent 68%), ' +
-      'radial-gradient(54% 48% at 86% 18%, rgba(125, 211, 252, 0.28) 0%, transparent 66%), ' +
-      'radial-gradient(56% 50% at 54% 88%, rgba(216, 180, 254, 0.22) 0%, transparent 68%), ' +
-      'linear-gradient(160deg, #faf8f4 0%, #f3f0ea 100%)',
-    surface: 'rgba(255, 255, 255, 0.72)',
-    surfaceElevated: 'rgba(255, 255, 255, 0.90)',
-    userBubble: 'linear-gradient(135deg, rgba(224, 242, 254, 0.85), rgba(243, 232, 255, 0.80))',
-    modelCard: 'rgba(255, 255, 255, 0.62)',
-    border: 'rgba(30, 41, 59, 0.10)',
-    borderHover: 'rgba(37, 99, 235, 0.32)',
-    borderGlow: 'rgba(37, 99, 235, 0.46)',
-    text: '#1c1917',
-    textMuted: '#645c54',
-    accent: '#2563eb',
-    accentSecondary: '#d97706',
-    inlineCodeBg: 'rgba(37, 99, 235, 0.09)',
-    inlineCodeText: '#1d4ed8',
-    codeBg: 'rgba(244, 241, 235, 0.92)',
-    specular: 'inset 0 1px 0 rgba(255, 255, 255, 0.92)',
-    shadow: '0 12px 32px rgba(45, 38, 28, 0.09)',
-  },
-  'matcha-paper': {
-    id: 'matcha-paper',
-    name: '抹茶宣纸 · Matcha Washi',
-    tag: '护眼淡雅森系浅色',
-    mode: 'light',
-    bg: '#eef4ec',
-    backdrop:
-      'radial-gradient(58% 50% at 16% 14%, rgba(134, 239, 172, 0.28) 0%, transparent 68%), ' +
-      'radial-gradient(52% 46% at 86% 20%, rgba(253, 230, 138, 0.26) 0%, transparent 66%), ' +
-      'radial-gradient(56% 48% at 52% 88%, rgba(153, 246, 228, 0.22) 0%, transparent 68%), ' +
-      'linear-gradient(160deg, #f3f7f1 0%, #e8efe6 100%)',
-    surface: 'rgba(249, 253, 247, 0.74)',
-    surfaceElevated: 'rgba(255, 255, 255, 0.90)',
-    userBubble: 'linear-gradient(135deg, rgba(209, 250, 229, 0.84), rgba(236, 253, 245, 0.82))',
-    modelCard: 'rgba(252, 255, 250, 0.64)',
-    border: 'rgba(20, 48, 32, 0.11)',
-    borderHover: 'rgba(5, 150, 105, 0.34)',
-    borderGlow: 'rgba(5, 150, 105, 0.48)',
-    text: '#14261c',
-    textMuted: '#4e6858',
-    accent: '#059669',
-    accentSecondary: '#b45309',
-    inlineCodeBg: 'rgba(5, 150, 105, 0.10)',
-    inlineCodeText: '#047857',
-    codeBg: 'rgba(235, 243, 233, 0.92)',
-    specular: 'inset 0 1px 0 rgba(255, 255, 255, 0.90)',
-    shadow: '0 12px 30px rgba(20, 48, 32, 0.08)',
   },
 };
 

@@ -3,23 +3,10 @@ import type { BeautifyConfig } from '../types';
 
 export function buildPanelCss(cfg: BeautifyConfig): string {
   const t = getThemePreset(cfg.theme);
-  const isLight = cfg.enabled && t.mode === 'light';
 
-  const bg = !cfg.enabled
-    ? 'rgba(16, 21, 34, 0.90)'
-    : isLight
-      ? 'rgba(255, 253, 249, 0.92)'
-      : t.surfaceElevated;
-  const fabBg = !cfg.enabled
-    ? 'rgba(20, 26, 42, 0.80)'
-    : isLight
-      ? 'rgba(255, 253, 249, 0.86)'
-      : t.surfaceElevated;
-  const fabHover = !cfg.enabled
-    ? 'rgba(35, 48, 78, 0.92)'
-    : isLight
-      ? 'rgba(245, 240, 230, 0.96)'
-      : t.surface;
+  const bg = cfg.enabled ? t.surfaceElevated : 'rgba(16, 21, 34, 0.90)';
+  const fabBg = cfg.enabled ? t.surfaceElevated : 'rgba(20, 26, 42, 0.80)';
+  const fabHover = cfg.enabled ? t.surface : 'rgba(35, 48, 78, 0.92)';
   const text = cfg.enabled ? t.text : '#eef2ff';
   const muted = cfg.enabled ? t.textMuted : '#cbd5e1';
   const accent = cfg.enabled ? t.accent : '#7aa2ff';
@@ -28,12 +15,12 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
   const specular = cfg.enabled ? t.specular : 'inset 0 1px 0 rgba(255, 255, 255, 0.12)';
   const shadow = cfg.enabled ? t.shadow : '0 20px 50px rgba(0, 0, 0, 0.48)';
 
-  const btnBg = isLight ? 'rgba(60, 52, 40, 0.06)' : 'rgba(255, 255, 255, 0.06)';
-  const btnHover = isLight ? 'rgba(60, 52, 40, 0.12)' : 'rgba(255, 255, 255, 0.13)';
-  const activeBg = isLight ? 'rgba(59, 118, 214, 0.14)' : 'rgba(122, 162, 255, 0.18)';
-  const swatchBorder = isLight ? 'rgba(36, 33, 28, 0.25)' : 'rgba(255, 255, 255, 0.35)';
-  const statusOk = isLight ? '#15803d' : '#4ade80';
-  const statusErr = isLight ? '#b91c1c' : '#f87171';
+  const btnBg = 'rgba(255, 255, 255, 0.06)';
+  const btnHover = 'rgba(255, 255, 255, 0.13)';
+  const activeBg = 'rgba(122, 162, 255, 0.18)';
+  const swatchBorder = 'rgba(255, 255, 255, 0.35)';
+  const statusOk = '#4ade80';
+  const statusErr = '#f87171';
 
   return `
     * { box-sizing: border-box; }
@@ -51,7 +38,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       border-right: none;
       color: ${accent};
       cursor: pointer;
-      box-shadow: -4px 4px 20px rgba(0, 0, 0, ${isLight ? '0.14' : '0.35'}), ${specular};
+      box-shadow: -4px 4px 20px rgba(0, 0, 0, 0.35), ${specular};
       transition: width 0.18s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
       font-size: 16px;
       user-select: none;
@@ -60,7 +47,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       width: 42px;
       background: ${fabHover};
       color: ${text};
-      box-shadow: -6px 6px 24px rgba(0, 0, 0, ${isLight ? '0.18' : '0.45'}), 0 0 16px -4px ${activeBorder};
+      box-shadow: -6px 6px 24px rgba(0, 0, 0, 0.45), 0 0 16px -4px ${activeBorder};
     }
     .drawer {
       position: fixed;
@@ -87,7 +74,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     .drawer::-webkit-scrollbar { width: 5px; }
     .drawer::-webkit-scrollbar-track { background: transparent; }
     .drawer::-webkit-scrollbar-thumb {
-      background: ${isLight ? 'rgba(60, 52, 40, 0.22)' : 'rgba(150, 165, 190, 0.28)'};
+      background: rgba(150, 165, 190, 0.28);
       border-radius: 999px;
     }
     .drawer.open { display: flex; }
@@ -95,12 +82,12 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-bottom: 8px;
       border-bottom: 1px solid ${border};
+      padding-bottom: 10px;
     }
-    .title { font-weight: 600; font-size: 14px; letter-spacing: 0.2px; }
+    .title { font-weight: 600; font-size: 14px; color: ${text}; }
     .close-btn {
-      background: ${btnBg};
+      background: transparent;
       border: none;
       color: ${muted};
       width: 26px;

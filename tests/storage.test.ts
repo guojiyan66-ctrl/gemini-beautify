@@ -63,11 +63,12 @@ describe('sanitizeConfig', () => {
     assert.equal(sanitizeConfig({ fxPalette: 'neon' }).fxPalette, 'rainbow');
   });
 
-  it('migrates legacy theme IDs to redesigned presets', () => {
+  it('migrates legacy and removed theme IDs to current presets', () => {
     assert.equal(sanitizeConfig({ theme: 'aurora' }).theme, 'emerald-abyss');
-    assert.equal(sanitizeConfig({ theme: 'paper' }).theme, 'ivory-silk');
+    assert.equal(sanitizeConfig({ theme: 'paper' }).theme, 'woodfish');
     assert.equal(sanitizeConfig({ theme: 'cyber' }).theme, 'cyber-grid');
-    assert.equal(sanitizeConfig({ theme: 'matcha-paper' }).theme, 'matcha-paper');
+    assert.equal(sanitizeConfig({ theme: 'ivory-silk' }).theme, 'woodfish');
+    assert.equal(sanitizeConfig({ theme: 'matcha-paper' }).theme, 'emerald-abyss');
   });
 });
 
