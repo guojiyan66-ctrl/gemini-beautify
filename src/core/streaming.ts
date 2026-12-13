@@ -13,43 +13,16 @@ export type StreamingReason =
   | 'idle'
   | 'active-marker'
   | 'stop-button'
-  | 'mutation-burst'
-  | 'preview';
-
-export interface StreamingTelemetry {
-  active: boolean;
-  reason: StreamingReason;
-  lastTriggeredAt: number;
-  detectedCount: number;
-  previewRemainingMs: number;
-}
+  | 'mutation-burst';
 
 const STREAMING_BURST_MS = 950;
 
-let previewUntil = 0;
-let previewTimer: number | null = null;
 let mutationBurstUntil = 0;
 let mutationBurstTimer: number | null = null;
-let lastReason: StreamingReason = 'idle';
-let lastTriggeredAt = 0;
-let detectedCount = 0;
-let telemetryWasActive = false;
-
-export function getStreamingTelemetry(): StreamingTelemetry {
-  const now = Date.now();
-  const previewRemainingMs = Math.max(0, previewUntil - now);
-  return {
-    active: telemetryWasActive,
-    reason: lastReason,
-    lastTriggeredAt,
-    detectedCount,
-    previewRemainingMs,
-  };
-}
 
 export function detectStreamingReason(
   root: ParentNode | null = typeof document !== 'undefined' ? document : null
-): Exclude<StreamingReason, 'idle' | 'mutation-burst' | 'preview'> | null {
+): Exclude<StreamingReason, 'idle' | 'mutation-burst'> | null {
   if (!root) return null;
 
   if (root.querySelector(ACTIVE_RESPONSE_SELECTOR)) {
@@ -107,13 +80,9 @@ function getEffectiveReason(
   root: ParentNode | null,
   includeRuntimeSignals: boolean
 ): StreamingReason {
-  const now = Date.now();
-  if (includeRuntimeSignals && now < previewUntil) {
-    return 'preview';
-  }
   const domReason = detectStreamingReason(root);
   if (domReason) return domReason;
-  if (includeRuntimeSignals && now < mutationBurstUntil) {
+  if (includeRuntimeSignals && Date.now() < mutationBurstUntil) {
     return 'mutation-burst';
   }
   return 'idle';
@@ -134,21 +103,14 @@ export function syncStreamingTag(
   if (!enabled || reason === 'idle') {
     previous.forEach((node) => node.removeAttribute(STREAMING_ATTR));
     if (docEl) docEl.removeAttribute(STREAMING_ATTR);
-    lastReason = 'idle';
-    telemetryWasActive = false;
     return false;
   }
 
-  const candidates = Array.from(
+  const targets = Array.from(
     root.querySelectorAll(
       'model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)'
     )
   );
-  const fallbackInputs =
-    candidates.length === 0 && reason === 'preview'
-      ? Array.from(root.querySelectorAll('input-area-v2, input-area:not(input-area-v2 *)'))
-      : [];
-  const targets = candidates.length > 0 ? candidates : fallbackInputs;
   const target = targets.length > 0 ? targets[targets.length - 1] : null;
 
   previous.forEach((node) => {
@@ -164,33 +126,7 @@ export function syncStreamingTag(
     docEl.setAttribute(STREAMING_ATTR, 'true');
   }
 
-  if (!telemetryWasActive) {
-    detectedCount += 1;
-  }
-  telemetryWasActive = true;
-  lastReason = reason;
-  lastTriggeredAt = Date.now();
-
   return Boolean(target || docEl);
-}
-
-export function triggerStreamingPreview(
-  durationMs = 3000,
-  isEnabled: () => boolean = () => true
-): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const clampedMs = Math.max(800, Math.min(8000, durationMs));
-  previewUntil = Date.now() + clampedMs;
-  syncStreamingTag(isEnabled(), document, true);
-
-  if (previewTimer !== null) {
-    window.clearTimeout(previewTimer);
-  }
-  previewTimer = window.setTimeout(() => {
-    previewTimer = null;
-    previewUntil = 0;
-    syncStreamingTag(isEnabled(), document, true);
-  }, clampedMs + 30);
 }
 
 export function observeStreamingState(isEnabled: () => boolean): void {

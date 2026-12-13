@@ -4,14 +4,12 @@ import { STREAMING_ATTR } from '../src/constants';
 import {
   BLUR_GRACE_MS,
   IDLE_PAUSE_MS,
-  collectRuntimeDiagnostics,
   detectStreamingReason,
   evaluatePowerSave,
   getAdaptiveFrameIntervalMs,
   isStreamingActive,
   syncStreamingTag,
 } from '../src/core';
-import { DEFAULT_CONFIG } from '../src/constants';
 import { extractConversationOutline } from '../src/ui/toc';
 
 interface MockElem {
@@ -158,15 +156,6 @@ describe('streaming indicator', () => {
     const inputArea2 = createMockElem('input-area-v2', { children: [cssStopBtn] });
     const root2 = createMockElem('main', { children: [inputArea2] });
     assert.equal(detectStreamingReason(root2 as unknown as ParentNode), 'stop-button');
-  });
-
-  it('collects runtime diagnostics counts safely in non-browser/mocked environments', () => {
-    const diag = collectRuntimeDiagnostics(DEFAULT_CONFIG, null);
-    assert.equal(diag.enabled, true);
-    assert.equal(diag.queryCount, 0);
-    assert.equal(diag.streamingReason, 'idle');
-    assert.equal(diag.powerPaused, false);
-    assert.equal(diag.powerReason, 'active');
   });
 });
 

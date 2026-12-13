@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.7.6
+// @version      1.7.7
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.7.6" : "1.7.6";
+  var APP_VERSION = true ? "1.7.7" : "1.7.7";
   var ZEN_SCHEMES = [
     { id: "off", label: "关闭", description: "保持 Gemini 完整界面元素" },
     {
@@ -1135,25 +1135,8 @@
   var ACTIVE_RESPONSE_SELECTOR = 'model-response [aria-busy="true"], model-response .streaming, model-response.is-streaming, model-response .generating, model-response mat-progress-bar, model-response .avatar_spinner_animation, model-response .avatar-spinner, model-response lottie-animation[playing], generative-ui-response [aria-busy="true"], .response-container [aria-busy="true"]';
   var STOP_BUTTON_ICON_SELECTOR = '.stop-icon, [class*="stop-icon"], [class*="stop_icon"], [data-test-id*="stop"]';
   var STREAMING_BURST_MS = 950;
-  var previewUntil = 0;
-  var previewTimer = null;
   var mutationBurstUntil = 0;
   var mutationBurstTimer = null;
-  var lastReason = "idle";
-  var lastTriggeredAt = 0;
-  var detectedCount = 0;
-  var telemetryWasActive = false;
-  function getStreamingTelemetry() {
-    const now = Date.now();
-    const previewRemainingMs = Math.max(0, previewUntil - now);
-    return {
-      active: telemetryWasActive,
-      reason: lastReason,
-      lastTriggeredAt,
-      detectedCount,
-      previewRemainingMs
-    };
-  }
   function detectStreamingReason(root = typeof document !== "undefined" ? document : null) {
     if (!root) return null;
     if (root.querySelector(ACTIVE_RESPONSE_SELECTOR)) {
@@ -1192,13 +1175,9 @@
     return null;
   }
   function getEffectiveReason(root, includeRuntimeSignals) {
-    const now = Date.now();
-    if (includeRuntimeSignals && now < previewUntil) {
-      return "preview";
-    }
     const domReason = detectStreamingReason(root);
     if (domReason) return domReason;
-    if (includeRuntimeSignals && now < mutationBurstUntil) {
+    if (includeRuntimeSignals && Date.now() < mutationBurstUntil) {
       return "mutation-burst";
     }
     return "idle";
@@ -1211,17 +1190,13 @@
     if (!enabled || reason === "idle") {
       previous.forEach((node) => node.removeAttribute(STREAMING_ATTR));
       if (docEl) docEl.removeAttribute(STREAMING_ATTR);
-      lastReason = "idle";
-      telemetryWasActive = false;
       return false;
     }
-    const candidates = Array.from(
+    const targets = Array.from(
       root.querySelectorAll(
         "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
       )
     );
-    const fallbackInputs = candidates.length === 0 && reason === "preview" ? Array.from(root.querySelectorAll("input-area-v2, input-area:not(input-area-v2 *)")) : [];
-    const targets = candidates.length > 0 ? candidates : fallbackInputs;
     const target = targets.length > 0 ? targets[targets.length - 1] : null;
     previous.forEach((node) => {
       if (node !== target && node !== docEl) {
@@ -1234,27 +1209,7 @@
     if (docEl && docEl.getAttribute(STREAMING_ATTR) !== "true") {
       docEl.setAttribute(STREAMING_ATTR, "true");
     }
-    if (!telemetryWasActive) {
-      detectedCount += 1;
-    }
-    telemetryWasActive = true;
-    lastReason = reason;
-    lastTriggeredAt = Date.now();
     return Boolean(target || docEl);
-  }
-  function triggerStreamingPreview(durationMs = 3e3, isEnabled = () => true) {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-    const clampedMs = Math.max(800, Math.min(8e3, durationMs));
-    previewUntil = Date.now() + clampedMs;
-    syncStreamingTag(isEnabled(), document, true);
-    if (previewTimer !== null) {
-      window.clearTimeout(previewTimer);
-    }
-    previewTimer = window.setTimeout(() => {
-      previewTimer = null;
-      previewUntil = 0;
-      syncStreamingTag(isEnabled(), document, true);
-    }, clampedMs + 30);
   }
   function observeStreamingState(isEnabled) {
     const startedAt = Date.now();
@@ -1369,9 +1324,6 @@
     reason: "active",
     targetFps: 60
   };
-  function getPowerSaveSnapshot() {
-    return latestSnapshot;
-  }
   function createPowerSaveController(opts) {
     let started = false;
     let lastActivityAt = Date.now();
@@ -1500,84 +1452,6 @@
           listeners.delete(listener);
         };
       }
-    };
-  }
-
-  // src/core/diagnostics.ts
-  function collectRuntimeDiagnostics(config, root = typeof document !== "undefined" ? document : null) {
-    const streaming = getStreamingTelemetry();
-    const power = getPowerSaveSnapshot();
-    if (!root) {
-      return {
-        version: APP_VERSION,
-        enabled: config.enabled,
-        theme: config.theme,
-        zenPreset: config.zenPreset,
-        styleInjected: false,
-        styleLength: 0,
-        uiMounted: false,
-        tocMounted: false,
-        tocVisible: false,
-        queryCount: 0,
-        responseCount: 0,
-        inputCount: 0,
-        codeBlockCount: 0,
-        mathBlockCount: 0,
-        streamingAttrActive: false,
-        streamingReason: streaming.reason,
-        streamingPreviewRemainingMs: streaming.previewRemainingMs,
-        streamingDetectedCount: streaming.detectedCount,
-        powerPaused: power.paused,
-        powerReason: power.reason,
-        powerTargetFps: power.targetFps,
-        url: ""
-      };
-    }
-    const styleEl = root.getElementById(STYLE_ELEMENT_ID);
-    const uiEl = root.getElementById(UI_HOST_ID);
-    const tocEl = root.getElementById(TOC_HOST_ID);
-    const queryCount = root.querySelectorAll(
-      "user-query, .user-query-container:not(user-query *)"
-    ).length;
-    const responseCount = root.querySelectorAll(
-      "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
-    ).length;
-    const inputCount = root.querySelectorAll(
-      "input-area-v2, input-area:not(input-area-v2 *)"
-    ).length;
-    const codeBlockCount = root.querySelectorAll(
-      "code-block, .code-block:not(code-block *)"
-    ).length;
-    const mathBlockCount = root.querySelectorAll(".math-block, .katex-display").length;
-    const streamingAttrActive = Boolean(
-      root.documentElement?.getAttribute(STREAMING_ATTR) === "true" || root.querySelector(`[${STREAMING_ATTR}="true"]`)
-    );
-    const powerPaused = Boolean(
-      power.paused || root.documentElement?.getAttribute(POWER_SAVE_ATTR) === "true"
-    );
-    return {
-      version: APP_VERSION,
-      enabled: config.enabled,
-      theme: config.theme,
-      zenPreset: config.zenPreset,
-      styleInjected: Boolean(styleEl && (styleEl.textContent?.length ?? 0) > 0),
-      styleLength: styleEl?.textContent?.length ?? 0,
-      uiMounted: Boolean(uiEl),
-      tocMounted: Boolean(tocEl),
-      tocVisible: Boolean(tocEl && tocEl.style.display !== "none"),
-      queryCount,
-      responseCount,
-      inputCount,
-      codeBlockCount,
-      mathBlockCount,
-      streamingAttrActive,
-      streamingReason: streaming.reason,
-      streamingPreviewRemainingMs: streaming.previewRemainingMs,
-      streamingDetectedCount: streaming.detectedCount,
-      powerPaused,
-      powerReason: power.reason,
-      powerTargetFps: power.targetFps,
-      url: typeof window !== "undefined" ? window.location.href : ""
     };
   }
 
@@ -3466,48 +3340,6 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .status.ok { color: ${statusOk}; }
     .status.err { color: ${statusErr}; }
-    .monitor-card {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 10px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid ${border};
-    }
-    .monitor-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11.5px;
-      font-weight: 600;
-      color: ${text};
-    }
-    .monitor-pill {
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      color: ${muted};
-    }
-    .monitor-pill.ok {
-      background: rgba(74, 222, 128, 0.14);
-      color: ${statusOk};
-    }
-    .monitor-pill.active {
-      background: ${activeBg};
-      color: ${accent};
-    }
-    .monitor-lines {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      font-size: 11px;
-      line-height: 1.45;
-      color: ${muted};
-      font-variant-numeric: tabular-nums;
-    }
   `;
   }
 
@@ -3617,7 +3449,6 @@ ${CINEMA_EXTRA_RULES}`;
     let uiStyleEl = null;
     let drawerEl = null;
     let statusElRef = null;
-    let onOpenRefreshRef = null;
     let globalListenersAttached = false;
     function attachGlobalCloseListeners() {
       if (globalListenersAttached) return;
@@ -4009,92 +3840,6 @@ ${CINEMA_EXTRA_RULES}`;
       ];
       const tabBar = el("div", { class: "tab-bar" });
       const tabButtons = {};
-      const monitorPill = el("span", { class: "monitor-pill" }, ["检测中"]);
-      const monitorLine1 = el("div", {}, ["样式注入: --"]);
-      const monitorLine2 = el("div", {}, ["DOM 识别: --"]);
-      const monitorLine3 = el("div", {}, ["流式 / 目录: --"]);
-      const monitorHint = el("div", { class: "status" }, [
-        "如感觉无变化，可点下方预览或复制诊断给我排查"
-      ]);
-      const REASON_LABELS = {
-        idle: "待机",
-        "active-marker": "页面生成标记",
-        "stop-button": "停止按钮命中",
-        "mutation-burst": "文本流变化",
-        preview: "3秒预览测试"
-      };
-      const POWER_LABELS = {
-        active: "正常",
-        "tab-hidden": "后台暂停",
-        "window-blur": "失焦节能",
-        "user-idle": "闲置休眠"
-      };
-      const refreshDiagnostics = () => {
-        const diag = deps.getDiagnostics();
-        if (!diag.enabled) {
-          monitorPill.className = "monitor-pill";
-          monitorPill.textContent = "美化已关闭";
-        } else if (diag.streamingAttrActive) {
-          monitorPill.className = "monitor-pill active";
-          monitorPill.textContent = `光效激活 (${REASON_LABELS[diag.streamingReason] ?? diag.streamingReason})`;
-        } else if (diag.powerPaused) {
-          monitorPill.className = "monitor-pill";
-          monitorPill.textContent = POWER_LABELS[diag.powerReason] ?? "节能暂停";
-        } else if (diag.styleInjected) {
-          monitorPill.className = "monitor-pill ok";
-          monitorPill.textContent = "监听运行中";
-        } else {
-          monitorPill.className = "monitor-pill";
-          monitorPill.textContent = "等待样式注入";
-        }
-        monitorLine1.textContent = `版本 v${diag.version} · 样式${diag.styleInjected ? `已注入(${diag.styleLength}B)` : "未注入"}`;
-        monitorLine2.textContent = `提问 ${diag.queryCount} · 回复 ${diag.responseCount} · 输入坞 ${diag.inputCount} · 代码/公式 ${diag.codeBlockCount}/${diag.mathBlockCount}`;
-        const tocText = diag.tocVisible ? `目录显示(${diag.queryCount}轮)` : diag.tocMounted ? "目录待命(0轮)" : "目录未挂载";
-        const powerText = diag.powerPaused ? `${POWER_LABELS[diag.powerReason] ?? "休眠"}(0fps)` : `${POWER_LABELS[diag.powerReason] ?? "正常"}(${diag.powerTargetFps}fps)`;
-        monitorLine3.textContent = `流式 ${diag.streamingDetectedCount} 次 · ${tocText} · ${powerText}`;
-      };
-      const previewGlowBtn = el(
-        "button",
-        {
-          class: "btn",
-          onClick: () => {
-            deps.previewStreamingGlow();
-            refreshDiagnostics();
-            const diag = deps.getDiagnostics();
-            monitorHint.className = "status ok";
-            monitorHint.textContent = diag.responseCount > 0 ? "已对最后一条回复触发 3 秒呼吸光效预览" : "当前无回复卡片，已对输入坞触发 3 秒预览";
-          }
-        },
-        ["测试呼吸光效 (3s)"]
-      );
-      const copyDiagBtn = el(
-        "button",
-        {
-          class: "btn",
-          onClick: async () => {
-            const payload = JSON.stringify(deps.getDiagnostics(), null, 2);
-            try {
-              if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-                await navigator.clipboard.writeText(payload);
-                monitorHint.className = "status ok";
-                monitorHint.textContent = "诊断 JSON 已复制到剪贴板，可直接发给我分析";
-                return;
-              }
-            } catch {
-            }
-            monitorHint.className = "status err";
-            monitorHint.textContent = "剪贴板权限受限，已在 Console 输出 [AuroraDiag]";
-            console.info("[AuroraDiag]", payload);
-          }
-        },
-        ["复制诊断信息"]
-      );
-      const monitorCard = el("div", { class: "monitor-card" }, [
-        el("div", { class: "monitor-head" }, [el("span", {}, ["实时运行监测"]), monitorPill]),
-        el("div", { class: "monitor-lines" }, [monitorLine1, monitorLine2, monitorLine3]),
-        el("div", { class: "btn-row" }, [previewGlowBtn, copyDiagBtn]),
-        monitorHint
-      ]);
       const tabPanels = {
         themes: el("div", { class: "tab-panel active" }, [
           el("div", { class: "row" }, [el("label", {}, ["审美主题预设"]), themeGrid]),
@@ -4120,8 +3865,7 @@ ${CINEMA_EXTRA_RULES}`;
           glowHaloToggle.row,
           typingFxToggle.row,
           mouseTrailToggle.row,
-          fxPaletteRow,
-          monitorCard
+          fxPaletteRow
         ])
       };
       const setActiveTab = (nextTab) => {
@@ -4132,23 +3876,7 @@ ${CINEMA_EXTRA_RULES}`;
         Object.entries(tabPanels).forEach(([id, panel]) => {
           panel.className = `tab-panel${id === activeTab ? " active" : ""}`;
         });
-        if (activeTab === "effects") {
-          refreshDiagnostics();
-        }
       };
-      refreshDiagnostics();
-      onOpenRefreshRef = () => {
-        if (activeTab === "effects") {
-          refreshDiagnostics();
-        }
-      };
-      if (typeof window.setInterval === "function") {
-        window.setInterval(() => {
-          if (drawer.classList.contains("open") && activeTab === "effects") {
-            refreshDiagnostics();
-          }
-        }, 650);
-      }
       for (const def of tabDefs) {
         const btn = el(
           "button",
@@ -4223,9 +3951,6 @@ ${CINEMA_EXTRA_RULES}`;
           return;
         }
         drawer.classList.toggle("open");
-        if (drawer.classList.contains("open") && activeTab === "effects") {
-          refreshDiagnostics();
-        }
       });
       closeBtn.addEventListener("click", () => {
         drawer.classList.remove("open");
@@ -4237,9 +3962,6 @@ ${CINEMA_EXTRA_RULES}`;
     function toggleDrawer() {
       if (drawerEl) {
         drawerEl.classList.toggle("open");
-        if (drawerEl.classList.contains("open")) {
-          onOpenRefreshRef?.();
-        }
         return;
       }
       const host = document.getElementById(UI_HOST_ID);
@@ -4778,12 +4500,6 @@ ${CINEMA_EXTRA_RULES}`;
         wallpaperDataUrl = dataUrl;
         applyTheme();
         return saveWallpaper(dataUrl);
-      },
-      getDiagnostics: () => collectRuntimeDiagnostics(config),
-      previewStreamingGlow: () => {
-        power.notifyActivity();
-        triggerStreamingPreview(3e3, () => config.enabled);
-        power.sync();
       }
     });
     applyTheme();

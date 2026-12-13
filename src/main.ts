@@ -1,5 +1,4 @@
 import {
-  collectRuntimeDiagnostics,
   createPowerSaveController,
   injectStyle,
   observeDomCleanup,
@@ -9,7 +8,6 @@ import {
   syncActiveConversationTag,
   syncCleanUiVisibility,
   syncStreamingTag,
-  triggerStreamingPreview,
 } from './core';
 import {
   loadConfigAndMigrateWallpaper,
@@ -62,12 +60,6 @@ function bootstrap(): void {
       wallpaperDataUrl = dataUrl;
       applyTheme();
       return saveWallpaper(dataUrl);
-    },
-    getDiagnostics: () => collectRuntimeDiagnostics(config),
-    previewStreamingGlow: () => {
-      power.notifyActivity();
-      triggerStreamingPreview(3000, () => config.enabled);
-      power.sync();
     },
   });
 

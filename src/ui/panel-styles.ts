@@ -266,47 +266,5 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     }
     .status.ok { color: ${statusOk}; }
     .status.err { color: ${statusErr}; }
-    .monitor-card {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 10px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid ${border};
-    }
-    .monitor-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11.5px;
-      font-weight: 600;
-      color: ${text};
-    }
-    .monitor-pill {
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      color: ${muted};
-    }
-    .monitor-pill.ok {
-      background: rgba(74, 222, 128, 0.14);
-      color: ${statusOk};
-    }
-    .monitor-pill.active {
-      background: ${activeBg};
-      color: ${accent};
-    }
-    .monitor-lines {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      font-size: 11px;
-      line-height: 1.45;
-      color: ${muted};
-      font-variant-numeric: tabular-nums;
-    }
   `;
 }

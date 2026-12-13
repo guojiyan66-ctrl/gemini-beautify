@@ -18,18 +18,11 @@ export {
 } from './effects';
 export {
   detectStreamingReason,
-  getStreamingTelemetry,
   isStreamingActive,
   observeStreamingState,
   syncStreamingTag,
-  triggerStreamingPreview,
   type StreamingReason,
-  type StreamingTelemetry,
 } from './streaming';
-export {
-  collectRuntimeDiagnostics,
-  type RuntimeDiagnostics,
-} from './diagnostics';
 export {
   BLUR_GRACE_MS,
   IDLE_PAUSE_MS,
