@@ -64,7 +64,9 @@ export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () =>
   if (document.documentElement) {
     const rootObserver = new MutationObserver(() => {
       syncHeadObserver();
-      if (!document.getElementById(STYLE_ELEMENT_ID)) {
+      if (document.body && document.body !== observedBody) {
+        attachBodyObserver();
+      } else if (!document.getElementById(STYLE_ELEMENT_ID)) {
         onEnsureStyle();
       }
     });

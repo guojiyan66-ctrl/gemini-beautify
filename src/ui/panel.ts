@@ -144,7 +144,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   }
 
   function mount(): void {
-    if (document.getElementById(UI_HOST_ID)) return;
+    if (!document.body || document.getElementById(UI_HOST_ID)) return;
 
     const cfg = deps.getConfig();
     if (cfg.zenPreset !== 'off') {

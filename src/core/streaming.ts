@@ -22,11 +22,15 @@ export function isStreamingActive(
       if (btn.getAttribute('aria-disabled') === 'true') continue;
       if ('disabled' in btn && (btn as HTMLButtonElement).disabled) continue;
 
+      const icon = btn.querySelector('mat-icon');
       const labelParts = [
         btn.getAttribute('aria-label') ?? '',
         btn.getAttribute('title') ?? '',
         btn.getAttribute('data-test-id') ?? '',
-        btn.querySelector('mat-icon')?.textContent ?? '',
+        btn.getAttribute('class') ?? '',
+        icon?.textContent ?? '',
+        icon?.getAttribute('fonticon') ?? '',
+        icon?.getAttribute('data-mat-icon-name') ?? '',
       ]
         .join(' ')
         .trim();

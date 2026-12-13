@@ -248,7 +248,9 @@ export function createTocController(deps: TocDependencies): TocController {
   let lastSignature = '';
   let activeIndex = 0;
   let flashTimer: number | null = null;
-  let listenersAttached = false;
+  let windowListenersAttached = false;
+  let observedBody: HTMLElement | null = null;
+  let scheduleRefreshRef: (() => void) | null = null;
 
   function applyAnchorPosition(): void {
     if (!hostEl || !wrapEl) return;
@@ -381,19 +383,20 @@ export function createTocController(deps: TocDependencies): TocController {
   }
 
   function attachListeners(): void {
-    if (listenersAttached) return;
-    listenersAttached = true;
+    if (!scheduleRefreshRef) {
+      let mutTimer: number | null = null;
+      scheduleRefreshRef = () => {
+        if (mutTimer !== null) return;
+        mutTimer = window.setTimeout(() => {
+          mutTimer = null;
+          renderOutline();
+        }, 280);
+      };
+    }
 
-    let mutTimer: number | null = null;
-    const scheduleRefresh = () => {
-      if (mutTimer !== null) return;
-      mutTimer = window.setTimeout(() => {
-        mutTimer = null;
-        renderOutline();
-      }, 280);
-    };
-
-    if (document.body) {
+    if (document.body && document.body !== observedBody) {
+      observedBody = document.body;
+      const scheduleRefresh = scheduleRefreshRef;
       const observer = new MutationObserver((mutations) => {
         for (const m of mutations) {
           if (
@@ -409,6 +412,9 @@ export function createTocController(deps: TocDependencies): TocController {
       observer.observe(document.body, { childList: true, subtree: true });
     }
 
+    if (windowListenersAttached) return;
+    windowListenersAttached = true;
+
     let scrollScheduled = false;
     window.addEventListener(
       'scroll',
@@ -422,11 +428,15 @@ export function createTocController(deps: TocDependencies): TocController {
       },
       true
     );
-    window.addEventListener('popstate', scheduleRefresh);
+    window.addEventListener('popstate', () => scheduleRefreshRef?.());
   }
 
   function mount(): void {
-    if (document.getElementById(TOC_HOST_ID)) return;
+    if (!document.body) return;
+    if (document.getElementById(TOC_HOST_ID)) {
+      attachListeners();
+      return;
+    }
 
     const host = el('div', {
       id: TOC_HOST_ID,
@@ -448,14 +458,16 @@ export function createTocController(deps: TocDependencies): TocController {
     wrapEl = el('div', { class: 'toc-wrap' }, [popoverEl, railEl]);
 
     shadow.append(styleEl, wrapEl);
-    (document.body || document.documentElement).appendChild(host);
+    document.body.appendChild(host);
     attachListeners();
     renderOutline();
   }
 
   function refresh(): void {
     if (!hostEl) {
-      mount();
+      if (document.body) {
+        mount();
+      }
       return;
     }
     renderOutline();

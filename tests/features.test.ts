@@ -118,6 +118,13 @@ describe('streaming indicator', () => {
     assert.equal(isStreamingActive(root as unknown as ParentNode), false);
     assert.equal(syncStreamingTag(true, root as unknown as ParentNode), false);
     assert.equal(r2.getAttribute(STREAMING_ATTR), null);
+
+    // Also detects mat-icon fonticon="stop" when aria-label is absent
+    const iconStopBtn = createMockElem('button', {
+      children: [createMockElem('mat-icon', { attrs: { fonticon: 'stop' } })],
+    });
+    inputArea.children.push(iconStopBtn);
+    assert.equal(isStreamingActive(root as unknown as ParentNode), true);
   });
 });
 
