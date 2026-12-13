@@ -614,10 +614,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         blurSlider.row,
         opacitySlider.row,
         fontSlider.row,
-        codeMathToggle.row,
       ]),
       effects: el('div', { class: 'tab-panel' }, [
         el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
+        codeMathToggle.row,
         streamingGlowToggle.row,
         miniTocToggle.row,
         rainbowTextToggle.row,
