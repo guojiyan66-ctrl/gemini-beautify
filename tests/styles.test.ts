@@ -136,16 +136,19 @@ describe('buildThemeCss', () => {
     assert.match(css, /\[role="banner"\]:not\(header \*\)/);
   });
 
-  it('refines code blocks, inline code/kbd, and KaTeX math formulas while preserving math under rainbowText', () => {
+  it('refines code blocks, inline code/kbd, and KaTeX math formulas while preserving math and syntax colors under rainbowText', () => {
     const css = buildThemeCss({ ...DEFAULT_CONFIG, rainbowText: true });
     assert.match(css, /\.md-has-block-component:has\(code-block\)/);
+    assert.match(css, /code-block,\s*\.code-block:not\(code-block \*\)/);
+    assert.match(css, /code-block \.code-block/);
     assert.match(css, /\.formatted-code-block-internal-container/);
-    assert.match(css, /\.code-block-decoration > span:first-child/);
+    assert.match(css, /\.code-block-decoration > :not\(\.buttons\):not\(button\):not\(mat-icon\)/);
     assert.match(css, /\.markdown \.math-block/);
     assert.match(css, /\.markdown table :is\(\.math-block, \.katex-display\)/);
     assert.match(css, /\.katex-svg:not\(\.katex-svg-colored\)/);
     assert.match(css, /:not\(\.katex\):not\(\.katex \*\)/);
-    assert.match(css, /-webkit-text-fill-color:\s*currentColor !important/);
+    assert.match(css, /:is\(code, pre\) \*[\s\S]*-webkit-text-fill-color:\s*currentColor !important/);
+    assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
   });
 });
 

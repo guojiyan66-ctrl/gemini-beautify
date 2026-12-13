@@ -120,8 +120,17 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           animation: ga-rainbow-flow 8s linear infinite;
         }
 
-        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
+        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(code-block *):not(.code-block *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
           -webkit-text-fill-color: inherit !important;
+        }
+
+        ${replyTarget} :is(code-block, .code-block) .code-block-decoration,
+        ${replyTarget} :is(code-block, .code-block) .code-block-decoration * {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          -webkit-text-fill-color: currentColor !important;
+          animation: none !important;
         }
 
         ${replyTarget} :is(.katex, .math-block, .math-inline) {
@@ -141,7 +150,24 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           animation: none !important;
         }
 
-        ${replyTarget} :is(code, pre, mat-icon, svg, button) {
+        ${replyTarget} :is(code, pre) {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          color: var(--ga-text);
+          -webkit-text-fill-color: currentColor !important;
+          animation: none !important;
+        }
+
+        ${replyTarget} :is(code, pre) * {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          -webkit-text-fill-color: currentColor !important;
+          animation: none !important;
+        }
+
+        ${replyTarget} :is(mat-icon, svg, button) {
           background-image: none !important;
           -webkit-background-clip: border-box !important;
           background-clip: border-box !important;
@@ -150,7 +176,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           animation: none !important;
         }
 
-        ${replyTarget} :not(pre) > code {
+        ${replyTarget} :not(pre):not(.code-block *):not(code-block *) > code {
           -webkit-text-fill-color: var(--ga-inline-code-text) !important;
           color: var(--ga-inline-code-text) !important;
         }

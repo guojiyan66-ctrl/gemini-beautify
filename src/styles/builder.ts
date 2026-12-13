@@ -401,7 +401,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     }
 
     code-block,
-    .code-block {
+    .code-block:not(code-block *) {
       background: var(--ga-code-bg) !important;
       backdrop-filter: ${codeGlass} !important;
       -webkit-backdrop-filter: ${codeGlass} !important;
@@ -409,12 +409,14 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       border-radius: 14px !important;
       overflow: hidden !important;
       margin: 14px 0 !important;
+      padding: 0 !important;
+      color: var(--ga-text) !important;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), var(--ga-specular) !important;
       transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
     }
 
     code-block:hover,
-    .code-block:hover {
+    .code-block:not(code-block *):hover {
       border-color: var(--ga-border-hover) !important;
     }
 
@@ -427,13 +429,12 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       color: var(--ga-text-muted) !important;
     }
 
-    code-block .code-block-decoration > span:first-child,
-    .code-block .code-block-decoration > span:first-child {
+    code-block .code-block-decoration > :not(.buttons):not(button):not(mat-icon),
+    .code-block .code-block-decoration > :not(.buttons):not(button):not(mat-icon) {
       font-family: ${MONO_FONT_STACK} !important;
-      font-size: 11.5px !important;
+      font-size: 12px !important;
       font-weight: 600 !important;
-      letter-spacing: 0.04em !important;
-      text-transform: uppercase !important;
+      letter-spacing: 0.03em !important;
       color: var(--ga-accent) !important;
     }
 
@@ -450,6 +451,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       background: rgba(255, 255, 255, 0.08) !important;
     }
 
+    code-block .code-block,
+    code-block .code-block-internal-container,
     code-block .formatted-code-block-internal-container,
     .code-block .formatted-code-block-internal-container,
     code-block pre,
@@ -458,6 +461,12 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     .code-block code {
       background: transparent !important;
       background-color: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 !important;
     }
 
     code-block pre,
@@ -512,6 +521,9 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
 
     .markdown .math-block .katex-display,
     message-content .math-block .katex-display {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
       margin: 0 !important;
       padding: 2px 0 !important;
     }
