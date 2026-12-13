@@ -12,6 +12,7 @@ import {
 import {
   bindWallpaperToTheme,
   getActiveWallpaperUrl,
+  getNextAutoSwitchTheme,
   loadConfigAndMigrateWallpaper,
   loadWallpaperAsync,
   loadWallpaperLibrary,
@@ -62,6 +63,17 @@ function bootstrap(): void {
   };
 
   let libraryReady: Promise<void> = Promise.resolve();
+  let autoSwitchTimer: number | null = null;
+  let lastAutoSwitchAt = Date.now();
+
+  const clearAutoSwitchTimer = (): void => {
+    if (autoSwitchTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(autoSwitchTimer);
+      autoSwitchTimer = null;
+    }
+  };
+
+  let resetAutoSwitchTimer = (): void => {};
 
   const persistLibraryChange = async (
     nextLib: WallpaperLibraryState,
@@ -81,26 +93,76 @@ function bootstrap(): void {
     };
   };
 
+  const commitConfigUpdate = (patch: Partial<BeautifyConfig>, syncPanelUi = false): void => {
+    const prevTheme = config.theme;
+    const prevAuto = config.autoSwitch;
+    const prevEnabled = config.enabled;
+    config = sanitizeConfig({ ...config, ...patch });
+    saveConfig(config);
+
+    const themeChanged = config.theme !== prevTheme;
+    if (themeChanged) {
+      const synced = syncLibraryForTheme(galleryState, config.theme);
+      if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
+        galleryState = synced.library;
+        wallpaperDataUrl = synced.activeUrl;
+        void saveWallpaper(synced.activeUrl);
+        void saveWallpaperLibrary(synced.library);
+      }
+    }
+
+    applyTheme();
+    if (syncPanelUi) {
+      panel.refreshTheme();
+      panel.refreshConfig();
+    } else if (themeChanged) {
+      panel.refreshWallpaperStatus();
+    }
+
+    const autoChanged =
+      config.enabled !== prevEnabled ||
+      config.autoSwitch.enabled !== prevAuto.enabled ||
+      config.autoSwitch.intervalSec !== prevAuto.intervalSec ||
+      config.autoSwitch.order.join(',') !== prevAuto.order.join(',');
+    if (themeChanged || autoChanged) {
+      lastAutoSwitchAt = Date.now();
+      resetAutoSwitchTimer();
+    }
+  };
+
+  const stepAutoSwitch = (): void => {
+    lastAutoSwitchAt = Date.now();
+    const nextTheme = getNextAutoSwitchTheme(config.theme, config.autoSwitch.order);
+    if (nextTheme) {
+      commitConfigUpdate({ theme: nextTheme }, true);
+    } else {
+      resetAutoSwitchTimer();
+    }
+  };
+
+  resetAutoSwitchTimer = (): void => {
+    clearAutoSwitchTimer();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (!config.enabled || !config.autoSwitch.enabled || document.hidden) return;
+    const canCycle =
+      config.autoSwitch.order.length > 1 ||
+      (config.autoSwitch.order.length === 1 && config.autoSwitch.order[0] !== config.theme);
+    if (!canCycle) return;
+
+    const intervalMs = Math.max(5000, config.autoSwitch.intervalSec * 1000);
+    const elapsed = Math.max(0, Date.now() - lastAutoSwitchAt);
+    const delayMs = Math.max(200, intervalMs - elapsed);
+    autoSwitchTimer = window.setTimeout(() => {
+      autoSwitchTimer = null;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!config.enabled || !config.autoSwitch.enabled) return;
+      stepAutoSwitch();
+    }, delayMs);
+  };
+
   const panel = createPanelController({
     getConfig: () => config,
-    updateConfig: (patch) => {
-      const prevTheme = config.theme;
-      config = sanitizeConfig({ ...config, ...patch });
-      saveConfig(config);
-      if (patch.theme && patch.theme !== prevTheme) {
-        const synced = syncLibraryForTheme(galleryState, config.theme);
-        if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
-          galleryState = synced.library;
-          wallpaperDataUrl = synced.activeUrl;
-          void saveWallpaper(synced.activeUrl);
-          void saveWallpaperLibrary(synced.library);
-        }
-      }
-      applyTheme();
-      if (patch.theme && patch.theme !== prevTheme) {
-        panel.refreshWallpaperStatus();
-      }
-    },
+    updateConfig: (patch) => commitConfigUpdate(patch, false),
     getWallpaper: () => wallpaperDataUrl,
     getWallpaperLibrary: () => galleryState,
     addWallpaperToLibrary: async (input) => {
@@ -134,6 +196,9 @@ function bootstrap(): void {
       await libraryReady;
       const next = removeWallpaperPreset(galleryState, id);
       return persistLibraryChange(next.library, next.activeUrl);
+    },
+    triggerNextThemeNow: () => {
+      stepAutoSwitch();
     },
   });
 
@@ -169,6 +234,23 @@ function bootstrap(): void {
   observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
   observeStreamingState(shouldStreamGlow);
   power.start();
+  resetAutoSwitchTimer();
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        clearAutoSwitchTimer();
+        return;
+      }
+      if (config.enabled && config.autoSwitch.enabled) {
+        const intervalMs = Math.max(5000, config.autoSwitch.intervalSec * 1000);
+        if (Date.now() - lastAutoSwitchAt >= intervalMs) {
+          stepAutoSwitch();
+        } else {
+          resetAutoSwitchTimer();
+        }
+      }
+    });
+  }
   startTypingFxEngine({
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,

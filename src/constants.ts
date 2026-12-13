@@ -1,6 +1,14 @@
-import type { BeautifyConfig, ZenSchemeMeta } from './types';
+import type { BeautifyConfig, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.8.0';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.8.1';
+
+export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
+  'woodfish',
+  'emerald-abyss',
+  'velvet-crimson',
+  'sakura-twilight',
+  'cyber-grid',
+];
 
 export const ZEN_SCHEMES: ZenSchemeMeta[] = [
   { id: 'off', label: '关闭', description: '保持 Gemini 完整界面元素' },
@@ -38,6 +46,7 @@ export const CONFIG_LIMITS = {
   cardOpacity: { min: 30, max: 100, step: 5 },
   wallpaperDim: { min: 0, max: 90, step: 5 },
   fabTopPct: { min: 10, max: 90, step: 1 },
+  autoSwitchIntervalSec: { min: 5, max: 86400 },
 } as const;
 
 export const DEFAULT_CONFIG: BeautifyConfig = {
@@ -58,6 +67,11 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   mouseTrail: true,
   fxPalette: 'rainbow',
   wallpaperDim: 45,
+  autoSwitch: {
+    enabled: false,
+    intervalSec: 60,
+    order: [...DEFAULT_SWITCH_ORDER],
+  },
 };
 
 export const FONT_STACK =

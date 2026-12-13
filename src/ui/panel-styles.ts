@@ -263,7 +263,20 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       border-color: ${activeBorder};
       font-weight: 600;
     }
-    .gallery-win {
+    .btn-compact {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${text};
+      cursor: pointer;
+      font-size: 11.5px;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
+    .gallery-win,
+    .rotation-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
@@ -278,7 +291,8 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       flex-direction: column;
       gap: 10px;
     }
-    .gallery-win.open { display: flex; }
+    .gallery-win.open,
+    .rotation-win.open { display: flex; }
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -440,6 +454,103 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       background: #121624;
       color: #eef2ff;
     }
+    .rotation-intervals {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .rotation-custom {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rot-num {
+      width: 68px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.55);
+      color: ${text};
+      font-size: 12px;
+      outline: none;
+    }
+    .rot-unit {
+      padding: 5px 6px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.55);
+      color: ${text};
+      font-size: 12px;
+      outline: none;
+      cursor: pointer;
+    }
+    .rot-unit option {
+      background: #121624;
+      color: #eef2ff;
+    }
+    .rotation-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      padding-right: 2px;
+      flex: 1;
+    }
+    .rotation-list::-webkit-scrollbar { width: 5px; }
+    .rotation-list::-webkit-scrollbar-track { background: transparent; }
+    .rotation-list::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .rotation-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      font-size: 12px;
+    }
+    .rotation-item.off { opacity: 0.58; }
+    .rotation-rank {
+      width: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      color: ${accent};
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .rotation-item-name {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rotation-item-tag {
+      font-size: 10px;
+      color: ${muted};
+      flex-shrink: 0;
+    }
+    .rot-move {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 7px;
+      border: 1px solid ${border};
+      background: rgba(255, 255, 255, 0.05);
+      color: ${text};
+      cursor: pointer;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .rot-move:hover:not(:disabled) {
+      background: ${btnHover};
+      border-color: ${activeBorder};
+    }
+    .rot-move:disabled { opacity: 0.35; cursor: not-allowed; }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;

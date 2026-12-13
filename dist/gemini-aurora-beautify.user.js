@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.8.0
+// @version      1.8.1
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,14 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.8.0" : "1.8.0";
+  var APP_VERSION = true ? "1.8.1" : "1.8.1";
+  var DEFAULT_SWITCH_ORDER = [
+    "woodfish",
+    "emerald-abyss",
+    "velvet-crimson",
+    "sakura-twilight",
+    "cyber-grid"
+  ];
   var ZEN_SCHEMES = [
     { id: "off", label: "关闭", description: "保持 Gemini 完整界面元素" },
     {
@@ -52,7 +59,8 @@
     fontSize: { min: 13, max: 20, step: 1 },
     cardOpacity: { min: 30, max: 100, step: 5 },
     wallpaperDim: { min: 0, max: 90, step: 5 },
-    fabTopPct: { min: 10, max: 90, step: 1 }
+    fabTopPct: { min: 10, max: 90, step: 1 },
+    autoSwitchIntervalSec: { min: 5, max: 86400 }
   };
   var DEFAULT_CONFIG = {
     enabled: true,
@@ -71,7 +79,12 @@
     typingFx: true,
     mouseTrail: true,
     fxPalette: "rainbow",
-    wallpaperDim: 45
+    wallpaperDim: 45,
+    autoSwitch: {
+      enabled: false,
+      intervalSec: 60,
+      order: [...DEFAULT_SWITCH_ORDER]
+    }
   };
   var FONT_STACK = '"Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", "Inter", system-ui, -apple-system, sans-serif';
   var MONO_FONT_STACK = '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace';
@@ -1675,16 +1688,58 @@
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
   }
-  function sanitizeConfig(raw) {
+  function resolveThemeId(raw) {
+    if (typeof raw !== "string") return null;
+    if (raw in THEMES) return raw;
+    if (raw in LEGACY_THEME_MAP) return LEGACY_THEME_MAP[raw];
+    return null;
+  }
+  function sanitizeAutoSwitchConfig(raw) {
     const input = raw && typeof raw === "object" ? raw : {};
-    let theme = DEFAULT_CONFIG.theme;
-    if (typeof input.theme === "string") {
-      if (input.theme in THEMES) {
-        theme = input.theme;
-      } else if (input.theme in LEGACY_THEME_MAP) {
-        theme = LEGACY_THEME_MAP[input.theme];
+    const rawNum = Number(input.intervalSec);
+    const intervalSec = clamp(
+      Math.round(Number.isFinite(rawNum) ? rawNum : DEFAULT_CONFIG.autoSwitch.intervalSec),
+      CONFIG_LIMITS.autoSwitchIntervalSec.min,
+      CONFIG_LIMITS.autoSwitchIntervalSec.max
+    );
+    const rawOrder = Array.isArray(input.order) ? input.order : [];
+    const order = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const item of rawOrder) {
+      const resolved = resolveThemeId(item);
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        order.push(resolved);
       }
     }
+    return {
+      enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_CONFIG.autoSwitch.enabled,
+      intervalSec,
+      order: order.length > 0 ? order : [...DEFAULT_CONFIG.autoSwitch.order]
+    };
+  }
+  function getNextAutoSwitchTheme(currentTheme, order) {
+    if (order.length === 0) return null;
+    const idx = order.indexOf(currentTheme);
+    if (idx === -1) return order[0];
+    const next = order[(idx + 1) % order.length];
+    return next === currentTheme ? null : next;
+  }
+  function formatIntervalLabel(seconds) {
+    const sec = Math.max(1, Math.round(seconds));
+    if (sec < 60) return `${sec}秒`;
+    if (sec < 3600) {
+      const mins = Math.floor(sec / 60);
+      const remSec = sec % 60;
+      return remSec > 0 ? `${mins}分${remSec}秒` : `${mins}分钟`;
+    }
+    const hrs = Math.floor(sec / 3600);
+    const remMin = Math.floor(sec % 3600 / 60);
+    return remMin > 0 ? `${hrs}小时${remMin}分` : `${hrs}小时`;
+  }
+  function sanitizeConfig(raw) {
+    const input = raw && typeof raw === "object" ? raw : {};
+    const theme = resolveThemeId(input.theme) ?? DEFAULT_CONFIG.theme;
     const numOr = (v, fallback) => {
       const n = Number(v);
       return Number.isFinite(n) ? n : fallback;
@@ -1738,7 +1793,8 @@
         numOr(input.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
         CONFIG_LIMITS.wallpaperDim.min,
         CONFIG_LIMITS.wallpaperDim.max
-      )
+      ),
+      autoSwitch: sanitizeAutoSwitchConfig(input.autoSwitch)
     };
   }
   function createDefaultBackend() {
@@ -3619,7 +3675,20 @@ ${CINEMA_EXTRA_RULES}`;
       border-color: ${activeBorder};
       font-weight: 600;
     }
-    .gallery-win {
+    .btn-compact {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${text};
+      cursor: pointer;
+      font-size: 11.5px;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
+    .gallery-win,
+    .rotation-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
@@ -3634,7 +3703,8 @@ ${CINEMA_EXTRA_RULES}`;
       flex-direction: column;
       gap: 10px;
     }
-    .gallery-win.open { display: flex; }
+    .gallery-win.open,
+    .rotation-win.open { display: flex; }
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -3796,6 +3866,103 @@ ${CINEMA_EXTRA_RULES}`;
       background: #121624;
       color: #eef2ff;
     }
+    .rotation-intervals {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .rotation-custom {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rot-num {
+      width: 68px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.55);
+      color: ${text};
+      font-size: 12px;
+      outline: none;
+    }
+    .rot-unit {
+      padding: 5px 6px;
+      border-radius: 8px;
+      border: 1px solid ${border};
+      background: rgba(8, 11, 20, 0.55);
+      color: ${text};
+      font-size: 12px;
+      outline: none;
+      cursor: pointer;
+    }
+    .rot-unit option {
+      background: #121624;
+      color: #eef2ff;
+    }
+    .rotation-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      padding-right: 2px;
+      flex: 1;
+    }
+    .rotation-list::-webkit-scrollbar { width: 5px; }
+    .rotation-list::-webkit-scrollbar-track { background: transparent; }
+    .rotation-list::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .rotation-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      font-size: 12px;
+    }
+    .rotation-item.off { opacity: 0.58; }
+    .rotation-rank {
+      width: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      color: ${accent};
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .rotation-item-name {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rotation-item-tag {
+      font-size: 10px;
+      color: ${muted};
+      flex-shrink: 0;
+    }
+    .rot-move {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 7px;
+      border: 1px solid ${border};
+      background: rgba(255, 255, 255, 0.05);
+      color: ${text};
+      cursor: pointer;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .rot-move:hover:not(:disabled) {
+      background: ${btnHover};
+      border-color: ${activeBorder};
+    }
+    .rot-move:disabled { opacity: 0.35; cursor: not-allowed; }
     input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
     .status {
       font-size: 11px;
@@ -3914,8 +4081,11 @@ ${CINEMA_EXTRA_RULES}`;
     let uiStyleEl = null;
     let drawerEl = null;
     let galleryWinRef = null;
+    let rotationWinRef = null;
     let statusElRef = null;
     let refreshGalleryRef = null;
+    let refreshRotationRef = null;
+    let syncAllControlsRef = null;
     let globalListenersAttached = false;
     function attachGlobalCloseListeners() {
       if (globalListenersAttached) return;
@@ -3923,6 +4093,10 @@ ${CINEMA_EXTRA_RULES}`;
       window.addEventListener("keydown", (e) => {
         if (e.isComposing) return;
         if (e.key === "Escape") {
+          if (rotationWinRef?.classList.contains("open")) {
+            rotationWinRef.classList.remove("open");
+            return;
+          }
           if (galleryWinRef?.classList.contains("open")) {
             galleryWinRef.classList.remove("open");
             return;
@@ -3940,6 +4114,7 @@ ${CINEMA_EXTRA_RULES}`;
           if (path.includes(hostEl) || e.target instanceof Node && hostEl.contains(e.target)) {
             return;
           }
+          rotationWinRef?.classList.remove("open");
           galleryWinRef?.classList.remove("open");
           drawerEl.classList.remove("open");
         },
@@ -3966,6 +4141,11 @@ ${CINEMA_EXTRA_RULES}`;
         statusElRef.textContent = getActiveWallpaperLabel();
       }
       refreshGalleryRef?.();
+      refreshRotationRef?.();
+    }
+    function refreshConfig() {
+      syncAllControlsRef?.(deps.getConfig());
+      refreshWallpaperStatus();
     }
     function makeSlider(labelText, min, max, step, unit, getVal, onChange) {
       const valSpan = el("span", { class: "val" }, [`${getVal()}${unit}`]);
@@ -4518,7 +4698,227 @@ ${CINEMA_EXTRA_RULES}`;
         opacitySlider.sync();
         fontSlider.sync();
         dimSlider.sync();
+        refreshRotationRef?.();
       };
+      syncAllControlsRef = syncAllControls;
+      const autoSwitchMainCheck = el("input", {
+        type: "checkbox"
+      });
+      autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
+      const autoSwitchOpenBtn = el("button", { class: "btn-compact" }, ["顺序与时间"]);
+      const autoSwitchSummaryEl = el("div", { class: "status" });
+      const closeRotationBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const rotEnableCheck = el("input", { type: "checkbox" });
+      const rotIntervalGrid = el("div", { class: "rotation-intervals" });
+      const rotCustomNum = el("input", {
+        type: "number",
+        min: "1",
+        class: "rot-num",
+        value: "1"
+      });
+      const rotCustomUnit = el("select", { class: "rot-unit" }, [
+        el("option", { value: "1" }, ["秒"]),
+        el("option", { value: "60" }, ["分钟"]),
+        el("option", { value: "3600" }, ["小时"])
+      ]);
+      const rotCustomApplyBtn = el("button", { class: "btn-compact" }, ["应用"]);
+      const rotOrderList = el("div", { class: "rotation-list" });
+      const rotResetBtn = el("button", { class: "btn" }, ["恢复默认顺序"]);
+      const rotNextNowBtn = el("button", { class: "btn btn-accent" }, ["立即切下一套"]);
+      const rotStatusEl = el("div", { class: "status" }, [
+        "开启后按顺序定时切换主题及对应匹配壁纸"
+      ]);
+      const setRotStatus = (msg, tone = "neutral") => {
+        rotStatusEl.textContent = msg;
+        rotStatusEl.className = tone === "neutral" ? "status" : `status ${tone}`;
+      };
+      const rotationWin = el("div", { class: "rotation-win" }, [
+        el("div", { class: "header" }, [el("span", { class: "title" }, ["✦ 自动轮换设置"]), closeRotationBtn]),
+        el("label", { class: "row-inline", style: { cursor: "pointer", color: "inherit" } }, [
+          el("span", {}, ["开启定时自动轮换"]),
+          rotEnableCheck
+        ]),
+        el("div", { class: "row" }, [
+          el("label", {}, ["切换时间间隔"]),
+          rotIntervalGrid,
+          el("div", { class: "rotation-custom" }, [
+            el("span", { class: "hint" }, ["自定义:"]),
+            rotCustomNum,
+            rotCustomUnit,
+            rotCustomApplyBtn
+          ])
+        ]),
+        el("div", { class: "row", style: { flex: "1", minHeight: "0" } }, [
+          el("label", {}, ["自定义切换顺序（勾选参与 · 上下调整）"]),
+          rotOrderList
+        ]),
+        el("div", { class: "btn-row" }, [rotResetBtn, rotNextNowBtn]),
+        rotStatusEl
+      ]);
+      rotationWinRef = rotationWin;
+      const INTERVAL_PRESETS = [
+        { sec: 15, label: "15秒" },
+        { sec: 30, label: "30秒" },
+        { sec: 60, label: "1分钟" },
+        { sec: 300, label: "5分钟" },
+        { sec: 900, label: "15分钟" },
+        { sec: 3600, label: "1小时" }
+      ];
+      const syncCustomIntervalInputs = (sec) => {
+        if (sec >= 3600 && sec % 3600 === 0) {
+          rotCustomNum.value = String(sec / 3600);
+          rotCustomUnit.value = "3600";
+        } else if (sec >= 60 && sec % 60 === 0) {
+          rotCustomNum.value = String(sec / 60);
+          rotCustomUnit.value = "60";
+        } else {
+          rotCustomNum.value = String(sec);
+          rotCustomUnit.value = "1";
+        }
+      };
+      const updateAutoSwitch = (patch) => {
+        const current = deps.getConfig().autoSwitch;
+        deps.updateConfig({
+          autoSwitch: {
+            ...current,
+            ...patch
+          }
+        });
+        renderRotation();
+      };
+      const renderRotation = () => {
+        const cfgNow = deps.getConfig();
+        const auto = cfgNow.autoSwitch;
+        const lib = deps.getWallpaperLibrary();
+        autoSwitchMainCheck.checked = auto.enabled;
+        rotEnableCheck.checked = auto.enabled;
+        const intervalLabel = formatIntervalLabel(auto.intervalSec);
+        autoSwitchSummaryEl.textContent = auto.enabled ? `运行中 · 每 ${intervalLabel}切换 · ${auto.order.length} 套参与` : `未开启 · 间隔 ${intervalLabel} · ${auto.order.length} 套顺序`;
+        rotIntervalGrid.textContent = "";
+        for (const preset of INTERVAL_PRESETS) {
+          const pill = el(
+            "button",
+            {
+              class: `zen-btn${auto.intervalSec === preset.sec ? " active" : ""}`,
+              onClick: () => {
+                updateAutoSwitch({ intervalSec: preset.sec });
+                syncCustomIntervalInputs(preset.sec);
+                setRotStatus(`切换间隔已设为 ${preset.label}`, "ok");
+              }
+            },
+            [preset.label]
+          );
+          rotIntervalGrid.appendChild(pill);
+        }
+        syncCustomIntervalInputs(auto.intervalSec);
+        rotOrderList.textContent = "";
+        const allThemeIds = Object.keys(THEMES);
+        const disabledThemes = allThemeIds.filter((id) => !auto.order.includes(id));
+        const displayIds = [...auto.order, ...disabledThemes];
+        displayIds.forEach((themeId) => {
+          const theme = THEMES[themeId];
+          const enabledIdx = auto.order.indexOf(themeId);
+          const isIncluded = enabledIdx !== -1;
+          const hasBoundWall = Boolean(
+            lib.themeBindings[themeId] && lib.presets.some((p) => p.id === lib.themeBindings[themeId])
+          );
+          const includeCheck = el("input", { type: "checkbox" });
+          includeCheck.checked = isIncluded;
+          includeCheck.addEventListener("change", () => {
+            if (includeCheck.checked) {
+              if (!auto.order.includes(themeId)) {
+                updateAutoSwitch({ order: [...auto.order, themeId] });
+                setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」加入轮换`, "ok");
+              }
+            } else {
+              if (auto.order.length <= 1) {
+                includeCheck.checked = true;
+                setRotStatus("至少需要保留 1 个主题参与轮换", "err");
+                return;
+              }
+              updateAutoSwitch({ order: auto.order.filter((id) => id !== themeId) });
+              setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」移出轮换`);
+            }
+          });
+          const moveItem = (delta) => {
+            if (enabledIdx === -1) return;
+            const targetIdx = enabledIdx + delta;
+            if (targetIdx < 0 || targetIdx >= auto.order.length) return;
+            const nextOrder = [...auto.order];
+            const [moved] = nextOrder.splice(enabledIdx, 1);
+            nextOrder.splice(targetIdx, 0, moved);
+            updateAutoSwitch({ order: nextOrder });
+            setRotStatus(`已调整「${THEME_FULL_NAMES[themeId]}」至第 ${targetIdx + 1} 位`, "ok");
+          };
+          const upBtn = el(
+            "button",
+            { class: "rot-move", title: "上移", onClick: () => moveItem(-1) },
+            ["↑"]
+          );
+          const downBtn = el(
+            "button",
+            { class: "rot-move", title: "下移", onClick: () => moveItem(1) },
+            ["↓"]
+          );
+          upBtn.disabled = !isIncluded || enabledIdx === 0;
+          downBtn.disabled = !isIncluded || enabledIdx === auto.order.length - 1;
+          const row = el("div", { class: `rotation-item${isIncluded ? "" : " off"}` }, [
+            includeCheck,
+            el("span", { class: "rotation-rank" }, [isIncluded ? `#${enabledIdx + 1}` : "--"]),
+            el("span", { class: "gallery-theme-dot", style: { background: theme.accent } }),
+            el("span", { class: "rotation-item-name" }, [THEME_FULL_NAMES[themeId]]),
+            el("span", { class: "rotation-item-tag" }, [hasBoundWall ? "已配壁纸" : "极光"]),
+            upBtn,
+            downBtn
+          ]);
+          rotOrderList.appendChild(row);
+        });
+      };
+      refreshRotationRef = renderRotation;
+      renderRotation();
+      autoSwitchMainCheck.addEventListener("change", () => {
+        updateAutoSwitch({ enabled: autoSwitchMainCheck.checked });
+      });
+      rotEnableCheck.addEventListener("change", () => {
+        updateAutoSwitch({ enabled: rotEnableCheck.checked });
+        setRotStatus(
+          rotEnableCheck.checked ? `定时轮换已开启（每 ${formatIntervalLabel(deps.getConfig().autoSwitch.intervalSec)}）` : "定时轮换已暂停",
+          rotEnableCheck.checked ? "ok" : "neutral"
+        );
+      });
+      autoSwitchOpenBtn.addEventListener("click", () => {
+        renderRotation();
+        rotationWin.classList.add("open");
+      });
+      closeRotationBtn.addEventListener("click", () => {
+        rotationWin.classList.remove("open");
+      });
+      rotCustomApplyBtn.addEventListener("click", () => {
+        const val = Number(rotCustomNum.value);
+        const unit = Number(rotCustomUnit.value) || 1;
+        if (!Number.isFinite(val) || val <= 0) {
+          setRotStatus("请输入大于 0 的有效时间", "err");
+          return;
+        }
+        const clampedSec = Math.max(
+          CONFIG_LIMITS.autoSwitchIntervalSec.min,
+          Math.min(CONFIG_LIMITS.autoSwitchIntervalSec.max, Math.round(val * unit))
+        );
+        updateAutoSwitch({ intervalSec: clampedSec });
+        setRotStatus(
+          `已应用自定义间隔：${formatIntervalLabel(clampedSec)}（最小 5 秒）`,
+          "ok"
+        );
+      });
+      rotResetBtn.addEventListener("click", () => {
+        updateAutoSwitch({ order: [...DEFAULT_SWITCH_ORDER] });
+        setRotStatus("已恢复默认 5 主题轮换顺序", "ok");
+      });
+      rotNextNowBtn.addEventListener("click", () => {
+        deps.triggerNextThemeNow();
+        renderRotation();
+        setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, "ok");
+      });
       const resetConfigBtn = el(
         "button",
         {
@@ -4548,7 +4948,17 @@ ${CINEMA_EXTRA_RULES}`;
             el("div", { class: "btn-row" }, [presetWallBtn, auroraBgBtn, fileInput]),
             statusEl
           ]),
-          dimSlider.row
+          dimSlider.row,
+          el("div", { class: "row" }, [
+            el("div", { class: "row-inline" }, [
+              el("label", { class: "row-inline", style: { cursor: "pointer", gap: "6px" } }, [
+                autoSwitchMainCheck,
+                "定时自动轮换"
+              ]),
+              autoSwitchOpenBtn
+            ]),
+            autoSwitchSummaryEl
+          ])
         ]),
         layout: el("div", { class: "tab-panel" }, [
           widthSlider.row,
@@ -4597,7 +5007,7 @@ ${CINEMA_EXTRA_RULES}`;
       const footer = el("div", { class: "drawer-footer" }, [
         el("div", { class: "btn-row" }, [resetConfigBtn])
       ]);
-      drawer.append(header, enabledToggle.row, tabBar, tabBody, footer, galleryWin);
+      drawer.append(header, enabledToggle.row, tabBar, tabBody, footer, galleryWin, rotationWin);
       let dragActive = false;
       let dragMoved = false;
       let suppressNextClick = false;
@@ -4653,6 +5063,7 @@ ${CINEMA_EXTRA_RULES}`;
         drawer.classList.toggle("open");
       });
       closeBtn.addEventListener("click", () => {
+        rotationWin.classList.remove("open");
         galleryWin.classList.remove("open");
         drawer.classList.remove("open");
       });
@@ -4671,7 +5082,7 @@ ${CINEMA_EXTRA_RULES}`;
         drawer.classList.toggle("open");
       }
     }
-    return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus };
+    return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus, refreshConfig };
   }
 
   // src/ui/toc.ts
@@ -5195,6 +5606,16 @@ ${CINEMA_EXTRA_RULES}`;
       toc.refresh();
     };
     let libraryReady = Promise.resolve();
+    let autoSwitchTimer = null;
+    let lastAutoSwitchAt = Date.now();
+    const clearAutoSwitchTimer = () => {
+      if (autoSwitchTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(autoSwitchTimer);
+        autoSwitchTimer = null;
+      }
+    };
+    let resetAutoSwitchTimer = () => {
+    };
     const persistLibraryChange = async (nextLib, nextUrl) => {
       wallpaperModified = true;
       galleryState = nextLib;
@@ -5209,26 +5630,63 @@ ${CINEMA_EXTRA_RULES}`;
         via: libRes.ok ? libRes.via : wallRes.via
       };
     };
+    const commitConfigUpdate = (patch, syncPanelUi = false) => {
+      const prevTheme = config.theme;
+      const prevAuto = config.autoSwitch;
+      const prevEnabled = config.enabled;
+      config = sanitizeConfig({ ...config, ...patch });
+      saveConfig(config);
+      const themeChanged = config.theme !== prevTheme;
+      if (themeChanged) {
+        const synced = syncLibraryForTheme(galleryState, config.theme);
+        if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
+          galleryState = synced.library;
+          wallpaperDataUrl = synced.activeUrl;
+          void saveWallpaper(synced.activeUrl);
+          void saveWallpaperLibrary(synced.library);
+        }
+      }
+      applyTheme();
+      if (syncPanelUi) {
+        panel.refreshTheme();
+        panel.refreshConfig();
+      } else if (themeChanged) {
+        panel.refreshWallpaperStatus();
+      }
+      const autoChanged = config.enabled !== prevEnabled || config.autoSwitch.enabled !== prevAuto.enabled || config.autoSwitch.intervalSec !== prevAuto.intervalSec || config.autoSwitch.order.join(",") !== prevAuto.order.join(",");
+      if (themeChanged || autoChanged) {
+        lastAutoSwitchAt = Date.now();
+        resetAutoSwitchTimer();
+      }
+    };
+    const stepAutoSwitch = () => {
+      lastAutoSwitchAt = Date.now();
+      const nextTheme = getNextAutoSwitchTheme(config.theme, config.autoSwitch.order);
+      if (nextTheme) {
+        commitConfigUpdate({ theme: nextTheme }, true);
+      } else {
+        resetAutoSwitchTimer();
+      }
+    };
+    resetAutoSwitchTimer = () => {
+      clearAutoSwitchTimer();
+      if (typeof window === "undefined" || typeof document === "undefined") return;
+      if (!config.enabled || !config.autoSwitch.enabled || document.hidden) return;
+      const canCycle = config.autoSwitch.order.length > 1 || config.autoSwitch.order.length === 1 && config.autoSwitch.order[0] !== config.theme;
+      if (!canCycle) return;
+      const intervalMs = Math.max(5e3, config.autoSwitch.intervalSec * 1e3);
+      const elapsed = Math.max(0, Date.now() - lastAutoSwitchAt);
+      const delayMs = Math.max(200, intervalMs - elapsed);
+      autoSwitchTimer = window.setTimeout(() => {
+        autoSwitchTimer = null;
+        if (typeof document !== "undefined" && document.hidden) return;
+        if (!config.enabled || !config.autoSwitch.enabled) return;
+        stepAutoSwitch();
+      }, delayMs);
+    };
     const panel = createPanelController({
       getConfig: () => config,
-      updateConfig: (patch) => {
-        const prevTheme = config.theme;
-        config = sanitizeConfig({ ...config, ...patch });
-        saveConfig(config);
-        if (patch.theme && patch.theme !== prevTheme) {
-          const synced = syncLibraryForTheme(galleryState, config.theme);
-          if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
-            galleryState = synced.library;
-            wallpaperDataUrl = synced.activeUrl;
-            void saveWallpaper(synced.activeUrl);
-            void saveWallpaperLibrary(synced.library);
-          }
-        }
-        applyTheme();
-        if (patch.theme && patch.theme !== prevTheme) {
-          panel.refreshWallpaperStatus();
-        }
-      },
+      updateConfig: (patch) => commitConfigUpdate(patch, false),
       getWallpaper: () => wallpaperDataUrl,
       getWallpaperLibrary: () => galleryState,
       addWallpaperToLibrary: async (input) => {
@@ -5262,6 +5720,9 @@ ${CINEMA_EXTRA_RULES}`;
         await libraryReady;
         const next = removeWallpaperPreset(galleryState, id);
         return persistLibraryChange(next.library, next.activeUrl);
+      },
+      triggerNextThemeNow: () => {
+        stepAutoSwitch();
       }
     });
     const hydrateLibrary = async () => {
@@ -5295,6 +5756,23 @@ ${CINEMA_EXTRA_RULES}`;
     observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
     observeStreamingState(shouldStreamGlow);
     power.start();
+    resetAutoSwitchTimer();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          clearAutoSwitchTimer();
+          return;
+        }
+        if (config.enabled && config.autoSwitch.enabled) {
+          const intervalMs = Math.max(5e3, config.autoSwitch.intervalSec * 1e3);
+          if (Date.now() - lastAutoSwitchAt >= intervalMs) {
+            stepAutoSwitch();
+          } else {
+            resetAutoSwitchTimer();
+          }
+        }
+      });
+    }
     startTypingFxEngine({
       isEnabled: () => config.enabled && config.typingFx,
       isMouseTrailEnabled: () => config.enabled && config.mouseTrail,

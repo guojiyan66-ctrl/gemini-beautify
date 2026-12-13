@@ -8,6 +8,7 @@ import {
   ZEN_SCHEMES,
 } from '../constants';
 import type {
+  AutoSwitchConfig,
   BeautifyConfig,
   FxPalette,
   StorageBackend,
@@ -44,16 +45,65 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-export function sanitizeConfig(raw: unknown): BeautifyConfig {
+function resolveThemeId(raw: unknown): ThemeId | null {
+  if (typeof raw !== 'string') return null;
+  if (raw in THEMES) return raw as ThemeId;
+  if (raw in LEGACY_THEME_MAP) return LEGACY_THEME_MAP[raw];
+  return null;
+}
+
+export function sanitizeAutoSwitchConfig(raw: unknown): AutoSwitchConfig {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  let theme: ThemeId = DEFAULT_CONFIG.theme;
-  if (typeof input.theme === 'string') {
-    if (input.theme in THEMES) {
-      theme = input.theme as ThemeId;
-    } else if (input.theme in LEGACY_THEME_MAP) {
-      theme = LEGACY_THEME_MAP[input.theme];
+  const rawNum = Number(input.intervalSec);
+  const intervalSec = clamp(
+    Math.round(Number.isFinite(rawNum) ? rawNum : DEFAULT_CONFIG.autoSwitch.intervalSec),
+    CONFIG_LIMITS.autoSwitchIntervalSec.min,
+    CONFIG_LIMITS.autoSwitchIntervalSec.max
+  );
+
+  const rawOrder = Array.isArray(input.order) ? input.order : [];
+  const order: ThemeId[] = [];
+  const seen = new Set<ThemeId>();
+  for (const item of rawOrder) {
+    const resolved = resolveThemeId(item);
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      order.push(resolved);
     }
   }
+
+  return {
+    enabled:
+      typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_CONFIG.autoSwitch.enabled,
+    intervalSec,
+    order: order.length > 0 ? order : [...DEFAULT_CONFIG.autoSwitch.order],
+  };
+}
+
+export function getNextAutoSwitchTheme(currentTheme: ThemeId, order: ThemeId[]): ThemeId | null {
+  if (order.length === 0) return null;
+  const idx = order.indexOf(currentTheme);
+  if (idx === -1) return order[0];
+  const next = order[(idx + 1) % order.length];
+  return next === currentTheme ? null : next;
+}
+
+export function formatIntervalLabel(seconds: number): string {
+  const sec = Math.max(1, Math.round(seconds));
+  if (sec < 60) return `${sec}秒`;
+  if (sec < 3600) {
+    const mins = Math.floor(sec / 60);
+    const remSec = sec % 60;
+    return remSec > 0 ? `${mins}分${remSec}秒` : `${mins}分钟`;
+  }
+  const hrs = Math.floor(sec / 3600);
+  const remMin = Math.floor((sec % 3600) / 60);
+  return remMin > 0 ? `${hrs}小时${remMin}分` : `${hrs}小时`;
+}
+
+export function sanitizeConfig(raw: unknown): BeautifyConfig {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const theme: ThemeId = resolveThemeId(input.theme) ?? DEFAULT_CONFIG.theme;
 
   const numOr = (v: unknown, fallback: number): number => {
     const n = Number(v);
@@ -124,6 +174,7 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       CONFIG_LIMITS.wallpaperDim.min,
       CONFIG_LIMITS.wallpaperDim.max
     ),
+    autoSwitch: sanitizeAutoSwitchConfig(input.autoSwitch),
   };
 }
 

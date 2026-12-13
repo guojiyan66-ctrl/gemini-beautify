@@ -1,6 +1,9 @@
 export {
   clamp,
   sanitizeConfig,
+  sanitizeAutoSwitchConfig,
+  getNextAutoSwitchTheme,
+  formatIntervalLabel,
   sanitizeWallpaperDataUrl,
   sanitizeWallpaperLibrary,
   getActiveWallpaperUrl,

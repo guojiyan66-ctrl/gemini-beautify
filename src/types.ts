@@ -39,6 +39,12 @@ export interface ThemePreset {
   shadow: string;
 }
 
+export interface AutoSwitchConfig {
+  enabled: boolean;
+  intervalSec: number;
+  order: ThemeId[];
+}
+
 export interface BeautifyConfig {
   enabled: boolean;
   theme: ThemeId;
@@ -57,6 +63,7 @@ export interface BeautifyConfig {
   mouseTrail: boolean;
   fxPalette: FxPalette;
   wallpaperDim: number;
+  autoSwitch: AutoSwitchConfig;
 }
 
 export interface WallpaperPreset {

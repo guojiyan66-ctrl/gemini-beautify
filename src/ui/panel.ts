@@ -2,12 +2,13 @@ import {
   APP_VERSION,
   CONFIG_LIMITS,
   DEFAULT_CONFIG,
+  DEFAULT_SWITCH_ORDER,
   FONT_STACK,
   MAX_WALLPAPER_PRESETS,
   UI_HOST_ID,
   ZEN_SCHEMES,
 } from '../constants';
-import { sanitizeWallpaperDataUrl } from '../storage';
+import { formatIntervalLabel, sanitizeWallpaperDataUrl } from '../storage';
 import { THEMES } from '../themes';
 import type {
   BeautifyConfig,
@@ -25,6 +26,7 @@ export interface PanelController {
   toggleDrawer(): void;
   refreshTheme(): void;
   refreshWallpaperStatus(): void;
+  refreshConfig(): void;
 }
 
 export interface PanelDependencies {
@@ -44,6 +46,7 @@ export interface PanelDependencies {
   ): Promise<{ ok: boolean; via: string }>;
   activatePresetWallpaperMode(): Promise<{ ok: boolean; via: string }>;
   removeWallpaperFromLibrary(id: string): Promise<{ ok: boolean; via: string }>;
+  triggerNextThemeNow(): void;
 }
 
 export function createPanelController(deps: PanelDependencies): PanelController {
@@ -51,8 +54,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
   let galleryWinRef: HTMLDivElement | null = null;
+  let rotationWinRef: HTMLDivElement | null = null;
   let statusElRef: HTMLDivElement | null = null;
   let refreshGalleryRef: (() => void) | null = null;
+  let refreshRotationRef: (() => void) | null = null;
+  let syncAllControlsRef: ((nextCfg: BeautifyConfig) => void) | null = null;
   let globalListenersAttached = false;
 
   function attachGlobalCloseListeners(): void {
@@ -62,6 +68,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     window.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
       if (e.key === 'Escape') {
+        if (rotationWinRef?.classList.contains('open')) {
+          rotationWinRef.classList.remove('open');
+          return;
+        }
         if (galleryWinRef?.classList.contains('open')) {
           galleryWinRef.classList.remove('open');
           return;
@@ -80,6 +90,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         if (path.includes(hostEl) || (e.target instanceof Node && hostEl.contains(e.target))) {
           return;
         }
+        rotationWinRef?.classList.remove('open');
         galleryWinRef?.classList.remove('open');
         drawerEl.classList.remove('open');
       },
@@ -109,6 +120,12 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       statusElRef.textContent = getActiveWallpaperLabel();
     }
     refreshGalleryRef?.();
+    refreshRotationRef?.();
+  }
+
+  function refreshConfig(): void {
+    syncAllControlsRef?.(deps.getConfig());
+    refreshWallpaperStatus();
   }
 
   function makeSlider(
@@ -740,7 +757,251 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       opacitySlider.sync();
       fontSlider.sync();
       dimSlider.sync();
+      refreshRotationRef?.();
     };
+    syncAllControlsRef = syncAllControls;
+
+    const autoSwitchMainCheck = el('input', {
+      type: 'checkbox',
+    }) as HTMLInputElement;
+    autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
+
+    const autoSwitchOpenBtn = el('button', { class: 'btn-compact' }, ['顺序与时间']);
+    const autoSwitchSummaryEl = el('div', { class: 'status' });
+
+    const closeRotationBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
+    const rotEnableCheck = el('input', { type: 'checkbox' }) as HTMLInputElement;
+    const rotIntervalGrid = el('div', { class: 'rotation-intervals' });
+    const rotCustomNum = el('input', {
+      type: 'number',
+      min: '1',
+      class: 'rot-num',
+      value: '1',
+    }) as HTMLInputElement;
+    const rotCustomUnit = el('select', { class: 'rot-unit' }, [
+      el('option', { value: '1' }, ['秒']),
+      el('option', { value: '60' }, ['分钟']),
+      el('option', { value: '3600' }, ['小时']),
+    ]) as HTMLSelectElement;
+    const rotCustomApplyBtn = el('button', { class: 'btn-compact' }, ['应用']);
+    const rotOrderList = el('div', { class: 'rotation-list' });
+    const rotResetBtn = el('button', { class: 'btn' }, ['恢复默认顺序']);
+    const rotNextNowBtn = el('button', { class: 'btn btn-accent' }, ['立即切下一套']);
+    const rotStatusEl = el('div', { class: 'status' }, [
+      '开启后按顺序定时切换主题及对应匹配壁纸',
+    ]);
+
+    const setRotStatus = (msg: string, tone: 'neutral' | 'ok' | 'err' = 'neutral') => {
+      rotStatusEl.textContent = msg;
+      rotStatusEl.className = tone === 'neutral' ? 'status' : `status ${tone}`;
+    };
+
+    const rotationWin = el('div', { class: 'rotation-win' }, [
+      el('div', { class: 'header' }, [el('span', { class: 'title' }, ['✦ 自动轮换设置']), closeRotationBtn]),
+      el('label', { class: 'row-inline', style: { cursor: 'pointer', color: 'inherit' } }, [
+        el('span', {}, ['开启定时自动轮换']),
+        rotEnableCheck,
+      ]),
+      el('div', { class: 'row' }, [
+        el('label', {}, ['切换时间间隔']),
+        rotIntervalGrid,
+        el('div', { class: 'rotation-custom' }, [
+          el('span', { class: 'hint' }, ['自定义:']),
+          rotCustomNum,
+          rotCustomUnit,
+          rotCustomApplyBtn,
+        ]),
+      ]),
+      el('div', { class: 'row', style: { flex: '1', minHeight: '0' } }, [
+        el('label', {}, ['自定义切换顺序（勾选参与 · 上下调整）']),
+        rotOrderList,
+      ]),
+      el('div', { class: 'btn-row' }, [rotResetBtn, rotNextNowBtn]),
+      rotStatusEl,
+    ]);
+    rotationWinRef = rotationWin;
+
+    const INTERVAL_PRESETS = [
+      { sec: 15, label: '15秒' },
+      { sec: 30, label: '30秒' },
+      { sec: 60, label: '1分钟' },
+      { sec: 300, label: '5分钟' },
+      { sec: 900, label: '15分钟' },
+      { sec: 3600, label: '1小时' },
+    ];
+
+    const syncCustomIntervalInputs = (sec: number) => {
+      if (sec >= 3600 && sec % 3600 === 0) {
+        rotCustomNum.value = String(sec / 3600);
+        rotCustomUnit.value = '3600';
+      } else if (sec >= 60 && sec % 60 === 0) {
+        rotCustomNum.value = String(sec / 60);
+        rotCustomUnit.value = '60';
+      } else {
+        rotCustomNum.value = String(sec);
+        rotCustomUnit.value = '1';
+      }
+    };
+
+    const updateAutoSwitch = (patch: Partial<BeautifyConfig['autoSwitch']>) => {
+      const current = deps.getConfig().autoSwitch;
+      deps.updateConfig({
+        autoSwitch: {
+          ...current,
+          ...patch,
+        },
+      });
+      renderRotation();
+    };
+
+    const renderRotation = () => {
+      const cfgNow = deps.getConfig();
+      const auto = cfgNow.autoSwitch;
+      const lib = deps.getWallpaperLibrary();
+
+      autoSwitchMainCheck.checked = auto.enabled;
+      rotEnableCheck.checked = auto.enabled;
+      const intervalLabel = formatIntervalLabel(auto.intervalSec);
+      autoSwitchSummaryEl.textContent = auto.enabled
+        ? `运行中 · 每 ${intervalLabel}切换 · ${auto.order.length} 套参与`
+        : `未开启 · 间隔 ${intervalLabel} · ${auto.order.length} 套顺序`;
+
+      rotIntervalGrid.textContent = '';
+      for (const preset of INTERVAL_PRESETS) {
+        const pill = el(
+          'button',
+          {
+            class: `zen-btn${auto.intervalSec === preset.sec ? ' active' : ''}`,
+            onClick: () => {
+              updateAutoSwitch({ intervalSec: preset.sec });
+              syncCustomIntervalInputs(preset.sec);
+              setRotStatus(`切换间隔已设为 ${preset.label}`, 'ok');
+            },
+          },
+          [preset.label]
+        );
+        rotIntervalGrid.appendChild(pill);
+      }
+      syncCustomIntervalInputs(auto.intervalSec);
+
+      rotOrderList.textContent = '';
+      const allThemeIds = Object.keys(THEMES) as ThemeId[];
+      const disabledThemes = allThemeIds.filter((id) => !auto.order.includes(id));
+      const displayIds = [...auto.order, ...disabledThemes];
+
+      displayIds.forEach((themeId) => {
+        const theme = THEMES[themeId];
+        const enabledIdx = auto.order.indexOf(themeId);
+        const isIncluded = enabledIdx !== -1;
+        const hasBoundWall = Boolean(
+          lib.themeBindings[themeId] &&
+            lib.presets.some((p) => p.id === lib.themeBindings[themeId])
+        );
+
+        const includeCheck = el('input', { type: 'checkbox' }) as HTMLInputElement;
+        includeCheck.checked = isIncluded;
+        includeCheck.addEventListener('change', () => {
+          if (includeCheck.checked) {
+            if (!auto.order.includes(themeId)) {
+              updateAutoSwitch({ order: [...auto.order, themeId] });
+              setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」加入轮换`, 'ok');
+            }
+          } else {
+            if (auto.order.length <= 1) {
+              includeCheck.checked = true;
+              setRotStatus('至少需要保留 1 个主题参与轮换', 'err');
+              return;
+            }
+            updateAutoSwitch({ order: auto.order.filter((id) => id !== themeId) });
+            setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」移出轮换`);
+          }
+        });
+
+        const moveItem = (delta: -1 | 1) => {
+          if (enabledIdx === -1) return;
+          const targetIdx = enabledIdx + delta;
+          if (targetIdx < 0 || targetIdx >= auto.order.length) return;
+          const nextOrder = [...auto.order];
+          const [moved] = nextOrder.splice(enabledIdx, 1);
+          nextOrder.splice(targetIdx, 0, moved);
+          updateAutoSwitch({ order: nextOrder });
+          setRotStatus(`已调整「${THEME_FULL_NAMES[themeId]}」至第 ${targetIdx + 1} 位`, 'ok');
+        };
+
+        const upBtn = el(
+          'button',
+          { class: 'rot-move', title: '上移', onClick: () => moveItem(-1) },
+          ['↑']
+        ) as HTMLButtonElement;
+        const downBtn = el(
+          'button',
+          { class: 'rot-move', title: '下移', onClick: () => moveItem(1) },
+          ['↓']
+        ) as HTMLButtonElement;
+        upBtn.disabled = !isIncluded || enabledIdx === 0;
+        downBtn.disabled = !isIncluded || enabledIdx === auto.order.length - 1;
+
+        const row = el('div', { class: `rotation-item${isIncluded ? '' : ' off'}` }, [
+          includeCheck,
+          el('span', { class: 'rotation-rank' }, [isIncluded ? `#${enabledIdx + 1}` : '--']),
+          el('span', { class: 'gallery-theme-dot', style: { background: theme.accent } }),
+          el('span', { class: 'rotation-item-name' }, [THEME_FULL_NAMES[themeId]]),
+          el('span', { class: 'rotation-item-tag' }, [hasBoundWall ? '已配壁纸' : '极光']),
+          upBtn,
+          downBtn,
+        ]);
+        rotOrderList.appendChild(row);
+      });
+    };
+
+    refreshRotationRef = renderRotation;
+    renderRotation();
+
+    autoSwitchMainCheck.addEventListener('change', () => {
+      updateAutoSwitch({ enabled: autoSwitchMainCheck.checked });
+    });
+    rotEnableCheck.addEventListener('change', () => {
+      updateAutoSwitch({ enabled: rotEnableCheck.checked });
+      setRotStatus(
+        rotEnableCheck.checked
+          ? `定时轮换已开启（每 ${formatIntervalLabel(deps.getConfig().autoSwitch.intervalSec)}）`
+          : '定时轮换已暂停',
+        rotEnableCheck.checked ? 'ok' : 'neutral'
+      );
+    });
+    autoSwitchOpenBtn.addEventListener('click', () => {
+      renderRotation();
+      rotationWin.classList.add('open');
+    });
+    closeRotationBtn.addEventListener('click', () => {
+      rotationWin.classList.remove('open');
+    });
+    rotCustomApplyBtn.addEventListener('click', () => {
+      const val = Number(rotCustomNum.value);
+      const unit = Number(rotCustomUnit.value) || 1;
+      if (!Number.isFinite(val) || val <= 0) {
+        setRotStatus('请输入大于 0 的有效时间', 'err');
+        return;
+      }
+      const clampedSec = Math.max(
+        CONFIG_LIMITS.autoSwitchIntervalSec.min,
+        Math.min(CONFIG_LIMITS.autoSwitchIntervalSec.max, Math.round(val * unit))
+      );
+      updateAutoSwitch({ intervalSec: clampedSec });
+      setRotStatus(
+        `已应用自定义间隔：${formatIntervalLabel(clampedSec)}（最小 5 秒）`,
+        'ok'
+      );
+    });
+    rotResetBtn.addEventListener('click', () => {
+      updateAutoSwitch({ order: [...DEFAULT_SWITCH_ORDER] });
+      setRotStatus('已恢复默认 5 主题轮换顺序', 'ok');
+    });
+    rotNextNowBtn.addEventListener('click', () => {
+      deps.triggerNextThemeNow();
+      renderRotation();
+      setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, 'ok');
+    });
 
     const resetConfigBtn = el(
       'button',
@@ -775,6 +1036,16 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           statusEl,
         ]),
         dimSlider.row,
+        el('div', { class: 'row' }, [
+          el('div', { class: 'row-inline' }, [
+            el('label', { class: 'row-inline', style: { cursor: 'pointer', gap: '6px' } }, [
+              autoSwitchMainCheck,
+              '定时自动轮换',
+            ]),
+            autoSwitchOpenBtn,
+          ]),
+          autoSwitchSummaryEl,
+        ]),
       ]),
       layout: el('div', { class: 'tab-panel' }, [
         widthSlider.row,
@@ -828,7 +1099,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       el('div', { class: 'btn-row' }, [resetConfigBtn]),
     ]);
 
-    drawer.append(header, enabledToggle.row, tabBar, tabBody, footer, galleryWin);
+    drawer.append(header, enabledToggle.row, tabBar, tabBody, footer, galleryWin, rotationWin);
 
     let dragActive = false;
     let dragMoved = false;
@@ -891,6 +1162,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       drawer.classList.toggle('open');
     });
     closeBtn.addEventListener('click', () => {
+      rotationWin.classList.remove('open');
       galleryWin.classList.remove('open');
       drawer.classList.remove('open');
     });
@@ -912,5 +1184,5 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     }
   }
 
-  return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus };
+  return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus, refreshConfig };
 }

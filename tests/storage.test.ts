@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, MAX_WALLPAPER_PRESETS } from '../src/constants';
 import {
   bindWallpaperToTheme,
+  formatIntervalLabel,
   getActiveWallpaperUrl,
+  getNextAutoSwitchTheme,
   loadConfigAndMigrateWallpaper,
   removeWallpaperPreset,
+  sanitizeAutoSwitchConfig,
   sanitizeConfig,
   sanitizeWallpaperDataUrl,
   sanitizeWallpaperLibrary,
@@ -244,5 +247,39 @@ describe('wallpaper library management', () => {
     });
     assert.equal(overflow.ok, false);
     if (!overflow.ok) assert.equal(overflow.reason, 'full');
+  });
+});
+
+describe('autoSwitch config & rotation order', () => {
+  it('sanitizes interval bounds, deduplicates custom order, and falls back when empty', () => {
+    const clean = sanitizeAutoSwitchConfig({
+      enabled: true,
+      intervalSec: 2,
+      order: ['cyber-grid', 'woodfish', 'cyber-grid', 'invalid-theme'],
+    });
+    assert.equal(clean.enabled, true);
+    assert.equal(clean.intervalSec, 5);
+    assert.deepEqual(clean.order, ['cyber-grid', 'woodfish']);
+
+    const tooLong = sanitizeAutoSwitchConfig({
+      intervalSec: 999999,
+      order: [],
+    });
+    assert.equal(tooLong.enabled, false);
+    assert.equal(tooLong.intervalSec, 86400);
+    assert.deepEqual(tooLong.order, DEFAULT_CONFIG.autoSwitch.order);
+  });
+
+  it('cycles along custom order and formats Chinese interval labels', () => {
+    const order = ['sakura-twilight', 'cyber-grid', 'woodfish'] as const;
+    assert.equal(getNextAutoSwitchTheme('sakura-twilight', [...order]), 'cyber-grid');
+    assert.equal(getNextAutoSwitchTheme('woodfish', [...order]), 'sakura-twilight');
+    assert.equal(getNextAutoSwitchTheme('emerald-abyss', [...order]), 'sakura-twilight');
+    assert.equal(getNextAutoSwitchTheme('cyber-grid', ['cyber-grid']), null);
+
+    assert.equal(formatIntervalLabel(45), '45秒');
+    assert.equal(formatIntervalLabel(90), '1分30秒');
+    assert.equal(formatIntervalLabel(300), '5分钟');
+    assert.equal(formatIntervalLabel(3600), '1小时');
   });
 });
