@@ -126,6 +126,13 @@ describe('buildThemeCss', () => {
     assert.match(zeroDimCss, /rgba\(248, 245, 238, 0\)/);
     assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
   });
+
+  it('prevents duplicate nested bubble, response card, and input box layers', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG });
+    assert.match(css, /user-query \.query-content:has\(\.user-query-bubble-with-background\)/);
+    assert.match(css, /model-response \.response-container/);
+    assert.match(css, /input-area-v2 :is\(\.input-area, \.text-input-field, \.input-box-wrapper\)/);
+  });
 });
 
 describe('buildPanelCss', () => {

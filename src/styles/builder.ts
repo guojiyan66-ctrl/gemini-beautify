@@ -211,10 +211,10 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       background: transparent !important;
     }
 
-    /* 5. 用户提问气泡（亚克力透光 + 顶部高光） */
+    /* 5. 用户提问气泡（亚克力透光 + 顶部高光，避免外层容器与内层气泡双重叠加） */
     user-query .user-query-bubble-with-background,
-    user-query .query-content,
-    .user-query-bubble-with-background {
+    .user-query-bubble-with-background,
+    user-query .query-content:not(:has(.user-query-bubble-with-background)) {
       background: var(--ga-user-bubble) !important;
       backdrop-filter: ${bubbleGlass} !important;
       -webkit-backdrop-filter: ${bubbleGlass} !important;
@@ -224,10 +224,18 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       color: var(--ga-text) !important;
     }
 
-    /* 6. 模型回复面板（烟熏亚克力 + 编辑级排版） */
+    user-query .query-content:has(.user-query-bubble-with-background) {
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      box-shadow: none !important;
+    }
+
+    /* 6. 模型回复面板（烟熏亚克力 + 编辑级排版，避免外层与内层双框叠加） */
     model-response,
-    generative-ui-response,
-    .response-container {
+    generative-ui-response:not(model-response *),
+    .response-container:not(model-response *):not(generative-ui-response *) {
       background-color: transparent !important;
       background: ${cardSheen}, var(--ga-model-card) !important;
       backdrop-filter: ${cardGlass} !important;
@@ -240,9 +248,21 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
     }
 
+    model-response .response-container,
+    model-response generative-ui-response,
+    generative-ui-response .response-container {
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: none !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      margin-bottom: 0 !important;
+    }
+
     model-response:hover,
-    generative-ui-response:hover,
-    .response-container:hover {
+    generative-ui-response:not(model-response *):hover,
+    .response-container:not(model-response *):not(generative-ui-response *):hover {
       border-color: var(--ga-border-hover) !important;
     }
 
@@ -387,12 +407,12 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       font-variant-ligatures: contextual !important;
     }
 
-    /* 8. 悬浮烟熏玻璃输入坞 */
+    /* 8. 悬浮烟熏玻璃输入坞（避免外层输入坞与内层文本框双框叠加） */
     input-area-v2,
-    input-area,
-    .input-area,
-    .text-input-field,
-    .input-box-wrapper {
+    input-area:not(input-area-v2 *),
+    .input-area:not(input-area-v2 *):not(input-area *),
+    .text-input-field:not(input-area-v2 *):not(input-area *),
+    .input-box-wrapper:not(input-area-v2 *):not(input-area *) {
       background: var(--ga-surface-elevated) !important;
       backdrop-filter: ${inputGlass} !important;
       -webkit-backdrop-filter: ${inputGlass} !important;
@@ -402,9 +422,18 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       transition: border-color 0.22s ease, box-shadow 0.22s ease !important;
     }
 
+    input-area-v2 :is(.input-area, .text-input-field, .input-box-wrapper),
+    input-area :is(.input-area, .text-input-field, .input-box-wrapper) {
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+    }
+
     input-area-v2:focus-within,
-    input-area:focus-within,
-    .text-input-field:focus-within {
+    input-area:not(input-area-v2 *):focus-within,
+    .text-input-field:not(input-area-v2 *):not(input-area *):focus-within {
       border-color: var(--ga-border-glow) !important;
       box-shadow:
         var(--ga-shadow),
