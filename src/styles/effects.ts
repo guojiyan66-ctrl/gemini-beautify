@@ -343,6 +343,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         input-area-v2[${STREAMING_ATTR}="true"]::before,
         input-area[${STREAMING_ATTR}="true"],
         input-area[${STREAMING_ATTR}="true"]::before,
+        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])),
         :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)
       ) {
         animation-play-state: paused !important;

@@ -148,10 +148,14 @@ describe('syncCleanUiVisibility & isTopShareElement', () => {
     assert.equal(isTopShareElement(shareBtn as unknown as Element), true);
     assert.equal(isTopShareElement(protectedShareBtn as unknown as Element), false);
 
+    let fullDomScans = 0;
     const allElements = [wrapper, downloadBtn, shareBtn];
     const mockRoot = {
       querySelectorAll(selector: string) {
-        if (selector === '*') return allElements;
+        if (selector === '*') {
+          fullDomScans += 1;
+          return allElements;
+        }
         if (selector.includes(HIDDEN_ATTR)) {
           return allElements.filter((n) => {
             const val = n.getAttribute?.(HIDDEN_ATTR);
@@ -163,10 +167,12 @@ describe('syncCleanUiVisibility & isTopShareElement', () => {
     } as unknown as ParentNode;
 
     syncCleanUiVisibility(true, mockRoot);
+    assert.equal(fullDomScans, 1);
     assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), DOWNLOAD_APP_HIDDEN_VALUE);
     assert.equal(shareBtn.getAttribute?.(HIDDEN_ATTR), SHARE_HIDDEN_VALUE);
 
     syncCleanUiVisibility(false, mockRoot);
+    assert.equal(fullDomScans, 1);
     assert.equal(wrapper.getAttribute?.(HIDDEN_ATTR), null);
     assert.equal(shareBtn.getAttribute?.(HIDDEN_ATTR), null);
   });

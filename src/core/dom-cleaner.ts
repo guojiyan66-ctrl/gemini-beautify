@@ -182,9 +182,9 @@ function resolveHideTarget(elem: Element): Element {
 const cachedShadowRoots = new Set<ShadowRoot>();
 let shadowScanDirty = true;
 
-function collectRoots(root: ParentNode, forceRescan = false): ParentNode[] {
+function collectRoots(root: ParentNode): ParentNode[] {
   const isDoc = typeof document !== 'undefined' && root === document;
-  if (!isDoc || forceRescan || shadowScanDirty) {
+  if (!isDoc || shadowScanDirty) {
     const roots: ParentNode[] = [root];
     const visited = new Set<ParentNode>([root]);
     const queue: ParentNode[] = [root];
@@ -262,10 +262,19 @@ export function syncCleanUiVisibility(
 ): void {
   if (!root) return;
 
-  const roots = collectRoots(root);
-
   if (!shouldHide) {
-    for (const r of roots) {
+    const isDoc = typeof document !== 'undefined' && root === document;
+    const restoreRoots: ParentNode[] = isDoc ? [root] : [root];
+    if (isDoc) {
+      for (const sr of cachedShadowRoots) {
+        if (sr.host?.isConnected) {
+          restoreRoots.push(sr);
+        } else {
+          cachedShadowRoots.delete(sr);
+        }
+      }
+    }
+    for (const r of restoreRoots) {
       const hiddenNodes = r.querySelectorAll(
         `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`
       );
@@ -274,6 +283,7 @@ export function syncCleanUiVisibility(
     return;
   }
 
+  const roots = collectRoots(root);
   for (const r of roots) {
     const candidates = r.querySelectorAll(CANDIDATE_SELECTOR);
     candidates.forEach((candidate) => {

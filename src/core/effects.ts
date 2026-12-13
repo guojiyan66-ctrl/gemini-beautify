@@ -501,10 +501,15 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       window.cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    lastFrameAt = 0;
     particles.length = 0;
     caretNodes = [];
     streamNodes = [];
     mouseNodes.length = 0;
+    targetCaret = null;
+    visualHead = null;
+    targetStream = null;
+    streamHead = null;
     headGlowAlpha = 0;
     streamGlowAlpha = 0;
     if (ctx && canvas) {
@@ -650,7 +655,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   };
 
   const updateCaret = (target: HTMLElement, burstCount: number) => {
-    if (!options.isEnabled()) return;
+    if (options.shouldPause?.() || !options.isEnabled()) return;
     const pos = getCaretPosition(target);
     if (!pos) return;
 
@@ -677,7 +682,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   };
 
   const updateStreamCaret = (markdownEl: Element) => {
-    if (!options.isEnabled()) return;
+    if (options.shouldPause?.() || !options.isEnabled()) return;
     const pos = findLastTextEndPoint(markdownEl);
     if (!pos) return;
 

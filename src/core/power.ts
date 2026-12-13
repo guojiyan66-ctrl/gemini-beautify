@@ -142,7 +142,13 @@ export function createPowerSaveController(opts?: {
   };
 
   const notifyActivity = (): void => {
-    lastActivityAt = Date.now();
+    const now = Date.now();
+    const wasPaused = latestSnapshot.paused;
+    lastActivityAt = now;
+    if (!wasPaused && now - lastActivityBumpAt < 200) {
+      return;
+    }
+    lastActivityBumpAt = now;
     sync();
   };
 
@@ -156,11 +162,19 @@ export function createPowerSaveController(opts?: {
     }
   };
 
+  const onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && !document.hidden) {
+      blurStartedAt = null;
+      lastActivityAt = Date.now();
+    }
+    sync();
+  };
+
   const start = (): void => {
     if (started || typeof window === 'undefined' || typeof document === 'undefined') return;
     started = true;
 
-    document.addEventListener('visibilitychange', sync);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', () => {
       blurStartedAt = null;
       notifyActivity();

@@ -35,6 +35,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let drawerEl: HTMLDivElement | null = null;
   let statusElRef: HTMLDivElement | null = null;
   let syncAllControlsRef: ((nextCfg: BeautifyConfig) => void) | null = null;
+  let onOpenRefreshRef: (() => void) | null = null;
   let lastActiveZen: ZenPreset = 'clean';
   let globalListenersAttached = false;
 
@@ -524,6 +525,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       preview: '3秒预览测试',
     };
 
+    const POWER_LABELS: Record<string, string> = {
+      active: '正常',
+      'tab-hidden': '后台暂停',
+      'window-blur': '失焦节能',
+      'user-idle': '闲置休眠',
+    };
+
     const refreshDiagnostics = () => {
       const diag = deps.getDiagnostics();
       if (!diag.enabled) {
@@ -532,6 +540,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       } else if (diag.streamingAttrActive) {
         monitorPill.className = 'monitor-pill active';
         monitorPill.textContent = `光效激活 (${REASON_LABELS[diag.streamingReason] ?? diag.streamingReason})`;
+      } else if (diag.powerPaused) {
+        monitorPill.className = 'monitor-pill';
+        monitorPill.textContent = POWER_LABELS[diag.powerReason] ?? '节能暂停';
       } else if (diag.styleInjected) {
         monitorPill.className = 'monitor-pill ok';
         monitorPill.textContent = '监听运行中';
@@ -543,11 +554,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       monitorLine1.textContent = `版本 v${diag.version} · 样式${diag.styleInjected ? `已注入(${diag.styleLength}B)` : '未注入'}`;
       monitorLine2.textContent = `提问 ${diag.queryCount} · 回复 ${diag.responseCount} · 输入坞 ${diag.inputCount} · 代码/公式 ${diag.codeBlockCount}/${diag.mathBlockCount}`;
       const tocText = diag.tocVisible
-        ? `目录条已显示(${diag.queryCount}轮)`
+        ? `目录显示(${diag.queryCount}轮)`
         : diag.tocMounted
-          ? '目录条已挂载(当前0轮对话)'
-          : '目录条未挂载';
-      monitorLine3.textContent = `流式累计触发 ${diag.streamingDetectedCount} 次 · ${tocText}`;
+          ? '目录待命(0轮)'
+          : '目录未挂载';
+      const powerText = diag.powerPaused
+        ? `${POWER_LABELS[diag.powerReason] ?? '休眠'}(0fps)`
+        : `${POWER_LABELS[diag.powerReason] ?? '正常'}(${diag.powerTargetFps}fps)`;
+      monitorLine3.textContent = `流式 ${diag.streamingDetectedCount} 次 · ${tocText} · ${powerText}`;
     };
 
     const previewGlowBtn = el(
@@ -643,6 +657,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     };
 
     refreshDiagnostics();
+    onOpenRefreshRef = () => {
+      if (activeTab === 'effects') {
+        refreshDiagnostics();
+      }
+    };
     if (typeof window.setInterval === 'function') {
       window.setInterval(() => {
         if (drawer.classList.contains('open') && activeTab === 'effects') {
@@ -752,6 +771,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   function toggleDrawer(): void {
     if (drawerEl) {
       drawerEl.classList.toggle('open');
+      if (drawerEl.classList.contains('open')) {
+        onOpenRefreshRef?.();
+      }
       return;
     }
     const host = document.getElementById(UI_HOST_ID);
