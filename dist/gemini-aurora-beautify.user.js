@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.8.4
+// @version      1.9.0
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.8.4" : "1.8.4";
+  var APP_VERSION = true ? "1.9.0" : "1.9.0";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -2322,6 +2322,8 @@
           background-clip: text !important;
           -webkit-text-fill-color: transparent !important;
           color: transparent !important;
+          text-shadow: none !important;
+          filter: drop-shadow(0 1px 1.5px rgba(4, 6, 14, 0.72));
           animation: ga-rainbow-flow 8s linear infinite;
         }
 
@@ -2746,6 +2748,82 @@ ${CINEMA_EXTRA_RULES}`;
       baseLayer
     ].join(", ");
   }
+  function buildDocumentCardCss(cardGlass, cardSheen, cardShadow) {
+    const scope = ":is(model-response, generative-ui-response, .response-container, message-content:not(user-query *))";
+    const cardSelector = ':is(.chip-lr, [class*="immersive-entry"], [class*="attachment-card"])';
+    const safeParentGuard = ":not(.markdown):not(message-content):not(model-response):not(generative-ui-response):not(.response-container)";
+    return `
+    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修 */
+    ${scope} ${safeParentGuard}:has(> ${cardSelector}) {
+      max-width: 100% !important;
+      width: auto !important;
+    }
+
+    ${scope} ${safeParentGuard}:has(> ${cardSelector} + ${cardSelector}) {
+      display: flex !important;
+      flex-wrap: wrap !important;
+      gap: 12px !important;
+      align-items: stretch !important;
+      margin: 14px 0 !important;
+    }
+
+    ${scope} ${cardSelector} {
+      background-color: transparent !important;
+      background: ${cardSheen}, var(--ga-surface-elevated) !important;
+      backdrop-filter: ${cardGlass} !important;
+      -webkit-backdrop-filter: ${cardGlass} !important;
+      border: 1px solid var(--ga-border) !important;
+      border-radius: 16px !important;
+      box-shadow: ${cardShadow}, var(--ga-specular) !important;
+      color: var(--ga-text) !important;
+      width: auto !important;
+      min-width: min(340px, 100%) !important;
+      max-width: min(620px, 100%) !important;
+      height: auto !important;
+      min-height: 68px !important;
+      padding: 12px 16px !important;
+      margin: 14px 0 !important;
+      align-items: center !important;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease !important;
+    }
+
+    ${scope} ${safeParentGuard}:has(> ${cardSelector} + ${cardSelector}) > ${cardSelector} {
+      margin: 0 !important;
+      flex: 1 1 320px !important;
+    }
+
+    ${scope} ${cardSelector}:hover {
+      border-color: var(--ga-border-glow) !important;
+      box-shadow: ${cardShadow}, var(--ga-specular), 0 0 20px -6px var(--ga-border-glow) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    ${scope} ${cardSelector} :is(div, span, p, a):not(button):not(button *):not([role="button"]):not([role="button"] *):not([class*="icon"]) {
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: unset !important;
+      word-break: break-word !important;
+      line-height: 1.45 !important;
+      max-width: 100% !important;
+    }
+
+    ${scope} ${cardSelector} :is(button, [role="button"]) {
+      background: rgba(255, 255, 255, 0.08) !important;
+      border: 1px solid var(--ga-border-hover) !important;
+      border-radius: 999px !important;
+      color: var(--ga-accent) !important;
+      font-weight: 600 !important;
+      white-space: nowrap !important;
+      transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease !important;
+    }
+
+    ${scope} ${cardSelector} :is(button, [role="button"]):hover {
+      background: var(--ga-inline-code-bg) !important;
+      border-color: var(--ga-accent) !important;
+      box-shadow: 0 0 14px -4px var(--ga-border-glow) !important;
+    }
+  `;
+  }
   function buildCodeAndMathCss(codeGlass) {
     return `
     /* 行内代码青色微光胶囊与按键徽章 */
@@ -3045,6 +3123,7 @@ ${CINEMA_EXTRA_RULES}`;
     const tableHoverBg = "rgba(255, 255, 255, 0.025)";
     const scrollThumb = "rgba(150, 165, 190, 0.26)";
     const scrollThumbHover = "rgba(150, 165, 190, 0.48)";
+    const docCardRules = buildDocumentCardCss(cardGlass, cardSheen, cardShadow);
     const codeMathRules = cfg.codeMathPolish !== false ? buildCodeAndMathCss(codeGlass) : "";
     const zenRules = buildZenCss(cfg.zenPreset);
     const effectsRules = buildEffectsCss(cfg);
@@ -3232,6 +3311,7 @@ ${CINEMA_EXTRA_RULES}`;
       font-size: var(--ga-font-size) !important;
       line-height: var(--ga-line-height) !important;
       color: var(--ga-text) !important;
+      text-shadow: 0 1px 2px rgba(4, 6, 14, 0.52);
     }
 
     :is(message-content, .markdown, .query-text),
@@ -3339,6 +3419,7 @@ ${CINEMA_EXTRA_RULES}`;
       background: ${tableHoverBg} !important;
     }
 
+    ${docCardRules}
     ${codeMathRules}
 
     /* 8. 悬浮烟熏玻璃输入坞（避免外层输入坞与内层文本框双框叠加） */
@@ -3454,6 +3535,8 @@ ${CINEMA_EXTRA_RULES}`;
       .markdown .math-block,
       message-content .math-block,
       .markdown > .katex-display,
+      .chip-lr,
+      .chip-lr :is(button, [role="button"]),
       suggestion-chip,
       input-area-v2,
       input-area,

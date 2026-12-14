@@ -119,6 +119,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           background-clip: text !important;
           -webkit-text-fill-color: transparent !important;
           color: transparent !important;
+          text-shadow: none !important;
+          filter: drop-shadow(0 1px 1.5px rgba(4, 6, 14, 0.72));
           animation: ga-rainbow-flow 8s linear infinite;
         }
 

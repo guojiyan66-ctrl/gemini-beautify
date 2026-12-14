@@ -200,6 +200,17 @@ describe('buildThemeCss', () => {
     const monoCss = buildThemeCss({ ...DEFAULT_CONFIG, fontPreset: 'mono' });
     assert.match(monoCss, /--ga-reading-font:\s*"Cascadia Code"/);
   });
+
+  it('refines in-chat document cards with glass surface, wider title wrapping, multi-card flex, and text contrast', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, rainbowText: true });
+    assert.match(css, /\.chip-lr/);
+    assert.match(css, /max-width:\s*min\(620px, 100%\) !important;/);
+    assert.match(css, /white-space:\s*normal !important;/);
+    assert.match(css, /:has\(>\s*:is\(\.chip-lr[\s\S]*\+\s*:is\(\.chip-lr/);
+    assert.match(css, /display:\s*flex !important;\s*flex-wrap:\s*wrap !important;/);
+    assert.match(css, /filter:\s*drop-shadow\(0 1px 1\.5px rgba\(4, 6, 14, 0\.72\)\);/);
+    assert.match(css, /text-shadow:\s*0 1px 2px rgba\(4, 6, 14, 0\.52\);/);
+  });
 });
 
 describe('buildPanelCss', () => {
