@@ -27,17 +27,17 @@ function buildWallpaperBackdrop(
     return baseLayer;
   }
 
-  // 主题色融合光晕 + 中央温和护眼、边缘聚光压暗的电影感暗角，避免全屏纯黑发灰
-  const accentAlpha = Math.min(0.24, dimAlpha * 0.34);
-  const secondaryAlpha = Math.min(0.22, dimAlpha * 0.3);
-  const centerAlpha = dimAlpha * 0.42;
-  const midAlpha = dimAlpha * 0.72;
-  const edgeAlpha = Math.min(0.95, dimAlpha * 1.18);
+  // 中央透亮、四周聚光压暗的电影感暗角（先压暗再叠主题色柔光融合）
+  const accentAlpha = Math.min(0.28, dimAlpha * 0.36);
+  const secondaryAlpha = Math.min(0.26, dimAlpha * 0.32);
+  const centerAlpha = Math.round(dimAlpha * 0.1 * 1000) / 1000;
+  const midAlpha = Math.round(dimAlpha * 0.56 * 1000) / 1000;
+  const edgeAlpha = Math.min(0.96, Math.round(dimAlpha * 1.18 * 1000) / 1000);
 
   return [
-    `radial-gradient(62% 52% at 14% 16%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 66%)`,
-    `radial-gradient(58% 50% at 86% 84%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 68%)`,
-    `radial-gradient(ellipse 84% 76% at 50% 46%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, midAlpha)} 58%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
+    `radial-gradient(ellipse 58% 54% at 50% 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
+    `radial-gradient(54% 46% at 18% 22%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 64%)`,
+    `radial-gradient(52% 46% at 82% 78%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 66%)`,
     baseLayer,
   ].join(', ');
 }
@@ -74,7 +74,7 @@ export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): s
       inset: 0 !important;
       z-index: -1 !important;
       pointer-events: none !important;
-      contain: strict !important;
+      contain: layout paint style !important;
       transform: translateZ(0) !important;
       background: ${backdropRule} !important;
       ${backdropSizeRule}

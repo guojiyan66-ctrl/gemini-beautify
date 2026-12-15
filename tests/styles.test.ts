@@ -115,9 +115,9 @@ describe('buildThemeCss', () => {
       'data:image/webp;base64,AAAA'
     );
     assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
-    assert.match(css, /radial-gradient\(ellipse 84% 76% at 50% 46%, rgba\(17, 13, 31, 0\.126\) 0%, rgba\(17, 13, 31, 0\.216\) 58%, rgba\(17, 13, 31, 0\.354\) 100%\)/);
-    assert.match(css, /rgba\(251, 191, 36, 0\.102\)/);
-    assert.match(css, /rgba\(244, 114, 182, 0\.09\)/);
+    assert.match(css, /radial-gradient\(ellipse 58% 54% at 50% 48%, rgba\(17, 13, 31, 0\.03\) 0%, rgba\(17, 13, 31, 0\.03\) 28%, rgba\(17, 13, 31, 0\.168\) 66%, rgba\(17, 13, 31, 0\.354\) 100%\)/);
+    assert.match(css, /rgba\(251, 191, 36, 0\.108\)/);
+    assert.match(css, /rgba\(244, 114, 182, 0\.096\)/);
   });
 
   it('respects zero blurPx, zero wallpaperDim, rejects unsafe wallpaper URLs, and keeps excluded elements visible', () => {
@@ -220,7 +220,7 @@ describe('buildThemeCss', () => {
       'data:image/webp;base64,BBBB'
     );
     assert.match(wallCss, /#gemini-aurora-beautify-bg/);
-    assert.match(wallCss, /contain:\s*strict !important;/);
+    assert.match(wallCss, /contain:\s*layout paint style !important;/);
     assert.match(wallCss, /transform:\s*translateZ\(0\) !important;/);
     assert.match(wallCss, /url\("data:image\/webp;base64,BBBB"\)/);
 
