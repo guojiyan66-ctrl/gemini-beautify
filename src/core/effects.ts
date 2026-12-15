@@ -41,6 +41,7 @@ interface Particle {
 export interface TypingFxOptions {
   isEnabled: () => boolean;
   isMouseTrailEnabled: () => boolean;
+  isPerformanceMode?: () => boolean;
   getPalette: () => FxPalette;
   shouldPause?: () => boolean;
   getFrameIntervalMs?: () => number;
@@ -285,9 +286,11 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   let streamScanPending = false;
   let latestMutatedMarkdown: Element | null = null;
 
+  let currentDpr = 1;
   const resizeCanvas = () => {
     if (!canvas) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = options.isPerformanceMode?.() ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+    currentDpr = dpr;
     const w = window.innerWidth;
     const h = window.innerHeight;
     canvas.width = Math.max(1, Math.floor(w * dpr));
@@ -353,9 +356,9 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     const first = nodes[0];
     const last = nodes[nodes.length - 1];
     const style = buildStrokeStyle(context, first.x, first.y, last.x, last.y, colors, idxOffset);
-    const glowColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
 
     context.save();
+    context.shadowBlur = 0;
     context.beginPath();
     for (let i = 0; i < nodes.length; i += 1) {
       const t = i / (nodes.length - 1);
@@ -372,22 +375,24 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
     context.closePath();
 
-    context.globalAlpha = Math.min(0.82, last.alpha * 0.85);
+    context.globalAlpha = Math.min(0.68, last.alpha * 0.72);
     context.fillStyle = style;
-    context.shadowColor = glowColor;
-    context.shadowBlur = 14;
     context.fill();
 
-    // Bright core spine
+    // Soft outer halo + crisp bright core spine (zero GPU shadowBlur cost)
     context.beginPath();
     for (let i = 0; i < nodes.length; i += 1) {
       if (i === 0) context.moveTo(nodes[i].x, nodes[i].y);
       else context.lineTo(nodes[i].x, nodes[i].y);
     }
     context.strokeStyle = style;
-    context.lineWidth = 3.0;
     context.lineCap = 'round';
     context.lineJoin = 'round';
+    context.lineWidth = 7.2;
+    context.globalAlpha = Math.min(0.24, last.alpha * 0.25);
+    context.stroke();
+
+    context.lineWidth = 2.8;
     context.globalAlpha = Math.min(0.96, last.alpha);
     context.stroke();
     context.restore();
@@ -405,12 +410,19 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     const halfH = Math.max(7, head.height * 0.48);
 
     context.save();
-    context.globalAlpha = alpha;
+    context.shadowBlur = 0;
     context.strokeStyle = headColor;
-    context.lineWidth = 2.8;
     context.lineCap = 'round';
-    context.shadowColor = headColor;
-    context.shadowBlur = 14;
+
+    context.globalAlpha = alpha * 0.28;
+    context.lineWidth = 8;
+    context.beginPath();
+    context.moveTo(head.x, head.y - halfH);
+    context.lineTo(head.x, head.y + halfH);
+    context.stroke();
+
+    context.globalAlpha = alpha;
+    context.lineWidth = 2.6;
     context.beginPath();
     context.moveTo(head.x, head.y - halfH);
     context.lineTo(head.x, head.y + halfH);
@@ -524,7 +536,8 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       return;
     }
 
-    const minInterval = options.getFrameIntervalMs?.() ?? 15;
+    const perfMode = Boolean(options.isPerformanceMode?.());
+    const minInterval = Math.max(perfMode ? 32 : 0, options.getFrameIntervalMs?.() ?? 15);
     if (minInterval <= 0) {
       clearFxAndStop();
       return;
@@ -537,6 +550,10 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
 
     const context = ensureCanvas();
     if (!context || !canvas) return;
+    const targetDpr = perfMode ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+    if (Math.abs(targetDpr - currentDpr) > 0.05) {
+      resizeCanvas();
+    }
 
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -578,10 +595,10 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
     drawMouseRibbon(context, colors);
 
-    // 4. Particle sparks (single save/restore across all active particles)
+    // 4. Particle sparks (zero shadowBlur double-pass halo + core)
     if (particles.length > 0) {
       context.save();
-      context.shadowBlur = 6;
+      context.shadowBlur = 0;
       for (let i = particles.length - 1; i >= 0; i -= 1) {
         const p = particles[i];
         p.x += p.vx;
@@ -593,9 +610,14 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
           particles.splice(i, 1);
           continue;
         }
-        context.globalAlpha = p.alpha;
         context.fillStyle = p.color;
-        context.shadowColor = p.color;
+        if (!perfMode) {
+          context.globalAlpha = p.alpha * 0.24;
+          context.beginPath();
+          context.arc(p.x, p.y, p.radius * 2.1, 0, Math.PI * 2);
+          context.fill();
+        }
+        context.globalAlpha = p.alpha;
         context.beginPath();
         context.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
         context.fill();
@@ -635,7 +657,11 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
 
   const spawnBurst = (x: number, y: number, count: number) => {
     const colors = pickFxColors(options.getPalette());
-    for (let i = 0; i < count; i += 1) {
+    const effectiveCount = options.isPerformanceMode?.()
+      ? Math.max(2, Math.floor(count / 2))
+      : count;
+    const maxParticles = options.isPerformanceMode?.() ? 70 : 160;
+    for (let i = 0; i < effectiveCount; i += 1) {
       const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
       const speed = 0.7 + Math.random() * 1.9;
       particles.push({
@@ -649,8 +675,8 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
         decay: 0.028 + Math.random() * 0.02,
       });
     }
-    if (particles.length > 160) {
-      particles.splice(0, particles.length - 160);
+    if (particles.length > maxParticles) {
+      particles.splice(0, particles.length - maxParticles);
     }
   };
 
@@ -707,6 +733,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   document.addEventListener(
     'input',
     (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
         updateCaret(raw, 7);
@@ -718,6 +745,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   document.addEventListener(
     'compositionupdate',
     (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
         updateCaret(raw, 3);
@@ -729,6 +757,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   document.addEventListener(
     'selectionchange',
     () => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
       const active = getDeepActiveElement();
       if (isComposerElement(active)) {
         updateCaret(active, 0);
@@ -740,6 +769,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   document.addEventListener(
     'keyup',
     (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (
         isComposerElement(raw) &&
@@ -759,6 +789,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   document.addEventListener(
     'mouseup',
     (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
         setTimeout(() => updateCaret(raw, 0), 0);
@@ -771,12 +802,13 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     'pointermove',
     (e) => {
       if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
+      const maxMouseNodes = options.isPerformanceMode?.() ? 14 : 24;
       const last = mouseNodes[mouseNodes.length - 1];
       if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 3) {
         return;
       }
       mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
-      if (mouseNodes.length > 24) {
+      if (mouseNodes.length > maxMouseNodes) {
         mouseNodes.shift();
       }
       colorCycleIdx = (colorCycleIdx + 1) % 12;
@@ -789,21 +821,19 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   const attachStreamObserver = () => {
     if (!document.body) return;
     const observer = new MutationObserver((mutations) => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
+      if (streamScanPending || options.shouldPause?.() || !options.isEnabled()) return;
       for (const m of mutations) {
         const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
         const md = targetEl?.closest('model-response .markdown, generative-ui-response .markdown');
         if (md) {
           latestMutatedMarkdown = md;
-          if (!streamScanPending) {
-            streamScanPending = true;
-            window.requestAnimationFrame(() => {
-              streamScanPending = false;
-              if (latestMutatedMarkdown) {
-                updateStreamCaret(latestMutatedMarkdown);
-              }
-            });
-          }
+          streamScanPending = true;
+          window.requestAnimationFrame(() => {
+            streamScanPending = false;
+            if (latestMutatedMarkdown) {
+              updateStreamCaret(latestMutatedMarkdown);
+            }
+          });
           break;
         }
       }

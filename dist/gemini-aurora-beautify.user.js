@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.0
+// @version      1.9.1
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.0" : "1.9.0";
+  var APP_VERSION = true ? "1.9.1" : "1.9.1";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -43,11 +43,15 @@
   var WALLPAPER_STORAGE_KEY = "gemini_aurora_beautify_wallpaper_v1";
   var GALLERY_STORAGE_KEY = "gemini_aurora_beautify_gallery_v1";
   var STYLE_ELEMENT_ID = "gemini-aurora-beautify-style";
+  var WALLPAPER_STYLE_ID = "gemini-aurora-beautify-wallpaper";
+  var BG_LAYER_ID = "gemini-aurora-beautify-bg";
   var UI_HOST_ID = "gemini-aurora-beautify-ui";
   var TOC_HOST_ID = "gemini-aurora-beautify-toc";
   var STREAMING_ATTR = "data-ga-streaming";
+  var LATEST_RESPONSE_ATTR = "data-ga-latest-resp";
   var TOC_FLASH_ATTR = "data-ga-toc-flash";
   var POWER_SAVE_ATTR = "data-ga-paused";
+  var SCROLLING_ATTR = "data-ga-scrolling";
   var IDB_NAME = "gemini_aurora_beautify_db";
   var IDB_STORE = "assets";
   var IDB_WALLPAPER_KEY = "wallpaper";
@@ -75,6 +79,7 @@
     codeMathPolish: true,
     streamingGlow: true,
     miniToc: true,
+    performanceMode: false,
     fabTopPct: 50,
     fontPreset: "sans",
     lineHeight: 1.75,
@@ -118,11 +123,11 @@
   };
 
   // src/core/injector.ts
-  function injectStyle(cssText) {
-    let el2 = document.getElementById(STYLE_ELEMENT_ID);
+  function injectStyleById(elementId, cssText) {
+    let el2 = document.getElementById(elementId);
     if (!el2) {
       el2 = document.createElement("style");
-      el2.id = STYLE_ELEMENT_ID;
+      el2.id = elementId;
       el2.type = "text/css";
       const parent = document.head || document.documentElement;
       if (parent) {
@@ -136,16 +141,37 @@
       el2.textContent = cssText;
     }
   }
+  function injectStyle(cssText) {
+    injectStyleById(STYLE_ELEMENT_ID, cssText);
+  }
+  function injectWallpaperStyle(cssText) {
+    injectStyleById(WALLPAPER_STYLE_ID, cssText);
+  }
+  function ensureBackgroundLayer(enabled) {
+    if (!document.body) return;
+    let bg = document.getElementById(BG_LAYER_ID);
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = BG_LAYER_ID;
+      bg.setAttribute("aria-hidden", "true");
+      document.body.appendChild(bg);
+    }
+    if (!enabled) {
+      bg.style.display = "none";
+    } else if (bg.style.display === "none") {
+      bg.style.removeProperty("display");
+    }
+  }
   function observeDomIntegrity(onEnsureStyle, onEnsureUi) {
     let observedHead = null;
     let observedBody = null;
     const headObserver = new MutationObserver(() => {
-      if (!document.getElementById(STYLE_ELEMENT_ID)) {
+      if (!document.getElementById(STYLE_ELEMENT_ID) || !document.getElementById(WALLPAPER_STYLE_ID)) {
         onEnsureStyle();
       }
     });
     const bodyObserver = new MutationObserver(() => {
-      if (!document.getElementById(UI_HOST_ID) || !document.getElementById(TOC_HOST_ID)) {
+      if (!document.getElementById(UI_HOST_ID) || !document.getElementById(TOC_HOST_ID) || !document.getElementById(BG_LAYER_ID)) {
         onEnsureUi();
       }
     });
@@ -177,7 +203,7 @@
         syncHeadObserver();
         if (document.body && document.body !== observedBody) {
           attachBodyObserver();
-        } else if (!document.getElementById(STYLE_ELEMENT_ID)) {
+        } else if (!document.getElementById(STYLE_ELEMENT_ID) || !document.getElementById(WALLPAPER_STYLE_ID)) {
           onEnsureStyle();
         }
       });
@@ -332,6 +358,7 @@
   }
   var cachedShadowRoots = /* @__PURE__ */ new Set();
   var shadowScanDirty = true;
+  var lastShadowScanAt = 0;
   function collectRoots(root) {
     const isDoc = typeof document !== "undefined" && root === document;
     if (!isDoc || shadowScanDirty) {
@@ -340,6 +367,7 @@
       const queue = [root];
       if (isDoc) {
         cachedShadowRoots.clear();
+        lastShadowScanAt = Date.now();
       }
       while (queue.length > 0) {
         const current = queue.shift();
@@ -467,53 +495,66 @@
     });
   }
   function observeDomCleanup(shouldHide, shouldGlowConv = () => true) {
-    let scheduled = false;
-    const runAllSync = () => {
-      if (!shouldHide() && !shouldGlowConv()) return;
-      syncCleanUiVisibility(shouldHide());
-      syncActiveConversationTag(shouldGlowConv());
-    };
-    const scheduleSync = () => {
-      if (scheduled) return;
-      scheduled = true;
-      const run = () => {
-        scheduled = false;
-        runAllSync();
-      };
-      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(run);
-      } else {
-        setTimeout(run, 100);
+    let syncTimer = null;
+    let lastPathname = typeof window !== "undefined" ? window.location.pathname : "";
+    let convTagDirty = true;
+    const runAllSync = (forceConv = false) => {
+      const hideOn = shouldHide();
+      const convOn = shouldGlowConv();
+      if (!hideOn && !convOn) return;
+      if (hideOn) {
+        syncCleanUiVisibility(true);
+      }
+      const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+      if (convOn && (forceConv || convTagDirty || currentPath !== lastPathname)) {
+        lastPathname = currentPath;
+        convTagDirty = false;
+        syncActiveConversationTag(true);
       }
     };
+    const scheduleSync = () => {
+      if (syncTimer !== null) return;
+      syncTimer = window.setTimeout(() => {
+        syncTimer = null;
+        runAllSync(false);
+      }, 180);
+    };
     const runStaggeredSync = () => {
+      convTagDirty = true;
       scheduleSync();
-      setTimeout(runAllSync, 300);
-      setTimeout(runAllSync, 1e3);
-      setTimeout(runAllSync, 2500);
+      setTimeout(() => runAllSync(true), 400);
+      setTimeout(() => runAllSync(true), 1500);
     };
     const startObserver = () => {
       runStaggeredSync();
       if (!document.body) return;
       const observer = new MutationObserver((mutations) => {
         if (!shouldHide() && !shouldGlowConv()) return;
+        let shouldSchedule = false;
         for (const m of mutations) {
           if (m.type === "childList" && m.addedNodes.length === 0) continue;
-          if (m.target instanceof Element && m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container`)) {
+          if (m.target instanceof Element && m.target.closest(
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container`
+          )) {
             continue;
           }
-          if (m.type === "childList" && m.addedNodes.length > 0) {
+          if (m.target instanceof Element && m.target.closest("bard-sidenav, mat-sidenav")) {
+            convTagDirty = true;
+          }
+          if (m.type === "childList" && m.addedNodes.length > 0 && Date.now() - lastShadowScanAt >= 2500) {
             shadowScanDirty = true;
           }
+          shouldSchedule = true;
+        }
+        if (shouldSchedule) {
           scheduleSync();
-          break;
         }
       });
       observer.observe(document.body, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["aria-label", "title", "class"]
+        attributeFilter: ["aria-label", "title"]
       });
       window.addEventListener("popstate", runStaggeredSync);
       window.addEventListener(
@@ -524,7 +565,8 @@
           if (target instanceof Element && target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query`)) {
             return;
           }
-          setTimeout(runAllSync, 120);
+          convTagDirty = true;
+          setTimeout(() => runAllSync(true), 180);
         },
         true
       );
@@ -733,9 +775,11 @@
     let colorCycleIdx = 0;
     let streamScanPending = false;
     let latestMutatedMarkdown = null;
+    let currentDpr = 1;
     const resizeCanvas = () => {
       if (!canvas) return;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = options.isPerformanceMode?.() ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+      currentDpr = dpr;
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = Math.max(1, Math.floor(w * dpr));
@@ -784,8 +828,8 @@
       const first = nodes[0];
       const last = nodes[nodes.length - 1];
       const style = buildStrokeStyle(context, first.x, first.y, last.x, last.y, colors, idxOffset);
-      const glowColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
       context.save();
+      context.shadowBlur = 0;
       context.beginPath();
       for (let i = 0; i < nodes.length; i += 1) {
         const t = i / (nodes.length - 1);
@@ -801,10 +845,8 @@
         context.lineTo(nodes[i].x, py);
       }
       context.closePath();
-      context.globalAlpha = Math.min(0.82, last.alpha * 0.85);
+      context.globalAlpha = Math.min(0.68, last.alpha * 0.72);
       context.fillStyle = style;
-      context.shadowColor = glowColor;
-      context.shadowBlur = 14;
       context.fill();
       context.beginPath();
       for (let i = 0; i < nodes.length; i += 1) {
@@ -812,9 +854,12 @@
         else context.lineTo(nodes[i].x, nodes[i].y);
       }
       context.strokeStyle = style;
-      context.lineWidth = 3;
       context.lineCap = "round";
       context.lineJoin = "round";
+      context.lineWidth = 7.2;
+      context.globalAlpha = Math.min(0.24, last.alpha * 0.25);
+      context.stroke();
+      context.lineWidth = 2.8;
       context.globalAlpha = Math.min(0.96, last.alpha);
       context.stroke();
       context.restore();
@@ -824,12 +869,17 @@
       const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
       const halfH = Math.max(7, head.height * 0.48);
       context.save();
-      context.globalAlpha = alpha;
+      context.shadowBlur = 0;
       context.strokeStyle = headColor;
-      context.lineWidth = 2.8;
       context.lineCap = "round";
-      context.shadowColor = headColor;
-      context.shadowBlur = 14;
+      context.globalAlpha = alpha * 0.28;
+      context.lineWidth = 8;
+      context.beginPath();
+      context.moveTo(head.x, head.y - halfH);
+      context.lineTo(head.x, head.y + halfH);
+      context.stroke();
+      context.globalAlpha = alpha;
+      context.lineWidth = 2.6;
       context.beginPath();
       context.moveTo(head.x, head.y - halfH);
       context.lineTo(head.x, head.y + halfH);
@@ -925,7 +975,8 @@
         clearFxAndStop();
         return;
       }
-      const minInterval = options.getFrameIntervalMs?.() ?? 15;
+      const perfMode = Boolean(options.isPerformanceMode?.());
+      const minInterval = Math.max(perfMode ? 32 : 0, options.getFrameIntervalMs?.() ?? 15);
       if (minInterval <= 0) {
         clearFxAndStop();
         return;
@@ -937,6 +988,10 @@
       lastFrameAt = now;
       const context = ensureCanvas();
       if (!context || !canvas) return;
+      const targetDpr = perfMode ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+      if (Math.abs(targetDpr - currentDpr) > 0.05) {
+        resizeCanvas();
+      }
       const w = window.innerWidth;
       const h = window.innerHeight;
       context.clearRect(0, 0, w, h);
@@ -971,7 +1026,7 @@
       drawMouseRibbon(context, colors);
       if (particles.length > 0) {
         context.save();
-        context.shadowBlur = 6;
+        context.shadowBlur = 0;
         for (let i = particles.length - 1; i >= 0; i -= 1) {
           const p = particles[i];
           p.x += p.vx;
@@ -983,9 +1038,14 @@
             particles.splice(i, 1);
             continue;
           }
-          context.globalAlpha = p.alpha;
           context.fillStyle = p.color;
-          context.shadowColor = p.color;
+          if (!perfMode) {
+            context.globalAlpha = p.alpha * 0.24;
+            context.beginPath();
+            context.arc(p.x, p.y, p.radius * 2.1, 0, Math.PI * 2);
+            context.fill();
+          }
+          context.globalAlpha = p.alpha;
           context.beginPath();
           context.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
           context.fill();
@@ -1012,7 +1072,9 @@
     }
     const spawnBurst = (x, y, count) => {
       const colors = pickFxColors(options.getPalette());
-      for (let i = 0; i < count; i += 1) {
+      const effectiveCount = options.isPerformanceMode?.() ? Math.max(2, Math.floor(count / 2)) : count;
+      const maxParticles = options.isPerformanceMode?.() ? 70 : 160;
+      for (let i = 0; i < effectiveCount; i += 1) {
         const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
         const speed = 0.7 + Math.random() * 1.9;
         particles.push({
@@ -1026,8 +1088,8 @@
           decay: 0.028 + Math.random() * 0.02
         });
       }
-      if (particles.length > 160) {
-        particles.splice(0, particles.length - 160);
+      if (particles.length > maxParticles) {
+        particles.splice(0, particles.length - maxParticles);
       }
     };
     const updateCaret = (target, burstCount) => {
@@ -1077,6 +1139,7 @@
     document.addEventListener(
       "input",
       (e) => {
+        if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
           updateCaret(raw, 7);
@@ -1087,6 +1150,7 @@
     document.addEventListener(
       "compositionupdate",
       (e) => {
+        if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
           updateCaret(raw, 3);
@@ -1097,6 +1161,7 @@
     document.addEventListener(
       "selectionchange",
       () => {
+        if (options.shouldPause?.() || !options.isEnabled()) return;
         const active = getDeepActiveElement();
         if (isComposerElement(active)) {
           updateCaret(active, 0);
@@ -1107,6 +1172,7 @@
     document.addEventListener(
       "keyup",
       (e) => {
+        if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw) && (e.key.startsWith("Arrow") || e.key === "Backspace" || e.key === "Delete" || e.key === "Home" || e.key === "End" || e.key === "Enter")) {
           updateCaret(raw, 0);
@@ -1117,6 +1183,7 @@
     document.addEventListener(
       "mouseup",
       (e) => {
+        if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
           setTimeout(() => updateCaret(raw, 0), 0);
@@ -1128,12 +1195,13 @@
       "pointermove",
       (e) => {
         if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
+        const maxMouseNodes = options.isPerformanceMode?.() ? 14 : 24;
         const last = mouseNodes[mouseNodes.length - 1];
         if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 3) {
           return;
         }
         mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
-        if (mouseNodes.length > 24) {
+        if (mouseNodes.length > maxMouseNodes) {
           mouseNodes.shift();
         }
         colorCycleIdx = (colorCycleIdx + 1) % 12;
@@ -1144,21 +1212,19 @@
     const attachStreamObserver = () => {
       if (!document.body) return;
       const observer = new MutationObserver((mutations) => {
-        if (options.shouldPause?.() || !options.isEnabled()) return;
+        if (streamScanPending || options.shouldPause?.() || !options.isEnabled()) return;
         for (const m of mutations) {
           const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
           const md = targetEl?.closest("model-response .markdown, generative-ui-response .markdown");
           if (md) {
             latestMutatedMarkdown = md;
-            if (!streamScanPending) {
-              streamScanPending = true;
-              window.requestAnimationFrame(() => {
-                streamScanPending = false;
-                if (latestMutatedMarkdown) {
-                  updateStreamCaret(latestMutatedMarkdown);
-                }
-              });
-            }
+            streamScanPending = true;
+            window.requestAnimationFrame(() => {
+              streamScanPending = false;
+              if (latestMutatedMarkdown) {
+                updateStreamCaret(latestMutatedMarkdown);
+              }
+            });
             break;
           }
         }
@@ -1229,6 +1295,21 @@
   function syncStreamingTag(enabled, root = typeof document !== "undefined" ? document : null, includeRuntimeSignals = false) {
     if (!root) return false;
     const docEl = typeof document !== "undefined" && root === document ? document.documentElement : null;
+    const targets = Array.from(
+      root.querySelectorAll(
+        "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
+      )
+    );
+    const target = targets.length > 0 ? targets[targets.length - 1] : null;
+    const previousLatest = Array.from(root.querySelectorAll(`[${LATEST_RESPONSE_ATTR}="true"]`));
+    previousLatest.forEach((node) => {
+      if (node !== target) {
+        node.removeAttribute(LATEST_RESPONSE_ATTR);
+      }
+    });
+    if (target && target.getAttribute(LATEST_RESPONSE_ATTR) !== "true") {
+      target.setAttribute(LATEST_RESPONSE_ATTR, "true");
+    }
     const previous = Array.from(root.querySelectorAll(`[${STREAMING_ATTR}="true"]`));
     const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : "idle";
     if (!enabled || reason === "idle") {
@@ -1236,12 +1317,6 @@
       if (docEl) docEl.removeAttribute(STREAMING_ATTR);
       return false;
     }
-    const targets = Array.from(
-      root.querySelectorAll(
-        "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
-      )
-    );
-    const target = targets.length > 0 ? targets[targets.length - 1] : null;
     previous.forEach((node) => {
       if (node !== target && node !== docEl) {
         node.removeAttribute(STREAMING_ATTR);
@@ -1255,11 +1330,12 @@
     }
     return Boolean(target || docEl);
   }
-  function observeStreamingState(isEnabled) {
+  function observeStreamingState(isEnabled, needsLatestTag = () => true) {
     const startedAt = Date.now();
-    let scheduled = false;
-    let settleTimer = null;
+    let syncTimer = null;
+    let lastSyncedAt = 0;
     const runSync = () => {
+      lastSyncedAt = Date.now();
       syncStreamingTag(isEnabled(), document, true);
     };
     const bumpMutationBurst = () => {
@@ -1273,21 +1349,13 @@
       }, STREAMING_BURST_MS + 40);
     };
     const scheduleSync = () => {
-      if (scheduled) return;
-      scheduled = true;
-      const run = () => {
-        scheduled = false;
+      if (syncTimer !== null) return;
+      const elapsed = Date.now() - lastSyncedAt;
+      const delayMs = elapsed >= 140 ? 24 : 140 - elapsed;
+      syncTimer = window.setTimeout(() => {
+        syncTimer = null;
         runSync();
-      };
-      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(run);
-      } else {
-        setTimeout(run, 80);
-      }
-      if (settleTimer !== null) {
-        window.clearTimeout(settleTimer);
-      }
-      settleTimer = window.setTimeout(runSync, 260);
+      }, delayMs);
     };
     const isIncrementalResponseMutation = (m) => {
       if (Date.now() - startedAt < 1200) return false;
@@ -1306,8 +1374,9 @@
       runSync();
       if (!document.body) return;
       const observer = new MutationObserver((mutations) => {
-        if (!isEnabled()) {
-          runSync();
+        const streamOn = isEnabled();
+        const latestOn = needsLatestTag();
+        if (!streamOn && !latestOn) {
           return;
         }
         let sawExternalMutation = false;
@@ -1317,7 +1386,7 @@
             continue;
           }
           sawExternalMutation = true;
-          if (isIncrementalResponseMutation(m)) {
+          if (streamOn && isIncrementalResponseMutation(m)) {
             sawMarkdownStream = true;
           }
         }
@@ -1453,6 +1522,23 @@
       }
       sync();
     };
+    let scrollClearTimer = null;
+    let isScrollingFlag = false;
+    const onScrollActivity = () => {
+      if (typeof document === "undefined" || !document.documentElement) return;
+      if (!isScrollingFlag) {
+        isScrollingFlag = true;
+        document.documentElement.setAttribute(SCROLLING_ATTR, "true");
+      }
+      if (scrollClearTimer !== null) {
+        window.clearTimeout(scrollClearTimer);
+      }
+      scrollClearTimer = window.setTimeout(() => {
+        scrollClearTimer = null;
+        isScrollingFlag = false;
+        document.documentElement?.removeAttribute(SCROLLING_ATTR);
+      }, 160);
+    };
     const start = () => {
       if (started || typeof window === "undefined" || typeof document === "undefined") return;
       started = true;
@@ -1470,6 +1556,7 @@
       window.addEventListener("pointerdown", notifyActivity, { passive: true });
       window.addEventListener("pointermove", notifyActivityThrottled, { passive: true });
       window.addEventListener("wheel", notifyActivityThrottled, { passive: true });
+      window.addEventListener("scroll", onScrollActivity, { passive: true, capture: true });
       document.addEventListener("keydown", notifyActivity, { passive: true, capture: true });
       if (typeof window.setInterval === "function") {
         window.setInterval(sync, 1e3);
@@ -1821,6 +1908,7 @@
       codeMathPolish: typeof input.codeMathPolish === "boolean" ? input.codeMathPolish : DEFAULT_CONFIG.codeMathPolish,
       streamingGlow: typeof input.streamingGlow === "boolean" ? input.streamingGlow : DEFAULT_CONFIG.streamingGlow,
       miniToc: typeof input.miniToc === "boolean" ? input.miniToc : DEFAULT_CONFIG.miniToc,
+      performanceMode: typeof input.performanceMode === "boolean" ? input.performanceMode : DEFAULT_CONFIG.performanceMode,
       fabTopPct: clamp(
         numOr(input.fabTopPct, DEFAULT_CONFIG.fabTopPct),
         CONFIG_LIMITS.fabTopPct.min,
@@ -2323,9 +2411,13 @@
           -webkit-text-fill-color: transparent !important;
           color: transparent !important;
           text-shadow: none !important;
-          filter: drop-shadow(0 1px 1.5px rgba(4, 6, 14, 0.72));
-          animation: ga-rainbow-flow 8s linear infinite;
         }
+
+        ${cfg.performanceMode ? "" : `
+        :is(model-response[${LATEST_RESPONSE_ATTR}="true"], generative-ui-response[${LATEST_RESPONSE_ATTR}="true"], .response-container[${LATEST_RESPONSE_ATTR}="true"], model-response[${STREAMING_ATTR}="true"], model-response:hover, generative-ui-response:hover) .markdown :is(p, li, blockquote),
+        ${replyTarget} :is(h1, h2, h3, h4) {
+          animation: ga-rainbow-flow 8s linear infinite;
+        }`}
 
         ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(code-block *):not(.code-block *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
           -webkit-text-fill-color: inherit !important;
@@ -2524,8 +2616,8 @@
         }
       }
 
-      /* 后台/失焦/无操作时自动暂停连续 CSS 动画，切回即无缝恢复 */
-      html[${POWER_SAVE_ATTR}="true"] :is(
+      /* 后台/失焦/滚动/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
+      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"]) :is(
         input-area-v2::after,
         input-area::after,
         .text-input-field::after,
@@ -2731,8 +2823,8 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/styles/builder.ts
-  function buildWallpaperBackdrop(safeWallpaperUrl, theme, dimAlpha) {
-    const baseLayer = `url("${safeWallpaperUrl}") center / cover no-repeat fixed`;
+  function buildWallpaperBackdrop(safeWallpaperUrl, theme, dimAlpha, fixedAttachment = true) {
+    const baseLayer = fixedAttachment ? `url("${safeWallpaperUrl}") center / cover no-repeat fixed` : `url("${safeWallpaperUrl}") center / cover no-repeat`;
     if (dimAlpha <= 0) {
       return baseLayer;
     }
@@ -2748,12 +2840,45 @@ ${CINEMA_EXTRA_RULES}`;
       baseLayer
     ].join(", ");
   }
-  function buildDocumentCardCss(cardGlass, cardSheen, cardShadow) {
+  function buildWallpaperCss(cfg, wallpaperDataUrl = "") {
+    if (!cfg.enabled) {
+      return `#${BG_LAYER_ID} { display: none !important; }`;
+    }
+    const numOr = (v, fallback) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const t = getThemePreset(cfg.theme);
+    const dimAlpha = clamp(
+      numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
+      CONFIG_LIMITS.wallpaperDim.min,
+      CONFIG_LIMITS.wallpaperDim.max
+    ) / 100;
+    const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
+    const hasWallpaper = Boolean(safeWallpaperUrl);
+    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, false) : t.backdrop;
+    const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
+    return `
+    #${BG_LAYER_ID} {
+      display: block !important;
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: -1 !important;
+      pointer-events: none !important;
+      contain: strict !important;
+      transform: translateZ(0) !important;
+      background: ${backdropRule} !important;
+      ${backdropSizeRule}
+      background-color: ${t.bg} !important;
+    }
+  `;
+  }
+  function buildDocumentCardCss(cardSheen, cardShadow) {
     const scope = ":is(model-response, generative-ui-response, .response-container, message-content:not(user-query *))";
     const cardSelector = ':is(.chip-lr, [class*="immersive-entry"], [class*="attachment-card"])';
     const safeParentGuard = ":not(.markdown):not(message-content):not(model-response):not(generative-ui-response):not(.response-container)";
     return `
-    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修 */
+    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（复用父级模糊，零嵌套滤镜） */
     ${scope} ${safeParentGuard}:has(> ${cardSelector}) {
       max-width: 100% !important;
       width: auto !important;
@@ -2770,8 +2895,8 @@ ${CINEMA_EXTRA_RULES}`;
     ${scope} ${cardSelector} {
       background-color: transparent !important;
       background: ${cardSheen}, var(--ga-surface-elevated) !important;
-      backdrop-filter: ${cardGlass} !important;
-      -webkit-backdrop-filter: ${cardGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: ${cardShadow}, var(--ga-specular) !important;
@@ -2824,7 +2949,7 @@ ${CINEMA_EXTRA_RULES}`;
     }
   `;
   }
-  function buildCodeAndMathCss(codeGlass) {
+  function buildCodeAndMathCss() {
     return `
     /* 行内代码青色微光胶囊与按键徽章 */
     .markdown :not(pre):not(.code-block *):not(code-block *) > code,
@@ -2853,7 +2978,7 @@ ${CINEMA_EXTRA_RULES}`;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
     }
 
-    /* 7. 代码块与数学公式精修 */
+    /* 7. 代码块与数学公式精修（消除内层嵌套 backdrop-filter 重绘） */
     .markdown .md-has-block-component:has(code-block),
     .markdown > :has(code-block),
     response-element:has(> code-block) {
@@ -2864,8 +2989,8 @@ ${CINEMA_EXTRA_RULES}`;
     .code-block:not(code-block *) {
       display: block !important;
       background: var(--ga-code-bg) !important;
-      backdrop-filter: ${codeGlass} !important;
-      -webkit-backdrop-filter: ${codeGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 14px !important;
       overflow: hidden !important;
@@ -3047,7 +3172,7 @@ ${CINEMA_EXTRA_RULES}`;
     }
   `;
   }
-  function buildThemeCss(cfg, wallpaperDataUrl = "") {
+  function buildThemeCss(cfg, wallpaperDataUrl = "", options) {
     if (!cfg.enabled) {
       return `
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
@@ -3105,15 +3230,22 @@ ${CINEMA_EXTRA_RULES}`;
     const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
     const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
     const hasWallpaper = Boolean(safeWallpaperUrl);
-    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha) : t.backdrop;
+    const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
+    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, true) : t.backdrop;
+    const effectiveBlur = cfg.performanceMode ? 0 : blur;
     const glassFilter = (px, saturatePct) => px <= 0 ? "none" : `blur(${px}px) saturate(${saturatePct}%)`;
-    const sidebarGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 155);
-    const topbarGlass = glassFilter(Math.min(14, blur), 130);
-    const bubbleGlass = glassFilter(blur === 0 ? 0 : Math.max(2, Math.round(blur * 0.7)), 145);
-    const cardGlass = glassFilter(blur === 0 ? 0 : Math.max(2, Math.round(blur * 0.65)), 140);
-    const codeGlass = blur === 0 ? "none" : `blur(${Math.min(10, Math.max(2, Math.round(blur * 0.5)))}px)`;
-    const inputGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 160);
-    const popupGlass = glassFilter(blur === 0 ? 0 : Math.max(8, blur), 160);
+    const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(4, effectiveBlur)), 145);
+    const topbarGlass = glassFilter(Math.min(12, effectiveBlur), 125);
+    const bubbleGlass = glassFilter(
+      effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
+      135
+    );
+    const cardGlass = glassFilter(
+      effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
+      135
+    );
+    const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(16, Math.max(4, effectiveBlur)), 145);
+    const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(8, effectiveBlur)), 150);
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
     const cardSheen = "linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)";
     const bubbleShadow = "0 6px 20px rgba(0, 0, 0, 0.22)";
@@ -3123,8 +3255,8 @@ ${CINEMA_EXTRA_RULES}`;
     const tableHoverBg = "rgba(255, 255, 255, 0.025)";
     const scrollThumb = "rgba(150, 165, 190, 0.26)";
     const scrollThumbHover = "rgba(150, 165, 190, 0.48)";
-    const docCardRules = buildDocumentCardCss(cardGlass, cardSheen, cardShadow);
-    const codeMathRules = cfg.codeMathPolish !== false ? buildCodeAndMathCss(codeGlass) : "";
+    const docCardRules = buildDocumentCardCss(cardSheen, cardShadow);
+    const codeMathRules = cfg.codeMathPolish !== false ? buildCodeAndMathCss() : "";
     const zenRules = buildZenCss(cfg.zenPreset);
     const effectsRules = buildEffectsCss(cfg);
     const darkModeContrastRules = `
@@ -3179,6 +3311,24 @@ ${CINEMA_EXTRA_RULES}`;
     }
 
     /* 1. 全局背景与渲染质感 */
+    ${useExternalBackdrop ? `
+    html {
+      color-scheme: dark !important;
+      background: var(--ga-bg) !important;
+      background-color: var(--ga-bg) !important;
+      color: var(--ga-text) !important;
+      font-family: ${FONT_STACK} !important;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      color-scheme: dark !important;
+      background: transparent !important;
+      background-color: transparent !important;
+      color: var(--ga-text) !important;
+      font-family: ${FONT_STACK} !important;
+      -webkit-font-smoothing: antialiased;
+    }` : `
     html, body {
       color-scheme: dark !important;
       background: ${backdropRule} !important;
@@ -3188,8 +3338,7 @@ ${CINEMA_EXTRA_RULES}`;
       color: var(--ga-text) !important;
       font-family: ${FONT_STACK} !important;
       -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
-    }
+    }`}
 
     chat-app,
     bard-sidenav-container,
@@ -3311,8 +3460,13 @@ ${CINEMA_EXTRA_RULES}`;
       font-size: var(--ga-font-size) !important;
       line-height: var(--ga-line-height) !important;
       color: var(--ga-text) !important;
-      text-shadow: 0 1px 2px rgba(4, 6, 14, 0.52);
     }
+
+    ${cfg.performanceMode ? "" : `
+    .markdown,
+    .query-text {
+      text-shadow: 0 1px 2px rgba(4, 6, 14, 0.52);
+    }`}
 
     :is(message-content, .markdown, .query-text),
     .markdown :is(p, li, h1, h2, h3, h4, blockquote, td, th):not(.katex):not(.katex *):not(code):not(code *):not(pre):not(pre *):not(code-block *):not(.code-block *):not(mat-icon):not(.google-symbols):not(.material-symbols-outlined):not(.material-symbols-rounded):not(.material-icons) {
@@ -4379,10 +4533,33 @@ ${CINEMA_EXTRA_RULES}`;
         step: String(step),
         value: String(getVal())
       });
+      let rafId = 0;
+      let latestNum = getVal();
+      const commitSliderValue = () => {
+        rafId = 0;
+        onChange(latestNum, true);
+      };
       range.addEventListener("input", () => {
         const num = Number(range.value);
         valSpan.textContent = `${num}${unit}`;
-        onChange(num);
+        latestNum = num;
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          if (!rafId) {
+            rafId = window.requestAnimationFrame(commitSliderValue);
+          }
+        } else {
+          onChange(num, true);
+        }
+      });
+      range.addEventListener("change", () => {
+        if (rafId && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        const num = Number(range.value);
+        valSpan.textContent = `${num}${unit}`;
+        latestNum = num;
+        onChange(num, false);
       });
       const row = el("div", { class: "row" }, [
         el("div", { class: "row-inline" }, [el("label", {}, [labelText]), valSpan]),
@@ -4521,6 +4698,13 @@ ${CINEMA_EXTRA_RULES}`;
           deps.updateConfig({ miniToc: checked });
         }
       );
+      const performanceModeToggle = makeCheckbox(
+        "流畅性能模式（关消息卡片磨砂）",
+        () => deps.getConfig().performanceMode,
+        (checked) => {
+          deps.updateConfig({ performanceMode: checked });
+        }
+      );
       const fxPaletteRow = el("div", { class: "btn-row" });
       const paletteOptions = [
         { id: "rainbow", label: "七彩霓虹粒子" },
@@ -4587,7 +4771,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.chatWidth.step,
         "px",
         () => deps.getConfig().chatWidth,
-        (v) => deps.updateConfig({ chatWidth: v })
+        (v, defer) => deps.updateConfig({ chatWidth: v }, { deferSave: defer })
       );
       const blurSlider = makeSlider(
         "毛玻璃模糊度",
@@ -4596,7 +4780,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.blurPx.step,
         "px",
         () => deps.getConfig().blurPx,
-        (v) => deps.updateConfig({ blurPx: v })
+        (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
       );
       const opacitySlider = makeSlider(
         "卡片透明度",
@@ -4605,7 +4789,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.cardOpacity.step,
         "%",
         () => deps.getConfig().cardOpacity,
-        (v) => deps.updateConfig({ cardOpacity: v })
+        (v, defer) => deps.updateConfig({ cardOpacity: v }, { deferSave: defer })
       );
       const fontSlider = makeSlider(
         "正文字号",
@@ -4614,7 +4798,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.fontSize.step,
         "px",
         () => deps.getConfig().fontSize,
-        (v) => deps.updateConfig({ fontSize: v })
+        (v, defer) => deps.updateConfig({ fontSize: v }, { deferSave: defer })
       );
       const dimSlider = makeSlider(
         "壁纸融色暗角",
@@ -4623,7 +4807,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.wallpaperDim.step,
         "%",
         () => deps.getConfig().wallpaperDim,
-        (v) => deps.updateConfig({ wallpaperDim: v })
+        (v, defer) => deps.updateConfig({ wallpaperDim: v }, { deferSave: defer })
       );
       const statusEl = el("div", { class: "status" }, [getActiveWallpaperLabel()]);
       statusElRef = statusEl;
@@ -4919,6 +5103,7 @@ ${CINEMA_EXTRA_RULES}`;
         glowHaloToggle.sync();
         streamingGlowToggle.sync();
         miniTocToggle.sync();
+        performanceModeToggle.sync();
         typingFxToggle.sync();
         mouseTrailToggle.sync();
         host.style.top = `${nextCfg.fabTopPct}%`;
@@ -5185,8 +5370,8 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.lineHeight.step,
         "×",
         () => deps.getConfig().lineHeight,
-        (v) => {
-          deps.updateConfig({ lineHeight: Math.round(v * 100) / 100 });
+        (v, defer) => {
+          deps.updateConfig({ lineHeight: Math.round(v * 100) / 100 }, { deferSave: defer });
           renderTypo();
         }
       );
@@ -5197,8 +5382,8 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.paragraphGap.step,
         "px",
         () => deps.getConfig().paragraphGap,
-        (v) => {
-          deps.updateConfig({ paragraphGap: Math.round(v) });
+        (v, defer) => {
+          deps.updateConfig({ paragraphGap: Math.round(v) }, { deferSave: defer });
           renderTypo();
         }
       );
@@ -5335,6 +5520,7 @@ ${CINEMA_EXTRA_RULES}`;
           codeMathToggle.row,
           streamingGlowToggle.row,
           miniTocToggle.row,
+          performanceModeToggle.row,
           rainbowTextToggle.row,
           glowHaloToggle.row,
           typingFxToggle.row,
@@ -5699,6 +5885,8 @@ ${CINEMA_EXTRA_RULES}`;
     let railEl = null;
     let popoverEl = null;
     let currentTurns = [];
+    let dotEls = [];
+    let itemEls = [];
     let lastSignature = "";
     let activeIndex = 0;
     let flashTimer = null;
@@ -5727,29 +5915,32 @@ ${CINEMA_EXTRA_RULES}`;
       }
       syncWrapClasses();
     }
-    function updateActiveDot() {
+    function updateActiveDot(force = false) {
       if (!railEl || !popoverEl || currentTurns.length === 0) return;
       const viewportPivot = (window.innerHeight || 800) * 0.28;
       let bestIdx = 0;
       let bestDist = Infinity;
-      currentTurns.forEach((turn, idx) => {
-        if (!turn.target.isConnected) return;
+      for (let idx = 0; idx < currentTurns.length; idx += 1) {
+        const turn = currentTurns[idx];
+        if (!turn.target.isConnected) continue;
         const rect = turn.target.getBoundingClientRect();
         const dist = Math.abs(rect.top - viewportPivot);
         if (dist < bestDist) {
           bestDist = dist;
           bestIdx = idx;
+        } else if (rect.top > viewportPivot) {
+          break;
         }
-      });
+      }
+      if (!force && bestIdx === activeIndex) {
+        return;
+      }
+      const prevIdx = activeIndex;
       activeIndex = bestIdx;
-      const dots = railEl.querySelectorAll(".toc-dot");
-      dots.forEach((d, i) => {
-        d.className = `toc-dot${i === activeIndex ? " active" : ""}`;
-      });
-      const items = popoverEl.querySelectorAll(".toc-item");
-      items.forEach((it, i) => {
-        it.className = `toc-item${i === activeIndex ? " active" : ""}`;
-      });
+      if (dotEls[prevIdx]) dotEls[prevIdx].className = "toc-dot";
+      if (itemEls[prevIdx]) itemEls[prevIdx].className = "toc-item";
+      if (dotEls[activeIndex]) dotEls[activeIndex].className = "toc-dot active";
+      if (itemEls[activeIndex]) itemEls[activeIndex].className = "toc-item active";
     }
     function scrollToElement(target) {
       if (!target.isConnected) return;
@@ -5772,6 +5963,8 @@ ${CINEMA_EXTRA_RULES}`;
       if (!deps.isEnabled()) {
         hostEl.style.display = "none";
         currentTurns = [];
+        dotEls = [];
+        itemEls = [];
         lastSignature = "";
         return;
       }
@@ -5779,6 +5972,8 @@ ${CINEMA_EXTRA_RULES}`;
       if (turns.length === 0) {
         hostEl.style.display = "none";
         currentTurns = [];
+        dotEls = [];
+        itemEls = [];
         lastSignature = "";
         return;
       }
@@ -5790,6 +5985,8 @@ ${CINEMA_EXTRA_RULES}`;
         return;
       }
       lastSignature = sig;
+      dotEls = [];
+      itemEls = [];
       railEl.textContent = "";
       popoverEl.textContent = "";
       railEl.appendChild(
@@ -5815,6 +6012,7 @@ ${CINEMA_EXTRA_RULES}`;
           title: `${turn.index}. ${turn.label}`,
           onClick: () => scrollToElement(turn.target)
         });
+        dotEls.push(dot);
         railEl?.appendChild(dot);
         const numStr = String(turn.index).padStart(2, "0");
         const itemBtn = el(
@@ -5825,6 +6023,7 @@ ${CINEMA_EXTRA_RULES}`;
           },
           [el("span", { class: "toc-num" }, [numStr]), el("span", { class: "toc-text" }, [turn.label])]
         );
+        itemEls.push(itemBtn);
         popoverEl?.appendChild(itemBtn);
         for (const h of turn.headings) {
           const subBtn = el(
@@ -5839,7 +6038,7 @@ ${CINEMA_EXTRA_RULES}`;
           popoverEl?.appendChild(subBtn);
         }
       });
-      updateActiveDot();
+      updateActiveDot(true);
     }
     function attachListeners() {
       if (!scheduleRefreshRef) {
@@ -5849,15 +6048,18 @@ ${CINEMA_EXTRA_RULES}`;
           mutTimer = window.setTimeout(() => {
             mutTimer = null;
             renderOutline();
-          }, 280);
+          }, 520);
         };
       }
       if (document.body && document.body !== observedBody) {
         observedBody = document.body;
         const scheduleRefresh = scheduleRefreshRef;
         const observer = new MutationObserver((mutations) => {
+          if (!deps.isEnabled()) return;
           for (const m of mutations) {
-            if (m.target instanceof Element && m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}`)) {
+            if (m.target instanceof Element && m.target.closest(
+              `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
+            )) {
               continue;
             }
             scheduleRefresh();
@@ -5972,14 +6174,52 @@ ${CINEMA_EXTRA_RULES}`;
       getConfig: () => config
     });
     const power = createPowerSaveController();
-    const applyTheme = () => {
-      injectStyle(buildThemeCss(config, wallpaperDataUrl));
+    const applyWallpaperLayer = () => {
+      ensureBackgroundLayer(config.enabled);
+      injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl));
+    };
+    const applyStyleOnly = () => {
+      injectStyle(buildThemeCss(config, "", { externalWallpaperLayer: true }));
+    };
+    const applyDomState = () => {
       syncCleanUiVisibility(shouldHideTopDistractions());
       syncActiveConversationTag(shouldGlowActiveConv());
       syncStreamingTag(shouldStreamGlow(), document, true);
       power.sync();
       toc.refreshTheme();
       toc.refresh();
+    };
+    const applyTheme = (opts) => {
+      if (opts?.wallpaperDirty !== false) {
+        applyWallpaperLayer();
+      }
+      applyStyleOnly();
+      if (opts?.domDirty !== false) {
+        applyDomState();
+      }
+    };
+    let saveConfigTimer = null;
+    let pendingConfigToSave = false;
+    const flushPendingSave = () => {
+      if (saveConfigTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(saveConfigTimer);
+        saveConfigTimer = null;
+      }
+      if (pendingConfigToSave) {
+        pendingConfigToSave = false;
+        saveConfig(config);
+      }
+    };
+    const scheduleDeferredSave = () => {
+      pendingConfigToSave = true;
+      if (typeof window === "undefined" || typeof window.setTimeout !== "function") {
+        flushPendingSave();
+        return;
+      }
+      if (saveConfigTimer !== null) {
+        window.clearTimeout(saveConfigTimer);
+      }
+      saveConfigTimer = window.setTimeout(flushPendingSave, 180);
     };
     let libraryReady = Promise.resolve();
     let autoSwitchTimer = null;
@@ -5996,7 +6236,7 @@ ${CINEMA_EXTRA_RULES}`;
       wallpaperModified = true;
       galleryState = nextLib;
       wallpaperDataUrl = nextUrl;
-      applyTheme();
+      applyTheme({ wallpaperDirty: true, domDirty: false });
       const [wallRes, libRes] = await Promise.all([
         saveWallpaper(nextUrl),
         saveWallpaperLibrary(nextLib)
@@ -6006,13 +6246,10 @@ ${CINEMA_EXTRA_RULES}`;
         via: libRes.ok ? libRes.via : wallRes.via
       };
     };
-    const commitConfigUpdate = (patch, syncPanelUi = false) => {
-      const prevTheme = config.theme;
-      const prevAuto = config.autoSwitch;
-      const prevEnabled = config.enabled;
+    const commitConfigUpdate = (patch, syncPanelUi = false, deferSave = false) => {
+      const prev = config;
       config = sanitizeConfig({ ...config, ...patch });
-      saveConfig(config);
-      const themeChanged = config.theme !== prevTheme;
+      const themeChanged = config.theme !== prev.theme;
       if (themeChanged) {
         const synced = syncLibraryForTheme(galleryState, config.theme);
         if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
@@ -6022,14 +6259,26 @@ ${CINEMA_EXTRA_RULES}`;
           void saveWallpaperLibrary(synced.library);
         }
       }
-      applyTheme();
+      const wallpaperDirty = config.enabled !== prev.enabled || themeChanged || config.wallpaperDim !== prev.wallpaperDim;
+      const domDirty = config.enabled !== prev.enabled || themeChanged || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo || config.streamingGlow !== prev.streamingGlow || config.miniToc !== prev.miniToc || config.fabTopPct !== prev.fabTopPct || config.performanceMode !== prev.performanceMode;
+      if (deferSave) {
+        scheduleDeferredSave();
+      } else {
+        pendingConfigToSave = false;
+        if (saveConfigTimer !== null && typeof window !== "undefined") {
+          window.clearTimeout(saveConfigTimer);
+          saveConfigTimer = null;
+        }
+        saveConfig(config);
+      }
+      applyTheme({ wallpaperDirty, domDirty });
       if (syncPanelUi) {
         panel.refreshTheme();
         panel.refreshConfig();
       } else if (themeChanged) {
         panel.refreshWallpaperStatus();
       }
-      const autoChanged = config.enabled !== prevEnabled || config.autoSwitch.enabled !== prevAuto.enabled || config.autoSwitch.intervalSec !== prevAuto.intervalSec || config.autoSwitch.order.join(",") !== prevAuto.order.join(",");
+      const autoChanged = config.enabled !== prev.enabled || config.autoSwitch.enabled !== prev.autoSwitch.enabled || config.autoSwitch.intervalSec !== prev.autoSwitch.intervalSec || config.autoSwitch.order.join(",") !== prev.autoSwitch.order.join(",");
       if (themeChanged || autoChanged) {
         lastAutoSwitchAt = Date.now();
         resetAutoSwitchTimer();
@@ -6062,7 +6311,7 @@ ${CINEMA_EXTRA_RULES}`;
     };
     const panel = createPanelController({
       getConfig: () => config,
-      updateConfig: (patch) => commitConfigUpdate(patch, false),
+      updateConfig: (patch, opts) => commitConfigUpdate(patch, false, Boolean(opts?.deferSave)),
       getWallpaper: () => wallpaperDataUrl,
       getWallpaperLibrary: () => galleryState,
       addWallpaperToLibrary: async (input) => {
@@ -6108,7 +6357,7 @@ ${CINEMA_EXTRA_RULES}`;
         if (legacyUrl && !wallpaperDataUrl && !wallpaperModified) {
           seedUrl = legacyUrl;
           wallpaperDataUrl = legacyUrl;
-          applyTheme();
+          applyTheme({ wallpaperDirty: true, domDirty: false });
         }
       }
       const loadedLib = await loadWallpaperLibrary(seedUrl);
@@ -6118,24 +6367,38 @@ ${CINEMA_EXTRA_RULES}`;
         const libActiveUrl = getActiveWallpaperUrl(synced.library);
         if (libActiveUrl !== wallpaperDataUrl) {
           wallpaperDataUrl = libActiveUrl;
-          applyTheme();
+          applyTheme({ wallpaperDirty: true, domDirty: false });
         }
       }
       panel.refreshWallpaperStatus();
     };
     libraryReady = hydrateLibrary();
     applyTheme();
-    observeDomIntegrity(applyTheme, () => {
-      panel.mount();
-      toc.mount();
-    });
+    observeDomIntegrity(
+      () => {
+        applyWallpaperLayer();
+        applyStyleOnly();
+      },
+      () => {
+        ensureBackgroundLayer(config.enabled);
+        panel.mount();
+        toc.mount();
+      }
+    );
     observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-    observeStreamingState(shouldStreamGlow);
+    observeStreamingState(
+      shouldStreamGlow,
+      () => config.enabled && config.rainbowText && !config.performanceMode
+    );
     power.start();
     resetAutoSwitchTimer();
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushPendingSave);
+    }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
+          flushPendingSave();
           clearAutoSwitchTimer();
           return;
         }
@@ -6152,6 +6415,7 @@ ${CINEMA_EXTRA_RULES}`;
     startTypingFxEngine({
       isEnabled: () => config.enabled && config.typingFx,
       isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
+      isPerformanceMode: () => config.performanceMode,
       getPalette: () => config.fxPalette,
       shouldPause: () => power.getSnapshot().paused,
       getFrameIntervalMs: () => power.getFrameIntervalMs(),

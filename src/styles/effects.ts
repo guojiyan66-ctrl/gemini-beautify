@@ -1,4 +1,10 @@
-import { POWER_SAVE_ATTR, STREAMING_ATTR, TOC_FLASH_ATTR } from '../constants';
+import {
+  LATEST_RESPONSE_ATTR,
+  POWER_SAVE_ATTR,
+  SCROLLING_ATTR,
+  STREAMING_ATTR,
+  TOC_FLASH_ATTR,
+} from '../constants';
 import type { BeautifyConfig } from '../types';
 
 export function buildEffectsCss(cfg: BeautifyConfig): string {
@@ -120,8 +126,16 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           -webkit-text-fill-color: transparent !important;
           color: transparent !important;
           text-shadow: none !important;
-          filter: drop-shadow(0 1px 1.5px rgba(4, 6, 14, 0.72));
+        }
+
+        ${
+          cfg.performanceMode
+            ? ''
+            : `
+        :is(model-response[${LATEST_RESPONSE_ATTR}="true"], generative-ui-response[${LATEST_RESPONSE_ATTR}="true"], .response-container[${LATEST_RESPONSE_ATTR}="true"], model-response[${STREAMING_ATTR}="true"], model-response:hover, generative-ui-response:hover) .markdown :is(p, li, blockquote),
+        ${replyTarget} :is(h1, h2, h3, h4) {
           animation: ga-rainbow-flow 8s linear infinite;
+        }`
         }
 
         ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(code-block *):not(.code-block *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
@@ -324,8 +338,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         }
       }
 
-      /* 后台/失焦/无操作时自动暂停连续 CSS 动画，切回即无缝恢复 */
-      html[${POWER_SAVE_ATTR}="true"] :is(
+      /* 后台/失焦/滚动/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
+      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"]) :is(
         input-area-v2::after,
         input-area::after,
         .text-input-field::after,

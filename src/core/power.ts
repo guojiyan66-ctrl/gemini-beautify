@@ -1,4 +1,4 @@
-import { POWER_SAVE_ATTR, STREAMING_ATTR } from '../constants';
+import { POWER_SAVE_ATTR, SCROLLING_ATTR, STREAMING_ATTR } from '../constants';
 
 export const IDLE_PAUSE_MS = 25_000;
 export const BLUR_GRACE_MS = 3_500;
@@ -170,6 +170,25 @@ export function createPowerSaveController(opts?: {
     sync();
   };
 
+  let scrollClearTimer: number | null = null;
+  let isScrollingFlag = false;
+
+  const onScrollActivity = (): void => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    if (!isScrollingFlag) {
+      isScrollingFlag = true;
+      document.documentElement.setAttribute(SCROLLING_ATTR, 'true');
+    }
+    if (scrollClearTimer !== null) {
+      window.clearTimeout(scrollClearTimer);
+    }
+    scrollClearTimer = window.setTimeout(() => {
+      scrollClearTimer = null;
+      isScrollingFlag = false;
+      document.documentElement?.removeAttribute(SCROLLING_ATTR);
+    }, 160);
+  };
+
   const start = (): void => {
     if (started || typeof window === 'undefined' || typeof document === 'undefined') return;
     started = true;
@@ -189,6 +208,7 @@ export function createPowerSaveController(opts?: {
     window.addEventListener('pointerdown', notifyActivity, { passive: true });
     window.addEventListener('pointermove', notifyActivityThrottled, { passive: true });
     window.addEventListener('wheel', notifyActivityThrottled, { passive: true });
+    window.addEventListener('scroll', onScrollActivity, { passive: true, capture: true });
     document.addEventListener('keydown', notifyActivity, { passive: true, capture: true });
 
     if (typeof window.setInterval === 'function') {

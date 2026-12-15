@@ -276,6 +276,8 @@ export function createTocController(deps: TocDependencies): TocController {
   let railEl: HTMLDivElement | null = null;
   let popoverEl: HTMLDivElement | null = null;
   let currentTurns: TocTurn[] = [];
+  let dotEls: HTMLButtonElement[] = [];
+  let itemEls: HTMLButtonElement[] = [];
   let lastSignature = '';
   let activeIndex = 0;
   let flashTimer: number | null = null;
@@ -307,31 +309,35 @@ export function createTocController(deps: TocDependencies): TocController {
     syncWrapClasses();
   }
 
-  function updateActiveDot(): void {
+  function updateActiveDot(force = false): void {
     if (!railEl || !popoverEl || currentTurns.length === 0) return;
     const viewportPivot = (window.innerHeight || 800) * 0.28;
     let bestIdx = 0;
     let bestDist = Infinity;
 
-    currentTurns.forEach((turn, idx) => {
-      if (!turn.target.isConnected) return;
+    for (let idx = 0; idx < currentTurns.length; idx += 1) {
+      const turn = currentTurns[idx];
+      if (!turn.target.isConnected) continue;
       const rect = turn.target.getBoundingClientRect();
       const dist = Math.abs(rect.top - viewportPivot);
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = idx;
+      } else if (rect.top > viewportPivot) {
+        break;
       }
-    });
+    }
 
+    if (!force && bestIdx === activeIndex) {
+      return;
+    }
+
+    const prevIdx = activeIndex;
     activeIndex = bestIdx;
-    const dots = railEl.querySelectorAll('.toc-dot');
-    dots.forEach((d, i) => {
-      d.className = `toc-dot${i === activeIndex ? ' active' : ''}`;
-    });
-    const items = popoverEl.querySelectorAll('.toc-item');
-    items.forEach((it, i) => {
-      it.className = `toc-item${i === activeIndex ? ' active' : ''}`;
-    });
+    if (dotEls[prevIdx]) dotEls[prevIdx].className = 'toc-dot';
+    if (itemEls[prevIdx]) itemEls[prevIdx].className = 'toc-item';
+    if (dotEls[activeIndex]) dotEls[activeIndex].className = 'toc-dot active';
+    if (itemEls[activeIndex]) itemEls[activeIndex].className = 'toc-item active';
   }
 
   function scrollToElement(target: Element): void {
@@ -358,6 +364,8 @@ export function createTocController(deps: TocDependencies): TocController {
     if (!deps.isEnabled()) {
       hostEl.style.display = 'none';
       currentTurns = [];
+      dotEls = [];
+      itemEls = [];
       lastSignature = '';
       return;
     }
@@ -366,6 +374,8 @@ export function createTocController(deps: TocDependencies): TocController {
     if (turns.length === 0) {
       hostEl.style.display = 'none';
       currentTurns = [];
+      dotEls = [];
+      itemEls = [];
       lastSignature = '';
       return;
     }
@@ -381,6 +391,8 @@ export function createTocController(deps: TocDependencies): TocController {
     }
     lastSignature = sig;
 
+    dotEls = [];
+    itemEls = [];
     railEl.textContent = '';
     popoverEl.textContent = '';
     railEl.appendChild(
@@ -407,6 +419,7 @@ export function createTocController(deps: TocDependencies): TocController {
         title: `${turn.index}. ${turn.label}`,
         onClick: () => scrollToElement(turn.target),
       });
+      dotEls.push(dot);
       railEl?.appendChild(dot);
 
       const numStr = String(turn.index).padStart(2, '0');
@@ -418,6 +431,7 @@ export function createTocController(deps: TocDependencies): TocController {
         },
         [el('span', { class: 'toc-num' }, [numStr]), el('span', { class: 'toc-text' }, [turn.label])]
       );
+      itemEls.push(itemBtn);
       popoverEl?.appendChild(itemBtn);
 
       for (const h of turn.headings) {
@@ -434,7 +448,7 @@ export function createTocController(deps: TocDependencies): TocController {
       }
     });
 
-    updateActiveDot();
+    updateActiveDot(true);
   }
 
   function attachListeners(): void {
@@ -445,7 +459,7 @@ export function createTocController(deps: TocDependencies): TocController {
         mutTimer = window.setTimeout(() => {
           mutTimer = null;
           renderOutline();
-        }, 280);
+        }, 520);
       };
     }
 
@@ -453,10 +467,13 @@ export function createTocController(deps: TocDependencies): TocController {
       observedBody = document.body;
       const scheduleRefresh = scheduleRefreshRef;
       const observer = new MutationObserver((mutations) => {
+        if (!deps.isEnabled()) return;
         for (const m of mutations) {
           if (
             m.target instanceof Element &&
-            m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}`)
+            m.target.closest(
+              `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
+            )
           ) {
             continue;
           }

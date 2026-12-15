@@ -1,6 +1,6 @@
 import type { BeautifyConfig, FontPreset, FontPresetMeta, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.9.0';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.9.1';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',
@@ -27,11 +27,15 @@ export const WALLPAPER_STORAGE_KEY = 'gemini_aurora_beautify_wallpaper_v1';
 export const GALLERY_STORAGE_KEY = 'gemini_aurora_beautify_gallery_v1';
 
 export const STYLE_ELEMENT_ID = 'gemini-aurora-beautify-style';
+export const WALLPAPER_STYLE_ID = 'gemini-aurora-beautify-wallpaper';
+export const BG_LAYER_ID = 'gemini-aurora-beautify-bg';
 export const UI_HOST_ID = 'gemini-aurora-beautify-ui';
 export const TOC_HOST_ID = 'gemini-aurora-beautify-toc';
 export const STREAMING_ATTR = 'data-ga-streaming';
+export const LATEST_RESPONSE_ATTR = 'data-ga-latest-resp';
 export const TOC_FLASH_ATTR = 'data-ga-toc-flash';
 export const POWER_SAVE_ATTR = 'data-ga-paused';
+export const SCROLLING_ATTR = 'data-ga-scrolling';
 
 export const IDB_NAME = 'gemini_aurora_beautify_db';
 export const IDB_STORE = 'assets';
@@ -62,6 +66,7 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   codeMathPolish: true,
   streamingGlow: true,
   miniToc: true,
+  performanceMode: false,
   fabTopPct: 50,
   fontPreset: 'sans',
   lineHeight: 1.75,

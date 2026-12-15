@@ -1,4 +1,5 @@
 import {
+  BG_LAYER_ID,
   CONFIG_LIMITS,
   DEFAULT_CONFIG,
   FONT_PRESETS,
@@ -16,9 +17,12 @@ import { buildZenCss } from './zen';
 function buildWallpaperBackdrop(
   safeWallpaperUrl: string,
   theme: ThemePreset,
-  dimAlpha: number
+  dimAlpha: number,
+  fixedAttachment = true
 ): string {
-  const baseLayer = `url("${safeWallpaperUrl}") center / cover no-repeat fixed`;
+  const baseLayer = fixedAttachment
+    ? `url("${safeWallpaperUrl}") center / cover no-repeat fixed`
+    : `url("${safeWallpaperUrl}") center / cover no-repeat`;
   if (dimAlpha <= 0) {
     return baseLayer;
   }
@@ -38,8 +42,48 @@ function buildWallpaperBackdrop(
   ].join(', ');
 }
 
+export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
+  if (!cfg.enabled) {
+    return `#${BG_LAYER_ID} { display: none !important; }`;
+  }
+  const numOr = (v: unknown, fallback: number): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const t = getThemePreset(cfg.theme);
+  const dimAlpha =
+    clamp(
+      numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
+      CONFIG_LIMITS.wallpaperDim.min,
+      CONFIG_LIMITS.wallpaperDim.max
+    ) / 100;
+  const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
+  const hasWallpaper = Boolean(safeWallpaperUrl);
+  const backdropRule = hasWallpaper
+    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, false)
+    : t.backdrop;
+  const backdropSizeRule =
+    !hasWallpaper && t.id === 'cyber-grid'
+      ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
+      : 'background-size: cover !important;';
+
+  return `
+    #${BG_LAYER_ID} {
+      display: block !important;
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: -1 !important;
+      pointer-events: none !important;
+      contain: strict !important;
+      transform: translateZ(0) !important;
+      background: ${backdropRule} !important;
+      ${backdropSizeRule}
+      background-color: ${t.bg} !important;
+    }
+  `;
+}
+
 function buildDocumentCardCss(
-  cardGlass: string,
   cardSheen: string,
   cardShadow: string
 ): string {
@@ -50,7 +94,7 @@ function buildDocumentCardCss(
     ':not(.markdown):not(message-content):not(model-response):not(generative-ui-response):not(.response-container)';
 
   return `
-    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修 */
+    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（复用父级模糊，零嵌套滤镜） */
     ${scope} ${safeParentGuard}:has(> ${cardSelector}) {
       max-width: 100% !important;
       width: auto !important;
@@ -67,8 +111,8 @@ function buildDocumentCardCss(
     ${scope} ${cardSelector} {
       background-color: transparent !important;
       background: ${cardSheen}, var(--ga-surface-elevated) !important;
-      backdrop-filter: ${cardGlass} !important;
-      -webkit-backdrop-filter: ${cardGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: ${cardShadow}, var(--ga-specular) !important;
@@ -122,7 +166,7 @@ function buildDocumentCardCss(
   `;
 }
 
-function buildCodeAndMathCss(codeGlass: string): string {
+function buildCodeAndMathCss(): string {
   return `
     /* 行内代码青色微光胶囊与按键徽章 */
     .markdown :not(pre):not(.code-block *):not(code-block *) > code,
@@ -151,7 +195,7 @@ function buildCodeAndMathCss(codeGlass: string): string {
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
     }
 
-    /* 7. 代码块与数学公式精修 */
+    /* 7. 代码块与数学公式精修（消除内层嵌套 backdrop-filter 重绘） */
     .markdown .md-has-block-component:has(code-block),
     .markdown > :has(code-block),
     response-element:has(> code-block) {
@@ -162,8 +206,8 @@ function buildCodeAndMathCss(codeGlass: string): string {
     .code-block:not(code-block *) {
       display: block !important;
       background: var(--ga-code-bg) !important;
-      backdrop-filter: ${codeGlass} !important;
-      -webkit-backdrop-filter: ${codeGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 14px !important;
       overflow: hidden !important;
@@ -346,7 +390,15 @@ function buildCodeAndMathCss(codeGlass: string): string {
   `;
 }
 
-export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
+export interface BuildThemeCssOptions {
+  externalWallpaperLayer?: boolean;
+}
+
+export function buildThemeCss(
+  cfg: BeautifyConfig,
+  wallpaperDataUrl = '',
+  options?: BuildThemeCssOptions
+): string {
   if (!cfg.enabled) {
     return `
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
@@ -412,19 +464,26 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
 
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
+  const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
   const backdropRule = hasWallpaper
-    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha)
+    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, true)
     : t.backdrop;
 
+  const effectiveBlur = cfg.performanceMode ? 0 : blur;
   const glassFilter = (px: number, saturatePct: number): string =>
     px <= 0 ? 'none' : `blur(${px}px) saturate(${saturatePct}%)`;
-  const sidebarGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 155);
-  const topbarGlass = glassFilter(Math.min(14, blur), 130);
-  const bubbleGlass = glassFilter(blur === 0 ? 0 : Math.max(2, Math.round(blur * 0.7)), 145);
-  const cardGlass = glassFilter(blur === 0 ? 0 : Math.max(2, Math.round(blur * 0.65)), 140);
-  const codeGlass = blur === 0 ? 'none' : `blur(${Math.min(10, Math.max(2, Math.round(blur * 0.5)))}px)`;
-  const inputGlass = glassFilter(blur === 0 ? 0 : Math.max(4, blur), 160);
-  const popupGlass = glassFilter(blur === 0 ? 0 : Math.max(8, blur), 160);
+  const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(4, effectiveBlur)), 145);
+  const topbarGlass = glassFilter(Math.min(12, effectiveBlur), 125);
+  const bubbleGlass = glassFilter(
+    effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
+    135
+  );
+  const cardGlass = glassFilter(
+    effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
+    135
+  );
+  const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(16, Math.max(4, effectiveBlur)), 145);
+  const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(8, effectiveBlur)), 150);
 
   const backdropSizeRule =
     !hasWallpaper && t.id === 'cyber-grid'
@@ -439,8 +498,8 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
   const scrollThumb = 'rgba(150, 165, 190, 0.26)';
   const scrollThumbHover = 'rgba(150, 165, 190, 0.48)';
 
-  const docCardRules = buildDocumentCardCss(cardGlass, cardSheen, cardShadow);
-  const codeMathRules = cfg.codeMathPolish !== false ? buildCodeAndMathCss(codeGlass) : '';
+  const docCardRules = buildDocumentCardCss(cardSheen, cardShadow);
+  const codeMathRules = cfg.codeMathPolish !== false ? buildCodeAndMathCss() : '';
   const zenRules = buildZenCss(cfg.zenPreset);
   const effectsRules = buildEffectsCss(cfg);
 
@@ -497,6 +556,27 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
     }
 
     /* 1. 全局背景与渲染质感 */
+    ${
+      useExternalBackdrop
+        ? `
+    html {
+      color-scheme: dark !important;
+      background: var(--ga-bg) !important;
+      background-color: var(--ga-bg) !important;
+      color: var(--ga-text) !important;
+      font-family: ${FONT_STACK} !important;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      color-scheme: dark !important;
+      background: transparent !important;
+      background-color: transparent !important;
+      color: var(--ga-text) !important;
+      font-family: ${FONT_STACK} !important;
+      -webkit-font-smoothing: antialiased;
+    }`
+        : `
     html, body {
       color-scheme: dark !important;
       background: ${backdropRule} !important;
@@ -506,7 +586,7 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       color: var(--ga-text) !important;
       font-family: ${FONT_STACK} !important;
       -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
+    }`
     }
 
     chat-app,
@@ -629,7 +709,16 @@ export function buildThemeCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): strin
       font-size: var(--ga-font-size) !important;
       line-height: var(--ga-line-height) !important;
       color: var(--ga-text) !important;
+    }
+
+    ${
+      cfg.performanceMode
+        ? ''
+        : `
+    .markdown,
+    .query-text {
       text-shadow: 0 1px 2px rgba(4, 6, 14, 0.52);
+    }`
     }
 
     :is(message-content, .markdown, .query-text),

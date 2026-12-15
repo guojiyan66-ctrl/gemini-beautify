@@ -33,7 +33,7 @@ export interface PanelController {
 
 export interface PanelDependencies {
   getConfig(): BeautifyConfig;
-  updateConfig(patch: Partial<BeautifyConfig>): void;
+  updateConfig(patch: Partial<BeautifyConfig>, options?: { deferSave?: boolean }): void;
   getWallpaper(): string;
   getWallpaperLibrary(): WallpaperLibraryState;
   addWallpaperToLibrary(input: {
@@ -150,7 +150,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     step: number,
     unit: string,
     getVal: () => number,
-    onChange: (nextVal: number) => void
+    onChange: (nextVal: number, deferSave: boolean) => void
   ): { row: HTMLDivElement; sync: () => void } {
     const valSpan = el('span', { class: 'val' }, [`${getVal()}${unit}`]);
     const range = el('input', {
@@ -160,10 +160,33 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       step: String(step),
       value: String(getVal()),
     });
+    let rafId = 0;
+    let latestNum = getVal();
+    const commitSliderValue = () => {
+      rafId = 0;
+      onChange(latestNum, true);
+    };
     range.addEventListener('input', () => {
       const num = Number(range.value);
       valSpan.textContent = `${num}${unit}`;
-      onChange(num);
+      latestNum = num;
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(commitSliderValue);
+        }
+      } else {
+        onChange(num, true);
+      }
+    });
+    range.addEventListener('change', () => {
+      if (rafId && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      const num = Number(range.value);
+      valSpan.textContent = `${num}${unit}`;
+      latestNum = num;
+      onChange(num, false);
     });
     const row = el('div', { class: 'row' }, [
       el('div', { class: 'row-inline' }, [el('label', {}, [labelText]), valSpan]),
@@ -324,6 +347,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
     );
 
+    const performanceModeToggle = makeCheckbox(
+      '流畅性能模式（关消息卡片磨砂）',
+      () => deps.getConfig().performanceMode,
+      (checked) => {
+        deps.updateConfig({ performanceMode: checked });
+      }
+    );
+
     const fxPaletteRow = el('div', { class: 'btn-row' });
     const paletteOptions: Array<{ id: FxPalette; label: string }> = [
       { id: 'rainbow', label: '七彩霓虹粒子' },
@@ -392,7 +423,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.chatWidth.step,
       'px',
       () => deps.getConfig().chatWidth,
-      (v) => deps.updateConfig({ chatWidth: v })
+      (v, defer) => deps.updateConfig({ chatWidth: v }, { deferSave: defer })
     );
     const blurSlider = makeSlider(
       '毛玻璃模糊度',
@@ -401,7 +432,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.blurPx.step,
       'px',
       () => deps.getConfig().blurPx,
-      (v) => deps.updateConfig({ blurPx: v })
+      (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
     );
     const opacitySlider = makeSlider(
       '卡片透明度',
@@ -410,7 +441,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.cardOpacity.step,
       '%',
       () => deps.getConfig().cardOpacity,
-      (v) => deps.updateConfig({ cardOpacity: v })
+      (v, defer) => deps.updateConfig({ cardOpacity: v }, { deferSave: defer })
     );
     const fontSlider = makeSlider(
       '正文字号',
@@ -419,7 +450,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.fontSize.step,
       'px',
       () => deps.getConfig().fontSize,
-      (v) => deps.updateConfig({ fontSize: v })
+      (v, defer) => deps.updateConfig({ fontSize: v }, { deferSave: defer })
     );
     const dimSlider = makeSlider(
       '壁纸融色暗角',
@@ -428,7 +459,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.wallpaperDim.step,
       '%',
       () => deps.getConfig().wallpaperDim,
-      (v) => deps.updateConfig({ wallpaperDim: v })
+      (v, defer) => deps.updateConfig({ wallpaperDim: v }, { deferSave: defer })
     );
 
     const statusEl = el('div', { class: 'status' }, [getActiveWallpaperLabel()]);
@@ -766,6 +797,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       glowHaloToggle.sync();
       streamingGlowToggle.sync();
       miniTocToggle.sync();
+      performanceModeToggle.sync();
       typingFxToggle.sync();
       mouseTrailToggle.sync();
       host.style.top = `${nextCfg.fabTopPct}%`;
@@ -1062,8 +1094,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.lineHeight.step,
       '×',
       () => deps.getConfig().lineHeight,
-      (v) => {
-        deps.updateConfig({ lineHeight: Math.round(v * 100) / 100 });
+      (v, defer) => {
+        deps.updateConfig({ lineHeight: Math.round(v * 100) / 100 }, { deferSave: defer });
         renderTypo();
       }
     );
@@ -1074,8 +1106,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.paragraphGap.step,
       'px',
       () => deps.getConfig().paragraphGap,
-      (v) => {
-        deps.updateConfig({ paragraphGap: Math.round(v) });
+      (v, defer) => {
+        deps.updateConfig({ paragraphGap: Math.round(v) }, { deferSave: defer });
         renderTypo();
       }
     );
@@ -1225,6 +1257,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         codeMathToggle.row,
         streamingGlowToggle.row,
         miniTocToggle.row,
+        performanceModeToggle.row,
         rainbowTextToggle.row,
         glowHaloToggle.row,
         typingFxToggle.row,

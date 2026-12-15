@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CONFIG } from '../src/constants';
-import { buildThemeCss, hexToRgba, scaleCssAlpha } from '../src/styles';
+import { buildThemeCss, buildWallpaperCss, hexToRgba, scaleCssAlpha } from '../src/styles';
 import { buildPanelCss } from '../src/ui/panel-styles';
 
 describe('scaleCssAlpha', () => {
@@ -201,15 +201,37 @@ describe('buildThemeCss', () => {
     assert.match(monoCss, /--ga-reading-font:\s*"Cascadia Code"/);
   });
 
-  it('refines in-chat document cards with glass surface, wider title wrapping, multi-card flex, and text contrast', () => {
+  it('refines in-chat document cards with glass surface, wider title wrapping, multi-card flex, and fast rainbow text', () => {
     const css = buildThemeCss({ ...DEFAULT_CONFIG, rainbowText: true });
     assert.match(css, /\.chip-lr/);
     assert.match(css, /max-width:\s*min\(620px, 100%\) !important;/);
     assert.match(css, /white-space:\s*normal !important;/);
     assert.match(css, /:has\(>\s*:is\(\.chip-lr[\s\S]*\+\s*:is\(\.chip-lr/);
     assert.match(css, /display:\s*flex !important;\s*flex-wrap:\s*wrap !important;/);
-    assert.match(css, /filter:\s*drop-shadow\(0 1px 1\.5px rgba\(4, 6, 14, 0\.72\)\);/);
+    assert.doesNotMatch(css, /filter:\s*drop-shadow\(0 1px 1\.5px/);
+    assert.match(css, /data-ga-latest-resp="true"/);
+    assert.match(css, /data-ga-scrolling="true"/);
     assert.match(css, /text-shadow:\s*0 1px 2px rgba\(4, 6, 14, 0\.52\);/);
+  });
+
+  it('decouples GPU wallpaper layer and supports performanceMode disabling glass blur and flow animations', () => {
+    const wallCss = buildWallpaperCss(
+      { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 20 },
+      'data:image/webp;base64,BBBB'
+    );
+    assert.match(wallCss, /#gemini-aurora-beautify-bg/);
+    assert.match(wallCss, /contain:\s*strict !important;/);
+    assert.match(wallCss, /transform:\s*translateZ\(0\) !important;/);
+    assert.match(wallCss, /url\("data:image\/webp;base64,BBBB"\)/);
+
+    const extThemeCss = buildThemeCss(
+      { ...DEFAULT_CONFIG, blurPx: 22, performanceMode: true, rainbowText: true },
+      '',
+      { externalWallpaperLayer: true }
+    );
+    assert.doesNotMatch(extThemeCss, /background-attachment:\s*fixed/);
+    assert.doesNotMatch(extThemeCss, /backdrop-filter:\s*blur\(/);
+    assert.doesNotMatch(extThemeCss, /animation:\s*ga-rainbow-flow/);
   });
 });
 

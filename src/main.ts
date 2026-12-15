@@ -1,6 +1,8 @@
 import {
   createPowerSaveController,
+  ensureBackgroundLayer,
   injectStyle,
+  injectWallpaperStyle,
   observeDomCleanup,
   observeDomIntegrity,
   observeStreamingState,
@@ -25,7 +27,7 @@ import {
   syncLibraryForTheme,
   upsertWallpaperPreset,
 } from './storage';
-import { buildThemeCss } from './styles';
+import { buildThemeCss, buildWallpaperCss } from './styles';
 import type { BeautifyConfig, WallpaperLibraryState } from './types';
 import { createPanelController, createTocController } from './ui';
 
@@ -52,14 +54,58 @@ function bootstrap(): void {
   });
   const power = createPowerSaveController();
 
-  const applyTheme = (): void => {
-    injectStyle(buildThemeCss(config, wallpaperDataUrl));
+  const applyWallpaperLayer = (): void => {
+    ensureBackgroundLayer(config.enabled);
+    injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl));
+  };
+
+  const applyStyleOnly = (): void => {
+    injectStyle(buildThemeCss(config, '', { externalWallpaperLayer: true }));
+  };
+
+  const applyDomState = (): void => {
     syncCleanUiVisibility(shouldHideTopDistractions());
     syncActiveConversationTag(shouldGlowActiveConv());
     syncStreamingTag(shouldStreamGlow(), document, true);
     power.sync();
     toc.refreshTheme();
     toc.refresh();
+  };
+
+  const applyTheme = (opts?: { wallpaperDirty?: boolean; domDirty?: boolean }): void => {
+    if (opts?.wallpaperDirty !== false) {
+      applyWallpaperLayer();
+    }
+    applyStyleOnly();
+    if (opts?.domDirty !== false) {
+      applyDomState();
+    }
+  };
+
+  let saveConfigTimer: number | null = null;
+  let pendingConfigToSave = false;
+
+  const flushPendingSave = (): void => {
+    if (saveConfigTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(saveConfigTimer);
+      saveConfigTimer = null;
+    }
+    if (pendingConfigToSave) {
+      pendingConfigToSave = false;
+      saveConfig(config);
+    }
+  };
+
+  const scheduleDeferredSave = (): void => {
+    pendingConfigToSave = true;
+    if (typeof window === 'undefined' || typeof window.setTimeout !== 'function') {
+      flushPendingSave();
+      return;
+    }
+    if (saveConfigTimer !== null) {
+      window.clearTimeout(saveConfigTimer);
+    }
+    saveConfigTimer = window.setTimeout(flushPendingSave, 180);
   };
 
   let libraryReady: Promise<void> = Promise.resolve();
@@ -82,7 +128,7 @@ function bootstrap(): void {
     wallpaperModified = true;
     galleryState = nextLib;
     wallpaperDataUrl = nextUrl;
-    applyTheme();
+    applyTheme({ wallpaperDirty: true, domDirty: false });
     const [wallRes, libRes] = await Promise.all([
       saveWallpaper(nextUrl),
       saveWallpaperLibrary(nextLib),
@@ -93,14 +139,15 @@ function bootstrap(): void {
     };
   };
 
-  const commitConfigUpdate = (patch: Partial<BeautifyConfig>, syncPanelUi = false): void => {
-    const prevTheme = config.theme;
-    const prevAuto = config.autoSwitch;
-    const prevEnabled = config.enabled;
+  const commitConfigUpdate = (
+    patch: Partial<BeautifyConfig>,
+    syncPanelUi = false,
+    deferSave = false
+  ): void => {
+    const prev = config;
     config = sanitizeConfig({ ...config, ...patch });
-    saveConfig(config);
 
-    const themeChanged = config.theme !== prevTheme;
+    const themeChanged = config.theme !== prev.theme;
     if (themeChanged) {
       const synced = syncLibraryForTheme(galleryState, config.theme);
       if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
@@ -111,7 +158,33 @@ function bootstrap(): void {
       }
     }
 
-    applyTheme();
+    const wallpaperDirty =
+      config.enabled !== prev.enabled ||
+      themeChanged ||
+      config.wallpaperDim !== prev.wallpaperDim;
+
+    const domDirty =
+      config.enabled !== prev.enabled ||
+      themeChanged ||
+      config.zenPreset !== prev.zenPreset ||
+      config.glowHalo !== prev.glowHalo ||
+      config.streamingGlow !== prev.streamingGlow ||
+      config.miniToc !== prev.miniToc ||
+      config.fabTopPct !== prev.fabTopPct ||
+      config.performanceMode !== prev.performanceMode;
+
+    if (deferSave) {
+      scheduleDeferredSave();
+    } else {
+      pendingConfigToSave = false;
+      if (saveConfigTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(saveConfigTimer);
+        saveConfigTimer = null;
+      }
+      saveConfig(config);
+    }
+
+    applyTheme({ wallpaperDirty, domDirty });
     if (syncPanelUi) {
       panel.refreshTheme();
       panel.refreshConfig();
@@ -120,10 +193,10 @@ function bootstrap(): void {
     }
 
     const autoChanged =
-      config.enabled !== prevEnabled ||
-      config.autoSwitch.enabled !== prevAuto.enabled ||
-      config.autoSwitch.intervalSec !== prevAuto.intervalSec ||
-      config.autoSwitch.order.join(',') !== prevAuto.order.join(',');
+      config.enabled !== prev.enabled ||
+      config.autoSwitch.enabled !== prev.autoSwitch.enabled ||
+      config.autoSwitch.intervalSec !== prev.autoSwitch.intervalSec ||
+      config.autoSwitch.order.join(',') !== prev.autoSwitch.order.join(',');
     if (themeChanged || autoChanged) {
       lastAutoSwitchAt = Date.now();
       resetAutoSwitchTimer();
@@ -162,7 +235,7 @@ function bootstrap(): void {
 
   const panel = createPanelController({
     getConfig: () => config,
-    updateConfig: (patch) => commitConfigUpdate(patch, false),
+    updateConfig: (patch, opts) => commitConfigUpdate(patch, false, Boolean(opts?.deferSave)),
     getWallpaper: () => wallpaperDataUrl,
     getWallpaperLibrary: () => galleryState,
     addWallpaperToLibrary: async (input) => {
@@ -209,7 +282,7 @@ function bootstrap(): void {
       if (legacyUrl && !wallpaperDataUrl && !wallpaperModified) {
         seedUrl = legacyUrl;
         wallpaperDataUrl = legacyUrl;
-        applyTheme();
+        applyTheme({ wallpaperDirty: true, domDirty: false });
       }
     }
     const loadedLib = await loadWallpaperLibrary(seedUrl);
@@ -219,7 +292,7 @@ function bootstrap(): void {
       const libActiveUrl = getActiveWallpaperUrl(synced.library);
       if (libActiveUrl !== wallpaperDataUrl) {
         wallpaperDataUrl = libActiveUrl;
-        applyTheme();
+        applyTheme({ wallpaperDirty: true, domDirty: false });
       }
     }
     panel.refreshWallpaperStatus();
@@ -227,17 +300,31 @@ function bootstrap(): void {
   libraryReady = hydrateLibrary();
 
   applyTheme();
-  observeDomIntegrity(applyTheme, () => {
-    panel.mount();
-    toc.mount();
-  });
+  observeDomIntegrity(
+    () => {
+      applyWallpaperLayer();
+      applyStyleOnly();
+    },
+    () => {
+      ensureBackgroundLayer(config.enabled);
+      panel.mount();
+      toc.mount();
+    }
+  );
   observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-  observeStreamingState(shouldStreamGlow);
+  observeStreamingState(
+    shouldStreamGlow,
+    () => config.enabled && config.rainbowText && !config.performanceMode
+  );
   power.start();
   resetAutoSwitchTimer();
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushPendingSave);
+  }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
+        flushPendingSave();
         clearAutoSwitchTimer();
         return;
       }
@@ -254,6 +341,7 @@ function bootstrap(): void {
   startTypingFxEngine({
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
+    isPerformanceMode: () => config.performanceMode,
     getPalette: () => config.fxPalette,
     shouldPause: () => power.getSnapshot().paused,
     getFrameIntervalMs: () => power.getFrameIntervalMs(),

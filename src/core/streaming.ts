@@ -1,4 +1,4 @@
-import { STREAMING_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
+import { LATEST_RESPONSE_ATTR, STREAMING_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
 
 const STOP_LABEL_RE = /(?:stop|cancel|停止|中止|暂停)/i;
 const VOICE_EXCLUDE_RE = /(?:voice|mic|record|dictat|语音|麦克风|录音)/i;
@@ -97,6 +97,23 @@ export function syncStreamingTag(
 
   const docEl =
     typeof document !== 'undefined' && root === document ? document.documentElement : null;
+  const targets = Array.from(
+    root.querySelectorAll(
+      'model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)'
+    )
+  );
+  const target = targets.length > 0 ? targets[targets.length - 1] : null;
+
+  const previousLatest = Array.from(root.querySelectorAll(`[${LATEST_RESPONSE_ATTR}="true"]`));
+  previousLatest.forEach((node) => {
+    if (node !== target) {
+      node.removeAttribute(LATEST_RESPONSE_ATTR);
+    }
+  });
+  if (target && target.getAttribute(LATEST_RESPONSE_ATTR) !== 'true') {
+    target.setAttribute(LATEST_RESPONSE_ATTR, 'true');
+  }
+
   const previous = Array.from(root.querySelectorAll(`[${STREAMING_ATTR}="true"]`));
   const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : 'idle';
 
@@ -105,13 +122,6 @@ export function syncStreamingTag(
     if (docEl) docEl.removeAttribute(STREAMING_ATTR);
     return false;
   }
-
-  const targets = Array.from(
-    root.querySelectorAll(
-      'model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)'
-    )
-  );
-  const target = targets.length > 0 ? targets[targets.length - 1] : null;
 
   previous.forEach((node) => {
     if (node !== target && node !== docEl) {
@@ -129,12 +139,16 @@ export function syncStreamingTag(
   return Boolean(target || docEl);
 }
 
-export function observeStreamingState(isEnabled: () => boolean): void {
+export function observeStreamingState(
+  isEnabled: () => boolean,
+  needsLatestTag: () => boolean = () => true
+): void {
   const startedAt = Date.now();
-  let scheduled = false;
-  let settleTimer: number | null = null;
+  let syncTimer: number | null = null;
+  let lastSyncedAt = 0;
 
   const runSync = () => {
+    lastSyncedAt = Date.now();
     syncStreamingTag(isEnabled(), document, true);
   };
 
@@ -150,21 +164,13 @@ export function observeStreamingState(isEnabled: () => boolean): void {
   };
 
   const scheduleSync = () => {
-    if (scheduled) return;
-    scheduled = true;
-    const run = () => {
-      scheduled = false;
+    if (syncTimer !== null) return;
+    const elapsed = Date.now() - lastSyncedAt;
+    const delayMs = elapsed >= 140 ? 24 : 140 - elapsed;
+    syncTimer = window.setTimeout(() => {
+      syncTimer = null;
       runSync();
-    };
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(run);
-    } else {
-      setTimeout(run, 80);
-    }
-    if (settleTimer !== null) {
-      window.clearTimeout(settleTimer);
-    }
-    settleTimer = window.setTimeout(runSync, 260);
+    }, delayMs);
   };
 
   const isIncrementalResponseMutation = (m: MutationRecord): boolean => {
@@ -188,8 +194,9 @@ export function observeStreamingState(isEnabled: () => boolean): void {
     runSync();
     if (!document.body) return;
     const observer = new MutationObserver((mutations) => {
-      if (!isEnabled()) {
-        runSync();
+      const streamOn = isEnabled();
+      const latestOn = needsLatestTag();
+      if (!streamOn && !latestOn) {
         return;
       }
       let sawExternalMutation = false;
@@ -200,7 +207,7 @@ export function observeStreamingState(isEnabled: () => boolean): void {
           continue;
         }
         sawExternalMutation = true;
-        if (isIncrementalResponseMutation(m)) {
+        if (streamOn && isIncrementalResponseMutation(m)) {
           sawMarkdownStream = true;
         }
       }

@@ -181,6 +181,7 @@ function resolveHideTarget(elem: Element): Element {
 
 const cachedShadowRoots = new Set<ShadowRoot>();
 let shadowScanDirty = true;
+let lastShadowScanAt = 0;
 
 function collectRoots(root: ParentNode): ParentNode[] {
   const isDoc = typeof document !== 'undefined' && root === document;
@@ -191,6 +192,7 @@ function collectRoots(root: ParentNode): ParentNode[] {
 
     if (isDoc) {
       cachedShadowRoots.clear();
+      lastShadowScanAt = Date.now();
     }
 
     while (queue.length > 0) {
@@ -342,33 +344,38 @@ export function syncActiveConversationTag(
 }
 
 export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () => boolean = () => true): void {
-  let scheduled = false;
+  let syncTimer: number | null = null;
+  let lastPathname = typeof window !== 'undefined' ? window.location.pathname : '';
+  let convTagDirty = true;
 
-  const runAllSync = () => {
-    if (!shouldHide() && !shouldGlowConv()) return;
-    syncCleanUiVisibility(shouldHide());
-    syncActiveConversationTag(shouldGlowConv());
-  };
-
-  const scheduleSync = () => {
-    if (scheduled) return;
-    scheduled = true;
-    const run = () => {
-      scheduled = false;
-      runAllSync();
-    };
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(run);
-    } else {
-      setTimeout(run, 100);
+  const runAllSync = (forceConv = false) => {
+    const hideOn = shouldHide();
+    const convOn = shouldGlowConv();
+    if (!hideOn && !convOn) return;
+    if (hideOn) {
+      syncCleanUiVisibility(true);
+    }
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    if (convOn && (forceConv || convTagDirty || currentPath !== lastPathname)) {
+      lastPathname = currentPath;
+      convTagDirty = false;
+      syncActiveConversationTag(true);
     }
   };
 
+  const scheduleSync = () => {
+    if (syncTimer !== null) return;
+    syncTimer = window.setTimeout(() => {
+      syncTimer = null;
+      runAllSync(false);
+    }, 180);
+  };
+
   const runStaggeredSync = () => {
+    convTagDirty = true;
     scheduleSync();
-    setTimeout(runAllSync, 300);
-    setTimeout(runAllSync, 1000);
-    setTimeout(runAllSync, 2500);
+    setTimeout(() => runAllSync(true), 400);
+    setTimeout(() => runAllSync(true), 1500);
   };
 
   const startObserver = () => {
@@ -377,19 +384,31 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
 
     const observer = new MutationObserver((mutations) => {
       if (!shouldHide() && !shouldGlowConv()) return;
+      let shouldSchedule = false;
       for (const m of mutations) {
         if (m.type === 'childList' && m.addedNodes.length === 0) continue;
         if (
           m.target instanceof Element &&
-          m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container`)
+          m.target.closest(
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container`
+          )
         ) {
           continue;
         }
-        if (m.type === 'childList' && m.addedNodes.length > 0) {
+        if (m.target instanceof Element && m.target.closest('bard-sidenav, mat-sidenav')) {
+          convTagDirty = true;
+        }
+        if (
+          m.type === 'childList' &&
+          m.addedNodes.length > 0 &&
+          Date.now() - lastShadowScanAt >= 2500
+        ) {
           shadowScanDirty = true;
         }
+        shouldSchedule = true;
+      }
+      if (shouldSchedule) {
         scheduleSync();
-        break;
       }
     });
 
@@ -397,7 +416,7 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-label', 'title', 'class'],
+      attributeFilter: ['aria-label', 'title'],
     });
 
     window.addEventListener('popstate', runStaggeredSync);
@@ -412,7 +431,8 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
         ) {
           return;
         }
-        setTimeout(runAllSync, 120);
+        convTagDirty = true;
+        setTimeout(() => runAllSync(true), 180);
       },
       true
     );

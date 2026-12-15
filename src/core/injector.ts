@@ -1,10 +1,16 @@
-import { STYLE_ELEMENT_ID, TOC_HOST_ID, UI_HOST_ID } from '../constants';
+import {
+  BG_LAYER_ID,
+  STYLE_ELEMENT_ID,
+  TOC_HOST_ID,
+  UI_HOST_ID,
+  WALLPAPER_STYLE_ID,
+} from '../constants';
 
-export function injectStyle(cssText: string): void {
-  let el = document.getElementById(STYLE_ELEMENT_ID) as HTMLStyleElement | null;
+function injectStyleById(elementId: string, cssText: string): void {
+  let el = document.getElementById(elementId) as HTMLStyleElement | null;
   if (!el) {
     el = document.createElement('style');
-    el.id = STYLE_ELEMENT_ID;
+    el.id = elementId;
     el.type = 'text/css';
     const parent = document.head || document.documentElement;
     if (parent) {
@@ -19,18 +25,46 @@ export function injectStyle(cssText: string): void {
   }
 }
 
+export function injectStyle(cssText: string): void {
+  injectStyleById(STYLE_ELEMENT_ID, cssText);
+}
+
+export function injectWallpaperStyle(cssText: string): void {
+  injectStyleById(WALLPAPER_STYLE_ID, cssText);
+}
+
+export function ensureBackgroundLayer(enabled: boolean): void {
+  if (!document.body) return;
+  let bg = document.getElementById(BG_LAYER_ID);
+  if (!bg) {
+    bg = document.createElement('div');
+    bg.id = BG_LAYER_ID;
+    bg.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bg);
+  }
+  if (!enabled) {
+    bg.style.display = 'none';
+  } else if (bg.style.display === 'none') {
+    bg.style.removeProperty('display');
+  }
+}
+
 export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () => void): void {
   let observedHead: HTMLHeadElement | null = null;
   let observedBody: HTMLElement | null = null;
 
   const headObserver = new MutationObserver(() => {
-    if (!document.getElementById(STYLE_ELEMENT_ID)) {
+    if (!document.getElementById(STYLE_ELEMENT_ID) || !document.getElementById(WALLPAPER_STYLE_ID)) {
       onEnsureStyle();
     }
   });
 
   const bodyObserver = new MutationObserver(() => {
-    if (!document.getElementById(UI_HOST_ID) || !document.getElementById(TOC_HOST_ID)) {
+    if (
+      !document.getElementById(UI_HOST_ID) ||
+      !document.getElementById(TOC_HOST_ID) ||
+      !document.getElementById(BG_LAYER_ID)
+    ) {
       onEnsureUi();
     }
   });
@@ -66,7 +100,10 @@ export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () =>
       syncHeadObserver();
       if (document.body && document.body !== observedBody) {
         attachBodyObserver();
-      } else if (!document.getElementById(STYLE_ELEMENT_ID)) {
+      } else if (
+        !document.getElementById(STYLE_ELEMENT_ID) ||
+        !document.getElementById(WALLPAPER_STYLE_ID)
+      ) {
         onEnsureStyle();
       }
     });
