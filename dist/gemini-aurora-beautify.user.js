@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.8
+// @version      1.9.9
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.8" : "1.9.8";
+  var APP_VERSION = true ? "1.9.9" : "1.9.9";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -1931,35 +1931,54 @@
       autoSwitch: sanitizeAutoSwitchConfig(input.autoSwitch)
     };
   }
+  var lastConfigSavedAt = 0;
+  function readSavedStamp(val) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) return 0;
+    const stamp = val._savedAt;
+    return typeof stamp === "number" && Number.isFinite(stamp) && stamp > 0 ? stamp : 0;
+  }
   function createDefaultBackend() {
     return {
       get(key) {
+        let gmVal = null;
         try {
           if (typeof GM_getValue === "function") {
             const val = GM_getValue(key, null);
-            if (val !== null && val !== void 0) return val;
+            if (val !== null && val !== void 0) gmVal = val;
           }
         } catch {
         }
+        let lsVal = null;
         try {
           if (typeof window !== "undefined" && window.localStorage) {
             const raw = window.localStorage.getItem(key);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed !== null && parsed !== void 0) lsVal = parsed;
+            }
           }
         } catch {
         }
-        return null;
+        if (gmVal !== null && lsVal !== null) {
+          return readSavedStamp(lsVal) > readSavedStamp(gmVal) ? lsVal : gmVal;
+        }
+        return gmVal ?? lsVal;
       },
       set(key, value) {
+        let payload = value;
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          lastConfigSavedAt = Math.max(Date.now(), lastConfigSavedAt + 1);
+          payload = { ...value, _savedAt: lastConfigSavedAt };
+        }
         try {
           if (typeof GM_setValue === "function") {
-            GM_setValue(key, value);
+            GM_setValue(key, payload);
           }
         } catch {
         }
         try {
           if (typeof window !== "undefined" && window.localStorage) {
-            window.localStorage.setItem(key, JSON.stringify(value));
+            window.localStorage.setItem(key, JSON.stringify(payload));
           }
         } catch {
         }
@@ -6330,6 +6349,9 @@ ${CINEMA_EXTRA_RULES}`;
     observeStreamingState(shouldTrackStreaming);
     power.start();
     resetAutoSwitchTimer();
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushPendingConfigSave);
+    }
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", flushPendingConfigSave);
     }

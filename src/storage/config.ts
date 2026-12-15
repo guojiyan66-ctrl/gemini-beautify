@@ -207,38 +207,59 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
   };
 }
 
+let lastConfigSavedAt = 0;
+
+function readSavedStamp(val: unknown): number {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return 0;
+  const stamp = (val as Record<string, unknown>)._savedAt;
+  return typeof stamp === 'number' && Number.isFinite(stamp) && stamp > 0 ? stamp : 0;
+}
+
 export function createDefaultBackend(): StorageBackend {
   return {
     get<T>(key: string): T | null {
+      let gmVal: T | null = null;
       try {
         if (typeof GM_getValue === 'function') {
           const val = GM_getValue<T | null>(key, null);
-          if (val !== null && val !== undefined) return val;
+          if (val !== null && val !== undefined) gmVal = val;
         }
       } catch {
         // ignore GM access failure
       }
+      let lsVal: T | null = null;
       try {
         if (typeof window !== 'undefined' && window.localStorage) {
           const raw = window.localStorage.getItem(key);
-          if (raw) return JSON.parse(raw) as T;
+          if (raw) {
+            const parsed = JSON.parse(raw) as T | null;
+            if (parsed !== null && parsed !== undefined) lsVal = parsed;
+          }
         }
       } catch {
         // ignore localStorage access failure
       }
-      return null;
+      if (gmVal !== null && lsVal !== null) {
+        return readSavedStamp(lsVal) > readSavedStamp(gmVal) ? lsVal : gmVal;
+      }
+      return gmVal ?? lsVal;
     },
     set<T>(key: string, value: T): void {
+      let payload: T = value;
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        lastConfigSavedAt = Math.max(Date.now(), lastConfigSavedAt + 1);
+        payload = { ...(value as Record<string, unknown>), _savedAt: lastConfigSavedAt } as T;
+      }
       try {
         if (typeof GM_setValue === 'function') {
-          GM_setValue(key, value);
+          GM_setValue(key, payload);
         }
       } catch {
         // ignore GM write failure
       }
       try {
         if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(key, JSON.stringify(value));
+          window.localStorage.setItem(key, JSON.stringify(payload));
         }
       } catch {
         // ignore localStorage quota/access failure

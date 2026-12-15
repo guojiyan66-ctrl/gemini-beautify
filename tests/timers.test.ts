@@ -71,4 +71,13 @@ it('counts only visible time for rotation and flushes deferred slider saves once
   win.fire('pagehide');
   assert.equal(writes, 3);
   assert.equal(saved.blurPx, 25);
+
+  slider.value = '26';
+  slider.fire('input');
+  assert.equal(timers.has(180), true);
+  assert.equal(writes, 3);
+  win.fire('pagehide');
+  assert.equal(timers.has(180), false);
+  assert.equal(writes, 4);
+  assert.equal(saved.blurPx, 26);
 });

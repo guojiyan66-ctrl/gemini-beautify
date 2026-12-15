@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, MAX_WALLPAPER_PRESETS } from '../src/constants';
 import {
   bindWallpaperToTheme,
+  createDefaultBackend,
   estimateDataUrlBytes,
   formatIntervalLabel,
   getActiveWallpaperUrl,
@@ -11,6 +12,7 @@ import {
   removeWallpaperPreset,
   sanitizeAutoSwitchConfig,
   sanitizeConfig,
+  saveConfig,
   sanitizeWallpaperDataUrl,
   sanitizeWallpaperLibrary,
   selectWallpaperPreset,
@@ -165,6 +167,42 @@ describe('loadConfigAndMigrateWallpaper', () => {
       assert.fail('expected savedConfig to be defined');
     }
     assert.equal('wallpaperDataUrl' in savedConfig, false);
+  });
+});
+
+describe('createDefaultBackend freshness', () => {
+  it('prefers fresher localStorage config if GM_setValue failed on last write', (t) => {
+    let gmStore: Record<string, unknown> = { theme: 'woodfish', chatWidth: 940 };
+    const lsMap = new Map<string, string>();
+    let failGmWrite = false;
+    stubGlobal(t, 'GM_getValue', (key: string) => (key === CONFIG_STORAGE_KEY ? gmStore : null));
+    stubGlobal(t, 'GM_setValue', (key: string, val: unknown) => {
+      if (key !== CONFIG_STORAGE_KEY) return;
+      if (failGmWrite) throw new Error('gm write failed');
+      gmStore = val as Record<string, unknown>;
+    });
+    stubGlobal(t, 'window', {
+      localStorage: {
+        getItem: (key: string) => lsMap.get(key) ?? null,
+        setItem: (key: string, val: string) => { lsMap.set(key, val); },
+      },
+    });
+
+    const backend = createDefaultBackend();
+    saveConfig({ ...DEFAULT_CONFIG, theme: 'woodfish', chatWidth: 960 }, backend);
+    assert.equal(sanitizeConfig(backend.get(CONFIG_STORAGE_KEY)).chatWidth, 960);
+
+    failGmWrite = true;
+    saveConfig({ ...DEFAULT_CONFIG, theme: 'cyber-grid', chatWidth: 1200 }, backend);
+    const recovered = sanitizeConfig(backend.get(CONFIG_STORAGE_KEY));
+    assert.equal(recovered.theme, 'cyber-grid');
+    assert.equal(recovered.chatWidth, 1200);
+    assert.equal('_savedAt' in recovered, false);
+
+    // Legacy tie without timestamps keeps GM primary.
+    gmStore = { ...DEFAULT_CONFIG, theme: 'emerald-abyss' };
+    lsMap.set(CONFIG_STORAGE_KEY, JSON.stringify({ ...DEFAULT_CONFIG, theme: 'velvet-crimson' }));
+    assert.equal(sanitizeConfig(backend.get(CONFIG_STORAGE_KEY)).theme, 'emerald-abyss');
   });
 });
 
