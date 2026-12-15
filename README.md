@@ -1,37 +1,67 @@
 # Gemini Aurora Beautify
 
-为 Gemini 网页版与 Edge PWA 打造的模块化界面美化油猴脚本项目（TypeScript + esbuild，零运行时依赖）。
+为 **Gemini 网页版** 与 **Edge PWA**（`https://gemini.google.com/*`）打造的高颜值沉浸式界面美化油猴脚本，围绕「主题壁纸」「质感排版」「沉浸特效」「安全性能底座」四大功能框架设计，开箱即用。
 
-## 目录结构
+---
 
-```text
-src/
-├── constants.ts        # 存储键名、DOM ID、默认配置与边界限制
-├── env.d.ts            # Tampermonkey GM_* API 类型声明
-├── main.ts             # 脚本入口与生命周期协调
-├── types.ts            # 核心配置与主题类型定义
-├── core/               # 样式注入、DOM 清理与 Canvas 打字/拖尾特效引擎
-├── storage/            # 分层持久化（GM_storage + localStorage + IndexedDB 壁纸库）
-├── styles/             # 主题/沉浸模式/流光 CSS 生成器与 rgba 透明度动态缩放
-├── themes/             # 5 套高区分度内置审美主题预设
-└── ui/                 # 零 innerHTML 安全控制台（Shadow DOM + 主题联动 + 壁纸压缩）
-scripts/
-├── build.mjs           # 打包单文件 dist/gemini-aurora-beautify.user.js
-└── test.mjs            # 编译并运行 Node 单元测试
-tests/                  # 样式生成、透明度缩放、配置迁移、DOM 清理与特效单元测试
-```
+## 一、主题壁纸框架（视觉与背景）
 
-## 常用命令
+- **5 套高区分度审美主题预设**
+  - **彩云流光 · Sunset Nebula**：暖杏粉紫彩云
+  - **翡翠极昼 · Emerald Aurora**：深海青翠极光
+  - **绯夜魅影 · Velvet Crimson**：黑曜石与香槟金
+  - **樱吹雪夜 · Sakura Twilight**：靛蓝夜樱梦幻
+  - **赛博霓虹 · Cyberpunk**：电光青粉微网格
+- **自定义预设壁纸库（IndexedDB 持久化）**
+  - 支持批量上传与自动压缩图片，最多保存 **8 张**常用壁纸并在独立 GPU 固定层渲染。
+  - 支持**主题与壁纸 1 对 1 绑定**，切换主题时自动切到对应壁纸；也可随时一键切回主题原生「极光背景」。
+- **定时自动轮换**
+  - 在「预设壁纸 → 顺序与时间」子窗中自由勾选参与轮换的主题、调整轮换顺序，并支持常用预设或自定义间隔（`5 秒` ~ `24 小时`）。
+  - 标签页隐藏时自动暂停计时，切回页面后继续衔接。
+- **壁纸融色暗角**
+  - 按当前主题主副色生成电影感聚光暗角遮罩（`0%–90%` 可调），兼顾壁纸透视感与正文对比度。
 
-```bash
-npm install      # 安装开发依赖（TypeScript + esbuild）
-npm run typecheck # TypeScript 类型检查
-npm run test      # 运行单元测试
-npm run build     # 生成 dist/gemini-aurora-beautify.user.js
-npm run watch     # 监听源码改动并自动重编
-```
+---
 
-## 安装与自动更新
+## 二、质感排版框架（版式与阅读）
 
-- **GitHub 一键安装 / 自动更新**：在 Tampermonkey 中安装仓库内的 [`dist/gemini-aurora-beautify.user.js`](https://raw.githubusercontent.com/guojiyan66-ctrl/gemini-beautify/main/dist/gemini-aurora-beautify.user.js) 后，脚本已内置 `@updateURL` 与 `@downloadURL`，后续可直接通过 Tampermonkey 的「检查更新」自动拉取最新版。
-- **本地构建安装**：执行 `npm run build` 后，将生成的 `dist/gemini-aurora-beautify.user.js` 拖入或导入 Tampermonkey / Violentmonkey 即可在 `https://gemini.google.com/*`（含 Edge PWA）生效。
+- **布局与玻璃参数调节**
+  - 实时调节对话区宽度（`680px–1600px`）、毛玻璃模糊度（`0px–28px`）、卡片透明度（`30%–100%`）与正文字号（`13px–20px`）。
+- **独立字体与间距工坊**
+  - **阅读字体风格**：内置「现代无衬线」「文艺衬线体」「极客等宽混排」3 套正文方案；自动隔离代码块、KaTeX 公式与图标字体，避免样式串味。
+  - **间距与阅读排版**：精细调节正文行高比例（`1.4×–2.2×`）与段落垂直间距（`4px–28px`）。
+- **代码块、公式与文档卡片精修**
+  - **代码块 & 公式精修**：统一代码块烟熏玻璃容器、行内代码微光胶囊与按键徽章样式，并为 KaTeX 独立/行内公式提供深色阅读适配。
+  - **内嵌文档卡片优化**：自动放宽对话内 Google 文档 / Canvas / Workspace 卡片宽度、优化多卡片并排折行与标题换行显示，强化深色背景下的按钮辨识度。
+
+---
+
+## 三、沉浸特效框架（专注与交互）
+
+- **5 档渐进式沉浸模式**
+  - **关闭**：保留 Gemini 完整原生界面元素。
+  - **轻度精简**：隐藏顶部「下载应用」「分享」与底部免责声明/推广提示，保留输入框完整底部留白。
+  - **专注阅读**：平时半透明淡化侧栏、顶栏与推荐卡片，悬停即恢复。
+  - **极致纯享**：自动收起侧边栏并居中对话，隐藏推荐卡片，顶栏平时隐身、悬停浮现。
+  - **剧场宽屏**：在纯享布局基础上将对话区自动扩展至超宽视野，适合长文阅读与代码分析。
+- **动态视觉与效率辅助**
+  - **长对话悬浮目录条**：自动提取各轮提问与回复内的 `H1–H3` 标题生成右侧快速导航条，点击定位并高亮闪烁目标段落。
+  - **AI 输出中呼吸光效**：在流式回复过程中为当前响应框与停止按钮提供呼吸光环提示。
+  - **彩虹流光回复文字**：为 AI 回复正文呈现多色渐变流光文字（仅最新回复、悬停卡片与标题流动渲染，历史段落静态显示以节省性能）。
+  - **流光旋转光环**：为悬浮输入坞与侧栏当前激活会话添加七彩旋转光环边框。
+  - **Canvas 粒子与拖尾引擎**：支持「打字光点粒子与输入拖尾」及「鼠标指针流光拖尾」，并提供「七彩霓虹粒子」「鎏金星尘粒子」双配色切换。
+  - **流畅性能模式**：一键关闭消息卡片磨砂滤镜、停用连续流光动画并减半粒子渲染倍率，大幅提升超长对话与集显设备的流畅度。
+
+---
+
+## 四、底层安全与性能底座
+
+- **Shadow DOM 隔离与零 `innerHTML`**：右上角悬浮入口（`✦` 按钮支持上下拖拽调整高度）、控制面板与悬浮目录全部基于 Shadow DOM 构建，兼容 Trusted Types 与严格 CSP。
+- **GPU 分层与自适应省电**：壁纸与主题样式分离注入，滚动时自动暂停连续 CSS 动画；标签页隐藏、窗口失焦或长期空闲时自动暂停 Canvas 动画循环并降载。
+
+---
+
+## 五、安装与自动更新
+
+- **一键安装与在线更新**：点击或导入 [`dist/gemini-aurora-beautify.user.js`](https://raw.githubusercontent.com/guojiyan66-ctrl/gemini-beautify/main/dist/gemini-aurora-beautify.user.js) 到 Tampermonkey / Violentmonkey。
+- 脚本已内置 `@updateURL` 与 `@downloadURL`，后续可在扩展管理界面点击「检查用户脚本更新」直接同步最新版本。
