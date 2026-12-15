@@ -31,3 +31,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   }
   return node;
 }
+
+export function floatingGlass(performanceMode: boolean, blur: number, saturation: number): string {
+  const filter = performanceMode ? 'none' : `blur(${blur}px) saturate(${saturation}%)`;
+  return `backdrop-filter: ${filter}; -webkit-backdrop-filter: ${filter};`;
+}

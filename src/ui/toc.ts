@@ -1,7 +1,7 @@
 import { TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
 import { getThemePreset } from '../themes';
 import type { BeautifyConfig } from '../types';
-import { el } from './dom';
+import { el, floatingGlass } from './dom';
 
 export interface TocHeading {
   label: string;
@@ -97,6 +97,32 @@ export function extractConversationOutline(
   return turns;
 }
 
+export function affectsOutline(mutation: MutationRecord): boolean {
+  const target = mutation.target.nodeType === 1
+    ? mutation.target as Element
+    : mutation.target.parentElement;
+  if (!target) return false;
+  const label = target.closest('h1, h2, h3, user-query, .user-query-container');
+  if (!label) {
+    if (mutation.type !== 'childList') return false;
+    if (
+      !hasElement(mutation.addedNodes) &&
+      !hasElement(mutation.removedNodes) &&
+      !target.matches('model-response')
+    ) return false;
+  }
+  return !target.closest(
+    `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
+  );
+}
+
+function hasElement(nodes: NodeList): boolean {
+  for (let i = 0; i < nodes.length; i += 1) {
+    if (nodes[i].nodeType === 1) return true;
+  }
+  return false;
+}
+
 function buildTocCss(cfg: BeautifyConfig): string {
   const t = getThemePreset(cfg.theme);
   return `
@@ -118,8 +144,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       scrollbar-width: none;
       border-radius: 14px;
       background: ${t.surfaceElevated};
-      backdrop-filter: blur(16px) saturate(160%);
-      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      ${floatingGlass(cfg.performanceMode, 16, 160)}
       border: 1px solid ${t.border};
       box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
       transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
@@ -180,8 +205,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      ${floatingGlass(cfg.performanceMode, 22, 160)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -283,6 +307,7 @@ export function createTocController(deps: TocDependencies): TocController {
   let flashTimer: number | null = null;
   let windowListenersAttached = false;
   let observedBody: HTMLElement | null = null;
+  let mutTimer: number | null = null;
   let scheduleRefreshRef: (() => void) | null = null;
   let pinned = false;
   let lastHref = typeof window !== 'undefined' ? window.location.href : '';
@@ -453,9 +478,8 @@ export function createTocController(deps: TocDependencies): TocController {
 
   function attachListeners(): void {
     if (!scheduleRefreshRef) {
-      let mutTimer: number | null = null;
       scheduleRefreshRef = () => {
-        if (mutTimer !== null) return;
+        if (mutTimer !== null || !deps.isEnabled()) return;
         mutTimer = window.setTimeout(() => {
           mutTimer = null;
           renderOutline();
@@ -467,21 +491,9 @@ export function createTocController(deps: TocDependencies): TocController {
       observedBody = document.body;
       const scheduleRefresh = scheduleRefreshRef;
       const observer = new MutationObserver((mutations) => {
-        if (!deps.isEnabled()) return;
-        for (const m of mutations) {
-          if (
-            m.target instanceof Element &&
-            m.target.closest(
-              `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
-            )
-          ) {
-            continue;
-          }
-          scheduleRefresh();
-          break;
-        }
+        if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) scheduleRefresh();
       });
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.body, { childList: true, characterData: true, subtree: true });
     }
 
     if (windowListenersAttached) return;

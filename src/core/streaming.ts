@@ -6,6 +6,18 @@ const VOICE_EXCLUDE_RE = /(?:voice|mic|record|dictat|语音|麦克风|录音)/i;
 const ACTIVE_RESPONSE_SELECTOR =
   'model-response [aria-busy="true"], model-response .streaming, model-response.is-streaming, model-response .generating, model-response mat-progress-bar, model-response .avatar_spinner_animation, model-response .avatar-spinner, model-response lottie-animation[playing], generative-ui-response [aria-busy="true"], .response-container [aria-busy="true"]';
 
+const BUTTON_SELECTOR = 'button, [role="button"]';
+const INPUT_SELECTOR = 'input-area-v2, input-area, .bottom-container';
+
+function containsButton(nodes: NodeList): boolean {
+  for (const node of nodes) {
+    if (node instanceof Element && (node.matches(BUTTON_SELECTOR) || node.querySelector(BUTTON_SELECTOR))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const STOP_BUTTON_ICON_SELECTOR =
   '.stop-icon, [class*="stop-icon"], [class*="stop_icon"], [data-test-id*="stop"]';
 
@@ -29,10 +41,10 @@ export function detectStreamingReason(
     return 'active-marker';
   }
 
-  const inputRegions = root.querySelectorAll('input-area-v2, input-area, .bottom-container');
-  for (const region of Array.from(inputRegions)) {
-    const buttons = region.querySelectorAll('button, [role="button"]');
-    for (const btn of Array.from(buttons)) {
+  const inputRegions = root.querySelectorAll(INPUT_SELECTOR);
+  for (const region of inputRegions) {
+    const buttons = region.querySelectorAll(BUTTON_SELECTOR);
+    for (const btn of buttons) {
       if (btn.getAttribute('aria-disabled') === 'true') continue;
       if ('disabled' in btn && (btn as HTMLButtonElement).disabled) continue;
 
@@ -97,14 +109,7 @@ export function syncStreamingTag(
 
   const docEl =
     typeof document !== 'undefined' && root === document ? document.documentElement : null;
-  const targets = Array.from(
-    root.querySelectorAll(
-      'model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)'
-    )
-  );
-  const target = targets.length > 0 ? targets[targets.length - 1] : null;
-
-  const previous = Array.from(root.querySelectorAll(`[${STREAMING_ATTR}="true"]`));
+  const previous = root.querySelectorAll(`[${STREAMING_ATTR}="true"]`);
   const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : 'idle';
 
   if (!enabled || reason === 'idle') {
@@ -113,6 +118,10 @@ export function syncStreamingTag(
     return false;
   }
 
+  const targets = root.querySelectorAll(
+    'model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)'
+  );
+  const target = targets[targets.length - 1];
   previous.forEach((node) => {
     if (node !== target && node !== docEl) {
       node.removeAttribute(STREAMING_ATTR);
@@ -161,23 +170,6 @@ export function observeStreamingState(isEnabled: () => boolean): void {
     }, delayMs);
   };
 
-  const isIncrementalResponseMutation = (m: MutationRecord): boolean => {
-    if (Date.now() - startedAt < 1200) return false;
-    const targetEl =
-      m.target instanceof Element ? m.target : m.target.parentElement;
-    if (!targetEl) return false;
-    const markdownHost = targetEl.closest(
-      'model-response .markdown, generative-ui-response .markdown'
-    );
-    if (!markdownHost) return false;
-
-    const allResponses = document.querySelectorAll('model-response, generative-ui-response');
-    const lastResponse = allResponses.length > 0 ? allResponses[allResponses.length - 1] : null;
-    if (!lastResponse || !lastResponse.contains(markdownHost)) return false;
-
-    return m.type === 'characterData' || m.addedNodes.length > 0;
-  };
-
   const start = () => {
     runSync();
     if (!document.body) return;
@@ -192,27 +184,34 @@ export function observeStreamingState(isEnabled: () => boolean): void {
       }
       hadEnabledOnce = true;
       let sawExternalMutation = false;
-      let sawMarkdownStream = false;
+      const canDetectBurst = Date.now() - startedAt >= 1200;
+      let lastResponse: Element | null | undefined;
 
       for (const m of mutations) {
         const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-        if (
-          targetEl &&
-          targetEl.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
-          )
-        ) {
-          continue;
+        if (!targetEl || targetEl.closest(
+          `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
+        )) continue;
+
+        if (targetEl.closest(INPUT_SELECTOR) && !targetEl.closest(BUTTON_SELECTOR)) {
+          if (m.attributeName !== 'role' &&
+              !containsButton(m.addedNodes) && !containsButton(m.removedNodes)) continue;
         }
         sawExternalMutation = true;
-        if (streamOn && isIncrementalResponseMutation(m)) {
-          sawMarkdownStream = true;
+        if (!canDetectBurst) break;
+        if (m.type !== 'characterData' && !m.addedNodes.length) continue;
+        const markdown = targetEl.closest('model-response .markdown, generative-ui-response .markdown');
+        if (!markdown) continue;
+        if (lastResponse === undefined) {
+          const responses = document.querySelectorAll('model-response, generative-ui-response');
+          lastResponse = responses[responses.length - 1] ?? null;
+        }
+        if (lastResponse?.contains(markdown)) {
+          bumpMutationBurst();
+          break;
         }
       }
 
-      if (sawMarkdownStream) {
-        bumpMutationBurst();
-      }
       if (sawExternalMutation) {
         scheduleSync();
       }
@@ -222,7 +221,10 @@ export function observeStreamingState(isEnabled: () => boolean): void {
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['aria-label', 'aria-busy', 'disabled', 'class', 'fonticon'],
+      attributeFilter: [
+        'aria-label', 'aria-busy', 'aria-disabled', 'disabled', 'class', 'fonticon',
+        'data-mat-icon-name', 'data-test-id', 'title', 'role', 'playing',
+      ],
     });
   };
 

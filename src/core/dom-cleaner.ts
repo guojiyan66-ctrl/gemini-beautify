@@ -183,9 +183,10 @@ const cachedShadowRoots = new Set<ShadowRoot>();
 let shadowScanDirty = true;
 let lastShadowScanAt = 0;
 
-function collectRoots(root: ParentNode): ParentNode[] {
+function collectRoots(root: ParentNode, scan: boolean): ParentNode[] {
   const isDoc = typeof document !== 'undefined' && root === document;
-  if (!isDoc || shadowScanDirty) {
+  if (!scan && !isDoc) return [root];
+  if (scan && (!isDoc || shadowScanDirty)) {
     const roots: ParentNode[] = [root];
     const visited = new Set<ParentNode>([root]);
     const queue: ParentNode[] = [root];
@@ -265,18 +266,7 @@ export function syncCleanUiVisibility(
   if (!root) return;
 
   if (!shouldHide) {
-    const isDoc = typeof document !== 'undefined' && root === document;
-    const restoreRoots: ParentNode[] = isDoc ? [root] : [root];
-    if (isDoc) {
-      for (const sr of cachedShadowRoots) {
-        if (sr.host?.isConnected) {
-          restoreRoots.push(sr);
-        } else {
-          cachedShadowRoots.delete(sr);
-        }
-      }
-    }
-    for (const r of restoreRoots) {
+    for (const r of collectRoots(root, false)) {
       const hiddenNodes = r.querySelectorAll(
         `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`
       );
@@ -285,9 +275,8 @@ export function syncCleanUiVisibility(
     return;
   }
 
-  const roots = collectRoots(root);
-  for (const r of roots) {
-    const candidates = r.querySelectorAll(CANDIDATE_SELECTOR);
+  const scanCandidates = (scope: ParentNode) => {
+    const candidates = scope.querySelectorAll(CANDIDATE_SELECTOR);
     candidates.forEach((candidate) => {
       if (isDownloadAppElement(candidate)) {
         applyHide(resolveHideTarget(candidate), DOWNLOAD_APP_HIDDEN_VALUE);
@@ -295,6 +284,19 @@ export function syncCleanUiVisibility(
         applyHide(resolveHideTarget(candidate), SHARE_HIDDEN_VALUE);
       }
     });
+  };
+
+  for (const scope of collectRoots(root, true)) {
+    if (typeof document !== 'undefined' && scope === document) {
+      const bars = scope.querySelectorAll(TOP_BAR_ANCESTORS);
+      if (bars.length) {
+        bars.forEach((bar) => {
+          if (!bar.parentElement?.closest(TOP_BAR_ANCESTORS)) scanCandidates(bar);
+        });
+        continue;
+      }
+    }
+    scanCandidates(scope);
   }
 }
 

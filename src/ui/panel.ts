@@ -348,7 +348,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     );
 
     const performanceModeToggle = makeCheckbox(
-      '流畅性能模式（关消息卡片磨砂）',
+      '流畅性能模式（关闭全部磨砂与流光动画）',
       () => deps.getConfig().performanceMode,
       (checked) => {
         deps.updateConfig({ performanceMode: checked });

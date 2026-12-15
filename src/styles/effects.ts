@@ -7,9 +7,9 @@ import type { BeautifyConfig } from '../types';
 
 export function buildEffectsCss(cfg: BeautifyConfig): string {
   const parts: string[] = [];
-  const streamingEnabled = cfg.streamingGlow !== false;
+  const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
 
-  if (cfg.glowHalo || cfg.rainbowText) {
+  if (!cfg.performanceMode && (cfg.glowHalo || cfg.rainbowText)) {
     parts.push(`
       @keyframes ga-halo-spin {
         0%, 100% { opacity: 0.68; }
@@ -53,8 +53,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        will-change: opacity;
-        animation: ga-halo-spin 5s ease-in-out infinite;
+        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-spin 5s ease-in-out infinite;'}
         opacity: 0.86;
       }
 
@@ -95,8 +94,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        will-change: opacity;
-        animation: ga-halo-spin 4.5s ease-in-out infinite;
+        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-spin 4.5s ease-in-out infinite;'}
       }
     `);
   }

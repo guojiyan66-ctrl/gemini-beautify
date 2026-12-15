@@ -198,3 +198,36 @@ describe('syncActiveConversationTag', () => {
     assert.equal(row.getAttribute?.(ACTIVE_CONV_ATTR), 'true');
   });
 });
+
+describe('document cleanup scope', () => {
+  it('limits candidate scans to top bars and restores without discovering shadow roots', () => {
+    const share = makeEl('button', { attrs: { 'aria-label': 'Share' } });
+    const bar = { querySelectorAll: () => [share] };
+    let shadowScans = 0;
+    const doc = {
+      querySelectorAll(selector: string) {
+        if (selector === '*') {
+          shadowScans++;
+          return [];
+        }
+        if (selector.startsWith('header,')) return [bar];
+        if (selector.startsWith(`[${HIDDEN_ATTR}`)) return [share];
+        assert.fail(`unexpected document scan: ${selector}`);
+      },
+    };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+    try {
+      syncCleanUiVisibility(false);
+      assert.equal(shadowScans, 0);
+      syncCleanUiVisibility(true);
+      assert.equal(share.getAttribute?.(HIDDEN_ATTR), SHARE_HIDDEN_VALUE);
+      syncCleanUiVisibility(false);
+      assert.equal(share.getAttribute?.(HIDDEN_ATTR), null);
+      assert.equal(shadowScans, 1);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'document', original);
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+  });
+});

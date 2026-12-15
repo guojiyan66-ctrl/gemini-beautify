@@ -1,3 +1,4 @@
+import { floatingGlass } from './dom';
 import { getThemePreset } from '../themes';
 import type { BeautifyConfig } from '../types';
 
@@ -36,8 +37,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       height: 48px;
       border-radius: 14px 0 0 14px;
       background: ${fabBg};
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      ${floatingGlass(cfg.performanceMode, 18, 160)}
       border: 1px solid ${activeBorder};
       border-right: none;
       color: ${accent};
@@ -67,8 +67,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       padding: 16px;
       border-radius: 18px;
       background: ${bg};
-      backdrop-filter: blur(26px) saturate(165%);
-      -webkit-backdrop-filter: blur(26px) saturate(165%);
+      ${floatingGlass(cfg.performanceMode, 26, 165)}
       border: 1px solid ${border};
       box-shadow: ${shadow}, ${specular};
       color: ${text};
@@ -284,8 +283,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       z-index: 12;
       border-radius: 14px;
       background: ${bg};
-      backdrop-filter: blur(28px) saturate(170%);
-      -webkit-backdrop-filter: blur(28px) saturate(170%);
+      ${floatingGlass(cfg.performanceMode, 28, 170)}
       border: 1px solid ${activeBorder};
       box-shadow: ${shadow}, ${specular};
       padding: 12px;

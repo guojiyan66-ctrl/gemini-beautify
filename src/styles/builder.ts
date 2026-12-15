@@ -96,13 +96,13 @@ function buildDocumentCardCss(
     ':not(.markdown):not(message-content):not(model-response):not(generative-ui-response):not(.response-container)';
 
   return `
-    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（复用父级模糊，零嵌套滤镜） */
-    ${scope} ${safeParentGuard}:has(> ${cardSelector}) {
+    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（零嵌套滤镜） */
+    ${scope} ${safeParentGuard}:has(> .chip-lr) {
       max-width: 100% !important;
       width: auto !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> ${cardSelector} + ${cardSelector}) {
+    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) {
       display: flex !important;
       flex-wrap: wrap !important;
       gap: 12px !important;
@@ -130,7 +130,7 @@ function buildDocumentCardCss(
       transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> ${cardSelector} + ${cardSelector}) > ${cardSelector} {
+    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) > ${cardSelector} {
       margin: 0 !important;
       flex: 1 1 320px !important;
     }
@@ -475,12 +475,6 @@ export function buildThemeCss(
   const glassFilter = (px: number): string => (px <= 0 ? 'none' : `blur(${px}px)`);
   const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)));
   const topbarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, effectiveBlur));
-  const bubbleGlass = glassFilter(
-    effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
-  );
-  const cardGlass = glassFilter(
-    effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
-  );
   const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, Math.max(4, effectiveBlur)));
   const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(12, Math.max(6, effectiveBlur)));
 
@@ -650,8 +644,8 @@ export function buildThemeCss(
     .user-query-bubble-with-background,
     user-query .query-content:not(:has(.user-query-bubble-with-background)) {
       background: var(--ga-user-bubble) !important;
-      backdrop-filter: ${bubbleGlass} !important;
-      -webkit-backdrop-filter: ${bubbleGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: ${bubbleShadow}, var(--ga-specular) !important;
@@ -672,8 +666,8 @@ export function buildThemeCss(
     .response-container:not(model-response *):not(generative-ui-response *) {
       background-color: transparent !important;
       background: ${cardSheen}, var(--ga-model-card) !important;
-      backdrop-filter: ${cardGlass} !important;
-      -webkit-backdrop-filter: ${cardGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 18px !important;
       padding: 18px 24px !important;
@@ -711,7 +705,7 @@ export function buildThemeCss(
     }
 
     ${
-      cfg.performanceMode
+      cfg.performanceMode || cfg.rainbowText
         ? ''
         : `
     .markdown,
@@ -720,9 +714,14 @@ export function buildThemeCss(
     }`
     }
 
-    :is(message-content, .markdown, .query-text),
-    .markdown :is(p, li, h1, h2, h3, h4, blockquote, td, th):not(.katex):not(.katex *):not(code):not(code *):not(pre):not(pre *):not(code-block *):not(.code-block *):not(mat-icon):not(.google-symbols):not(.material-symbols-outlined):not(.material-symbols-rounded):not(.material-icons) {
+    :is(message-content, .markdown, .query-text) {
       font-family: var(--ga-reading-font) !important;
+    }
+
+    @scope (.markdown) to (.katex, code, pre, code-block, .code-block, mat-icon, .google-symbols, [class*="material-symbols-"], .material-icons) {
+      :is(p, li, h1, h2, h3, h4, blockquote, td, th) {
+        font-family: var(--ga-reading-font) !important;
+      }
     }
 
     .markdown :is(p, ul, ol):not(blockquote *):not(li *) {
@@ -885,8 +884,8 @@ export function buildThemeCss(
     suggestion-chip,
     .suggestion-chip {
       background: var(--ga-surface) !important;
-      backdrop-filter: ${cardGlass} !important;
-      -webkit-backdrop-filter: ${cardGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 14px !important;
       box-shadow: var(--ga-specular) !important;

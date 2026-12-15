@@ -162,7 +162,7 @@ describe('buildThemeCss', () => {
     assert.match(css, /\.markdown \.math-block/);
     assert.match(css, /\.markdown table :is\(\.math-block, \.katex-display\)/);
     assert.match(css, /\.katex-svg:not\(\.katex-svg-colored\)/);
-    assert.match(css, /:not\(\.katex\):not\(\.katex \*\)/);
+    assert.match(css, /@scope \(\.markdown\) to \(\.katex, code, pre,/);
     assert.match(css, /:is\(code, pre\) \*[\s\S]*-webkit-text-fill-color:\s*currentColor !important/);
     assert.match(css, /color:\s*var\(--ga-text\) !important;\s*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
 
@@ -173,7 +173,7 @@ describe('buildThemeCss', () => {
     });
     assert.doesNotMatch(codeMathOffCss, /\.md-has-block-component:has\(code-block\)/);
     assert.doesNotMatch(codeMathOffCss, /\.markdown \.math-block \{/);
-    assert.match(codeMathOffCss, /:not\(\.katex\):not\(\.katex \*\)/);
+    assert.match(codeMathOffCss, /@scope \(\.markdown\) to \(\.katex, code, pre,/);
   });
 
   it('includes streaming breathing glow rules via cascade-safe ::before ring and outline flash', () => {
@@ -197,7 +197,7 @@ describe('buildThemeCss', () => {
     assert.match(serifCss, /--ga-reading-font:\s*"Georgia"/);
     assert.match(serifCss, /--ga-line-height:\s*1\.9;/);
     assert.match(serifCss, /--ga-paragraph-gap:\s*16px;/);
-    assert.match(serifCss, /:not\(\.katex\):not\(\.katex \*\):not\(code\)/);
+    assert.match(serifCss, /@scope \(\.markdown\) to \(\.katex, code, pre, code-block, \.code-block, mat-icon, \.google-symbols, \[class\*="material-symbols-"\], \.material-icons\)/);
 
     const monoCss = buildThemeCss({ ...DEFAULT_CONFIG, fontPreset: 'mono' });
     assert.match(monoCss, /--ga-reading-font:\s*"Cascadia Code"/);
@@ -208,14 +208,33 @@ describe('buildThemeCss', () => {
     assert.match(css, /\.chip-lr/);
     assert.match(css, /max-width:\s*min\(620px, 100%\) !important;/);
     assert.match(css, /white-space:\s*normal !important;/);
-    assert.match(css, /:has\(>\s*:is\(\.chip-lr[\s\S]*\+\s*:is\(\.chip-lr/);
+    assert.match(css, /:has\(> \.chip-lr \+ \.chip-lr\)/);
     assert.match(css, /display:\s*flex !important;\s*flex-wrap:\s*wrap !important;/);
     assert.doesNotMatch(css, /filter:\s*drop-shadow\(0 1px 1\.5px/);
     assert.doesNotMatch(css, /@property --ga-halo-angle/);
     assert.doesNotMatch(css, /data-ga-scrolling=/);
     assert.doesNotMatch(css, /data-ga-typing=/);
     assert.match(css, /model-response\[data-ga-streaming="true"\][\s\S]*ga-rainbow-flow/);
+    assert.doesNotMatch(css, /text-shadow:\s*0 1px 2px/);
+    assert.match(css, /text-shadow:\s*none !important/);
+    assert.doesNotMatch(css, /:has\([^)]*\[class\*="(?:attachment-card|immersive-entry)"/);
+    assert.match(css, /\[class\*="immersive-entry"\], \[class\*="attachment-card"\]/);
+  });
+
+  it('reserves glass blur for floating chrome and keeps plain reading shadows', () => {
+    const css = buildThemeCss({ ...DEFAULT_CONFIG, blurPx: 22, rainbowText: false });
     assert.match(css, /text-shadow:\s*0 1px 2px rgba\(4, 6, 14, 0\.52\);/);
+    for (const surface of ['user-bubble', 'model-card', 'surface']) {
+      const rule = css.split('}').find((block) =>
+        block.includes('var(--ga-' + surface + ') !important;') &&
+        (surface !== 'surface' || block.includes('suggestion-chip'))
+      );
+      assert.ok(rule);
+      assert.match(rule, /backdrop-filter: none !important;\s*-webkit-backdrop-filter: none !important;/);
+      assert.match(rule, /var\(--ga-specular\)/);
+      assert.match(rule, /border: 1px solid var\(--ga-border\)/);
+    }
+    assert.equal(css.match(/(^|\s)backdrop-filter: blur\(/g)?.length, 4);
   });
 
   it('decouples GPU wallpaper layer and supports performanceMode disabling glass blur and flow animations', () => {
@@ -235,7 +254,8 @@ describe('buildThemeCss', () => {
     );
     assert.doesNotMatch(extThemeCss, /background-attachment:\s*fixed/);
     assert.doesNotMatch(extThemeCss, /backdrop-filter:\s*blur\(/);
-    assert.doesNotMatch(extThemeCss, /animation:\s*ga-rainbow-flow/);
+    assert.doesNotMatch(extThemeCss, /animation:\s*ga-(rainbow-flow|halo-spin|streaming-|stop-pulse)/);
+    assert.doesNotMatch(buildPanelCss({ ...DEFAULT_CONFIG, performanceMode: true }), /backdrop-filter: blur/);
   });
 });
 

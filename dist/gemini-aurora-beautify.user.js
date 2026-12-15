@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.5
+// @version      1.9.6
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.5" : "1.9.5";
+  var APP_VERSION = true ? "1.9.6" : "1.9.6";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -357,9 +357,10 @@
   var cachedShadowRoots = /* @__PURE__ */ new Set();
   var shadowScanDirty = true;
   var lastShadowScanAt = 0;
-  function collectRoots(root) {
+  function collectRoots(root, scan) {
     const isDoc = typeof document !== "undefined" && root === document;
-    if (!isDoc || shadowScanDirty) {
+    if (!scan && !isDoc) return [root];
+    if (scan && (!isDoc || shadowScanDirty)) {
       const roots2 = [root];
       const visited = /* @__PURE__ */ new Set([root]);
       const queue = [root];
@@ -428,18 +429,7 @@
   function syncCleanUiVisibility(shouldHide, root = typeof document !== "undefined" ? document : null) {
     if (!root) return;
     if (!shouldHide) {
-      const isDoc = typeof document !== "undefined" && root === document;
-      const restoreRoots = isDoc ? [root] : [root];
-      if (isDoc) {
-        for (const sr of cachedShadowRoots) {
-          if (sr.host?.isConnected) {
-            restoreRoots.push(sr);
-          } else {
-            cachedShadowRoots.delete(sr);
-          }
-        }
-      }
-      for (const r of restoreRoots) {
+      for (const r of collectRoots(root, false)) {
         const hiddenNodes = r.querySelectorAll(
           `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`
         );
@@ -447,9 +437,8 @@
       }
       return;
     }
-    const roots = collectRoots(root);
-    for (const r of roots) {
-      const candidates = r.querySelectorAll(CANDIDATE_SELECTOR);
+    const scanCandidates = (scope) => {
+      const candidates = scope.querySelectorAll(CANDIDATE_SELECTOR);
       candidates.forEach((candidate) => {
         if (isDownloadAppElement(candidate)) {
           applyHide(resolveHideTarget(candidate), DOWNLOAD_APP_HIDDEN_VALUE);
@@ -457,6 +446,18 @@
           applyHide(resolveHideTarget(candidate), SHARE_HIDDEN_VALUE);
         }
       });
+    };
+    for (const scope of collectRoots(root, true)) {
+      if (typeof document !== "undefined" && scope === document) {
+        const bars = scope.querySelectorAll(TOP_BAR_ANCESTORS);
+        if (bars.length) {
+          bars.forEach((bar) => {
+            if (!bar.parentElement?.closest(TOP_BAR_ANCESTORS)) scanCandidates(bar);
+          });
+          continue;
+        }
+      }
+      scanCandidates(scope);
     }
   }
   function syncActiveConversationTag(enabled, root = typeof document !== "undefined" ? document : null, currentPathname = typeof window !== "undefined" ? window.location.pathname : "") {
@@ -679,15 +680,17 @@
     }
     return null;
   }
-  function stepTrailNodes(nodes, decay = 0.026) {
-    const next = [];
-    for (const n of nodes) {
-      const alpha = n.alpha - decay;
-      if (alpha > 0.02) {
-        next.push({ ...n, alpha });
-      }
+  function distanceSquared(dx, dy) {
+    return dx * dx + dy * dy;
+  }
+  function fadeNodes(nodes, decay) {
+    let live = 0;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i];
+      node.alpha -= decay;
+      if (node.alpha > 0.02) nodes[live++] = node;
     }
-    return next;
+    nodes.length = live;
   }
   function getDeepActiveElement() {
     let active = document.activeElement;
@@ -773,7 +776,6 @@
     let streamHead = null;
     let streamGlowAlpha = 0;
     let colorCycleIdx = 0;
-    let streamScanPending = false;
     let latestMutatedMarkdown = null;
     let currentDpr = 1;
     const resizeCanvas = () => {
@@ -813,7 +815,7 @@
     };
     const buildStrokeStyle = (context, x1, y1, x2, y2, colors, idxOffset) => {
       const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
-      if (Math.hypot(x2 - x1, y2 - y1) < 4) {
+      if (distanceSquared(x2 - x1, y2 - y1) < 16) {
         return headColor;
       }
       const grad = context.createLinearGradient(x1, y1, x2, y2);
@@ -827,6 +829,7 @@
       }
       return grad;
     };
+    const ribbonHalfHeights = [];
     const drawCometRibbon = (context, nodes, colors, idxOffset) => {
       if (nodes.length < 2) return;
       const first = nodes[0];
@@ -838,14 +841,13 @@
       for (let i = 0; i < nodes.length; i += 1) {
         const t = i / (nodes.length - 1);
         const halfH = Math.max(2, nodes[i].height * 0.44 * Math.pow(t, 1.1));
+        ribbonHalfHeights[i] = halfH;
         const py = nodes[i].y - halfH;
         if (i === 0) context.moveTo(nodes[i].x, py);
         else context.lineTo(nodes[i].x, py);
       }
       for (let i = nodes.length - 1; i >= 0; i -= 1) {
-        const t = i / (nodes.length - 1);
-        const halfH = Math.max(2, nodes[i].height * 0.44 * Math.pow(t, 1.1));
-        const py = nodes[i].y + halfH;
+        const py = nodes[i].y + ribbonHalfHeights[i];
         context.lineTo(nodes[i].x, py);
       }
       context.closePath();
@@ -884,9 +886,6 @@
       context.stroke();
       context.globalAlpha = alpha;
       context.lineWidth = 2.6;
-      context.beginPath();
-      context.moveTo(head.x, head.y - halfH);
-      context.lineTo(head.x, head.y + halfH);
       context.stroke();
       context.restore();
     };
@@ -895,63 +894,41 @@
       context.save();
       context.lineCap = "round";
       context.shadowBlur = 0;
-      for (let i = 1; i < mouseNodes.length; i += 1) {
-        const prev = mouseNodes[i - 1];
-        const curr = mouseNodes[i];
-        const t = i / (mouseNodes.length - 1);
-        context.globalAlpha = curr.alpha * 0.22 * t;
-        context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
-        context.lineWidth = 4.2 + t * 5.2;
-        context.beginPath();
-        context.moveTo(prev.x, prev.y);
-        context.lineTo(curr.x, curr.y);
-        context.stroke();
-      }
-      for (let i = 1; i < mouseNodes.length; i += 1) {
-        const prev = mouseNodes[i - 1];
-        const curr = mouseNodes[i];
-        const t = i / (mouseNodes.length - 1);
-        context.globalAlpha = curr.alpha * 0.88 * t;
-        context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
-        context.lineWidth = 0.8 + t * 3.4;
-        context.beginPath();
-        context.moveTo(prev.x, prev.y);
-        context.lineTo(curr.x, curr.y);
-        context.stroke();
+      const segments = mouseNodes.length - 1;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const opacity = pass === 0 ? 0.22 : 0.88;
+        const baseWidth = pass === 0 ? 4.2 : 0.8;
+        const taper = pass === 0 ? 5.2 : 3.4;
+        for (let i = 1; i <= segments; i += 1) {
+          const prev = mouseNodes[i - 1];
+          const curr = mouseNodes[i];
+          const t = i / segments;
+          context.globalAlpha = curr.alpha * opacity * t;
+          context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
+          context.lineWidth = baseWidth + t * taper;
+          context.beginPath();
+          context.moveTo(prev.x, prev.y);
+          context.lineTo(curr.x, curr.y);
+          context.stroke();
+        }
       }
       context.restore();
     };
     const stepChaser = (target, head, nodes) => {
-      let nextHead = head;
-      let moving = false;
-      if (target && nextHead) {
-        const dx = target.x - nextHead.x;
-        const dy = target.y - nextHead.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 0.4) {
-          const lerp = dist > 90 ? 0.28 : 0.22;
-          nextHead = {
-            x: nextHead.x + dx * lerp,
-            y: nextHead.y + dy * lerp,
-            height: nextHead.height + (target.height - nextHead.height) * 0.3
-          };
-          nodes.push({
-            x: nextHead.x,
-            y: nextHead.y,
-            height: nextHead.height,
-            alpha: 0.96
-          });
-          if (nodes.length > 28) {
-            nodes.shift();
-          }
-          moving = Math.hypot(target.x - nextHead.x, target.y - nextHead.y) > 0.5;
+      if (target && head) {
+        const dx = target.x - head.x;
+        const dy = target.y - head.y;
+        const distSq = distanceSquared(dx, dy);
+        if (distSq > 0.4 ** 2) {
+          const lerp = distSq > 90 ** 2 ? 0.28 : 0.22;
+          head.x += dx * lerp;
+          head.y += dy * lerp;
+          head.height += (target.height - head.height) * 0.3;
+          nodes.push({ ...head, alpha: 0.96 });
         }
       }
-      return {
-        nextHead,
-        nextNodes: stepTrailNodes(nodes, 0.025),
-        moving
-      };
+      if (nodes.length > 28) nodes.splice(0, nodes.length - 28);
+      fadeNodes(nodes, 0.025);
     };
     const clearFxAndStop = () => {
       if (rafId) {
@@ -959,6 +936,7 @@
         rafId = 0;
       }
       lastFrameAt = 0;
+      latestMutatedMarkdown = null;
       particles.length = 0;
       caretNodes = [];
       streamNodes = [];
@@ -991,6 +969,9 @@
         return;
       }
       lastFrameAt = now;
+      const markdown = latestMutatedMarkdown;
+      latestMutatedMarkdown = null;
+      if (markdown?.isConnected) updateStreamCaret(markdown);
       const context = ensureCanvas();
       if (!context || !canvas) return;
       if (currentDpr !== 1) {
@@ -1009,24 +990,15 @@
         headGlowAlpha = 0;
         streamGlowAlpha = 0;
       }
-      const caretStep = stepChaser(targetCaret, visualHead, caretNodes);
-      visualHead = caretStep.nextHead;
-      caretNodes = caretStep.nextNodes;
+      stepChaser(targetCaret, visualHead, caretNodes);
       headGlowAlpha = Math.max(0, headGlowAlpha - 0.025);
       drawCometRibbon(context, caretNodes, colors, 0);
       drawGlowingHead(context, visualHead, headGlowAlpha, colors, 0);
-      const streamStep = stepChaser(targetStream, streamHead, streamNodes);
-      streamHead = streamStep.nextHead;
-      streamNodes = streamStep.nextNodes;
+      stepChaser(targetStream, streamHead, streamNodes);
       streamGlowAlpha = Math.max(0, streamGlowAlpha - 0.032);
       drawCometRibbon(context, streamNodes, colors, 2);
       drawGlowingHead(context, streamHead, streamGlowAlpha, colors, 2);
-      for (let i = mouseNodes.length - 1; i >= 0; i -= 1) {
-        mouseNodes[i].alpha -= 0.055;
-        if (mouseNodes[i].alpha <= 0.02) {
-          mouseNodes.splice(i, 1);
-        }
-      }
+      fadeNodes(mouseNodes, 0.055);
       drawMouseRibbon(context, colors);
       if (particles.length > 0) {
         context.save();
@@ -1056,7 +1028,7 @@
         }
         context.restore();
       }
-      const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > 0.02 || streamGlowAlpha > 0.02 || caretStep.moving || streamStep.moving;
+      const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > 0.02 || streamGlowAlpha > 0.02;
       if (active) {
         rafId = window.requestAnimationFrame(tick);
       } else if (canvas) {
@@ -1107,11 +1079,11 @@
         visualHead = { ...pos };
         caretNodes.push({ ...pos, alpha: 0.96 });
       } else {
-        const jumpDist = Math.hypot(pos.x - visualHead.x, pos.y - visualHead.y);
-        if (jumpDist > 420) {
+        const jumpSq = distanceSquared(pos.x - visualHead.x, pos.y - visualHead.y);
+        if (jumpSq > 420 ** 2) {
           caretNodes = [{ ...pos, alpha: 0.92 }];
           visualHead = { ...pos };
-        } else if (jumpDist >= 1) {
+        } else if (jumpSq >= 1 ** 2) {
           caretNodes.push({ x: visualHead.x, y: visualHead.y, height: visualHead.height, alpha: 0.96 });
         }
       }
@@ -1131,17 +1103,16 @@
         streamHead = { ...pos };
         streamNodes.push({ ...pos, alpha: 0.9 });
       } else {
-        const jumpDist = Math.hypot(pos.x - streamHead.x, pos.y - streamHead.y);
-        if (jumpDist > 360) {
+        const jumpSq = distanceSquared(pos.x - streamHead.x, pos.y - streamHead.y);
+        if (jumpSq > 360 ** 2) {
           streamNodes = [{ ...pos, alpha: 0.9 }];
           streamHead = { ...pos };
-        } else if (jumpDist >= 1.5) {
+        } else if (jumpSq >= 1.5 ** 2) {
           streamNodes.push({ x: streamHead.x, y: streamHead.y, height: streamHead.height, alpha: 0.9 });
         }
       }
       targetStream = pos;
       streamGlowAlpha = 0.85;
-      kickLoop();
     };
     let caretUpdateRaf = 0;
     let pendingCaretTarget = null;
@@ -1228,12 +1199,17 @@
         if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
         const maxMouseNodes = options.isPerformanceMode?.() ? 14 : 24;
         const last = mouseNodes[mouseNodes.length - 1];
-        if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 3) {
+        if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
           return;
         }
-        mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
-        if (mouseNodes.length > maxMouseNodes) {
-          mouseNodes.shift();
+        if (mouseNodes.length >= maxMouseNodes) {
+          const node = mouseNodes.shift();
+          node.x = e.clientX;
+          node.y = e.clientY;
+          node.alpha = 0.92;
+          mouseNodes.push(node);
+        } else {
+          mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
         }
         colorCycleIdx = (colorCycleIdx + 1) % 12;
         kickLoop();
@@ -1243,24 +1219,15 @@
     const attachStreamObserver = () => {
       if (!document.body) return;
       const observer = new MutationObserver((mutations) => {
-        if (streamScanPending || options.shouldPause?.() || !options.isEnabled()) return;
-        for (const m of mutations) {
-          const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-          const hit = targetEl?.closest(
-            "rich-textarea, input-area-v2, model-response .markdown, generative-ui-response .markdown"
-          );
-          if (!hit) continue;
-          if (hit.matches(".markdown")) {
-            latestMutatedMarkdown = hit;
-            streamScanPending = true;
-            window.requestAnimationFrame(() => {
-              streamScanPending = false;
-              if (latestMutatedMarkdown) {
-                updateStreamCaret(latestMutatedMarkdown);
-              }
-            });
-            break;
-          }
+        if (latestMutatedMarkdown || !options.isEnabled() || options.shouldPause?.()) return;
+        for (let i = mutations.length - 1; i >= 0; i -= 1) {
+          const m = mutations[i];
+          const target = m.target instanceof Element ? m.target : m.target.parentElement;
+          const markdown = target?.closest("model-response .markdown, generative-ui-response .markdown");
+          if (!markdown) continue;
+          latestMutatedMarkdown = markdown;
+          kickLoop();
+          break;
         }
       });
       observer.observe(document.body, { childList: true, characterData: true, subtree: true });
@@ -1277,6 +1244,16 @@
   var STOP_LABEL_RE = /(?:stop|cancel|停止|中止|暂停)/i;
   var VOICE_EXCLUDE_RE = /(?:voice|mic|record|dictat|语音|麦克风|录音)/i;
   var ACTIVE_RESPONSE_SELECTOR = 'model-response [aria-busy="true"], model-response .streaming, model-response.is-streaming, model-response .generating, model-response mat-progress-bar, model-response .avatar_spinner_animation, model-response .avatar-spinner, model-response lottie-animation[playing], generative-ui-response [aria-busy="true"], .response-container [aria-busy="true"]';
+  var BUTTON_SELECTOR = 'button, [role="button"]';
+  var INPUT_SELECTOR = "input-area-v2, input-area, .bottom-container";
+  function containsButton(nodes) {
+    for (const node of nodes) {
+      if (node instanceof Element && (node.matches(BUTTON_SELECTOR) || node.querySelector(BUTTON_SELECTOR))) {
+        return true;
+      }
+    }
+    return false;
+  }
   var STOP_BUTTON_ICON_SELECTOR = '.stop-icon, [class*="stop-icon"], [class*="stop_icon"], [data-test-id*="stop"]';
   var STREAMING_BURST_MS = 950;
   var mutationBurstUntil = 0;
@@ -1286,10 +1263,10 @@
     if (root.querySelector(ACTIVE_RESPONSE_SELECTOR)) {
       return "active-marker";
     }
-    const inputRegions = root.querySelectorAll("input-area-v2, input-area, .bottom-container");
-    for (const region of Array.from(inputRegions)) {
-      const buttons = region.querySelectorAll('button, [role="button"]');
-      for (const btn of Array.from(buttons)) {
+    const inputRegions = root.querySelectorAll(INPUT_SELECTOR);
+    for (const region of inputRegions) {
+      const buttons = region.querySelectorAll(BUTTON_SELECTOR);
+      for (const btn of buttons) {
         if (btn.getAttribute("aria-disabled") === "true") continue;
         if ("disabled" in btn && btn.disabled) continue;
         if (btn.querySelector(STOP_BUTTON_ICON_SELECTOR)) {
@@ -1329,19 +1306,17 @@
   function syncStreamingTag(enabled, root = typeof document !== "undefined" ? document : null, includeRuntimeSignals = false) {
     if (!root) return false;
     const docEl = typeof document !== "undefined" && root === document ? document.documentElement : null;
-    const targets = Array.from(
-      root.querySelectorAll(
-        "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
-      )
-    );
-    const target = targets.length > 0 ? targets[targets.length - 1] : null;
-    const previous = Array.from(root.querySelectorAll(`[${STREAMING_ATTR}="true"]`));
+    const previous = root.querySelectorAll(`[${STREAMING_ATTR}="true"]`);
     const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : "idle";
     if (!enabled || reason === "idle") {
       previous.forEach((node) => node.removeAttribute(STREAMING_ATTR));
       if (docEl) docEl.removeAttribute(STREAMING_ATTR);
       return false;
     }
+    const targets = root.querySelectorAll(
+      "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
+    );
+    const target = targets[targets.length - 1];
     previous.forEach((node) => {
       if (node !== target && node !== docEl) {
         node.removeAttribute(STREAMING_ATTR);
@@ -1383,19 +1358,6 @@
         runSync();
       }, delayMs);
     };
-    const isIncrementalResponseMutation = (m) => {
-      if (Date.now() - startedAt < 1200) return false;
-      const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-      if (!targetEl) return false;
-      const markdownHost = targetEl.closest(
-        "model-response .markdown, generative-ui-response .markdown"
-      );
-      if (!markdownHost) return false;
-      const allResponses = document.querySelectorAll("model-response, generative-ui-response");
-      const lastResponse = allResponses.length > 0 ? allResponses[allResponses.length - 1] : null;
-      if (!lastResponse || !lastResponse.contains(markdownHost)) return false;
-      return m.type === "characterData" || m.addedNodes.length > 0;
-    };
     const start = () => {
       runSync();
       if (!document.body) return;
@@ -1410,21 +1372,29 @@
         }
         hadEnabledOnce = true;
         let sawExternalMutation = false;
-        let sawMarkdownStream = false;
+        const canDetectBurst = Date.now() - startedAt >= 1200;
+        let lastResponse;
         for (const m of mutations) {
           const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-          if (targetEl && targetEl.closest(
+          if (!targetEl || targetEl.closest(
             `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
-          )) {
-            continue;
+          )) continue;
+          if (targetEl.closest(INPUT_SELECTOR) && !targetEl.closest(BUTTON_SELECTOR)) {
+            if (m.attributeName !== "role" && !containsButton(m.addedNodes) && !containsButton(m.removedNodes)) continue;
           }
           sawExternalMutation = true;
-          if (streamOn && isIncrementalResponseMutation(m)) {
-            sawMarkdownStream = true;
+          if (!canDetectBurst) break;
+          if (m.type !== "characterData" && !m.addedNodes.length) continue;
+          const markdown = targetEl.closest("model-response .markdown, generative-ui-response .markdown");
+          if (!markdown) continue;
+          if (lastResponse === void 0) {
+            const responses = document.querySelectorAll("model-response, generative-ui-response");
+            lastResponse = responses[responses.length - 1] ?? null;
           }
-        }
-        if (sawMarkdownStream) {
-          bumpMutationBurst();
+          if (lastResponse?.contains(markdown)) {
+            bumpMutationBurst();
+            break;
+          }
         }
         if (sawExternalMutation) {
           scheduleSync();
@@ -1435,7 +1405,19 @@
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ["aria-label", "aria-busy", "disabled", "class", "fonticon"]
+        attributeFilter: [
+          "aria-label",
+          "aria-busy",
+          "aria-disabled",
+          "disabled",
+          "class",
+          "fonticon",
+          "data-mat-icon-name",
+          "data-test-id",
+          "title",
+          "role",
+          "playing"
+        ]
       });
     };
     if (typeof document !== "undefined" && document.body) {
@@ -2325,8 +2307,8 @@
   // src/styles/effects.ts
   function buildEffectsCss(cfg) {
     const parts = [];
-    const streamingEnabled = cfg.streamingGlow !== false;
-    if (cfg.glowHalo || cfg.rainbowText) {
+    const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
+    if (!cfg.performanceMode && (cfg.glowHalo || cfg.rainbowText)) {
       parts.push(`
       @keyframes ga-halo-spin {
         0%, 100% { opacity: 0.68; }
@@ -2366,8 +2348,7 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        will-change: opacity;
-        animation: ga-halo-spin 5s ease-in-out infinite;
+        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-spin 5s ease-in-out infinite;"}
         opacity: 0.86;
       }
 
@@ -2408,8 +2389,7 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        will-change: opacity;
-        animation: ga-halo-spin 4.5s ease-in-out infinite;
+        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-spin 4.5s ease-in-out infinite;"}
       }
     `);
     }
@@ -2895,13 +2875,13 @@ ${CINEMA_EXTRA_RULES}`;
     const cardSelector = ':is(.chip-lr, [class*="immersive-entry"], [class*="attachment-card"])';
     const safeParentGuard = ":not(.markdown):not(message-content):not(model-response):not(generative-ui-response):not(.response-container)";
     return `
-    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（复用父级模糊，零嵌套滤镜） */
-    ${scope} ${safeParentGuard}:has(> ${cardSelector}) {
+    /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（零嵌套滤镜） */
+    ${scope} ${safeParentGuard}:has(> .chip-lr) {
       max-width: 100% !important;
       width: auto !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> ${cardSelector} + ${cardSelector}) {
+    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) {
       display: flex !important;
       flex-wrap: wrap !important;
       gap: 12px !important;
@@ -2929,7 +2909,7 @@ ${CINEMA_EXTRA_RULES}`;
       transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> ${cardSelector} + ${cardSelector}) > ${cardSelector} {
+    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) > ${cardSelector} {
       margin: 0 !important;
       flex: 1 1 320px !important;
     }
@@ -3253,12 +3233,6 @@ ${CINEMA_EXTRA_RULES}`;
     const glassFilter = (px) => px <= 0 ? "none" : `blur(${px}px)`;
     const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)));
     const topbarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, effectiveBlur));
-    const bubbleGlass = glassFilter(
-      effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
-    );
-    const cardGlass = glassFilter(
-      effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
-    );
     const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, Math.max(4, effectiveBlur)));
     const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(12, Math.max(6, effectiveBlur)));
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
@@ -3417,8 +3391,8 @@ ${CINEMA_EXTRA_RULES}`;
     .user-query-bubble-with-background,
     user-query .query-content:not(:has(.user-query-bubble-with-background)) {
       background: var(--ga-user-bubble) !important;
-      backdrop-filter: ${bubbleGlass} !important;
-      -webkit-backdrop-filter: ${bubbleGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: ${bubbleShadow}, var(--ga-specular) !important;
@@ -3439,8 +3413,8 @@ ${CINEMA_EXTRA_RULES}`;
     .response-container:not(model-response *):not(generative-ui-response *) {
       background-color: transparent !important;
       background: ${cardSheen}, var(--ga-model-card) !important;
-      backdrop-filter: ${cardGlass} !important;
-      -webkit-backdrop-filter: ${cardGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 18px !important;
       padding: 18px 24px !important;
@@ -3477,15 +3451,20 @@ ${CINEMA_EXTRA_RULES}`;
       color: var(--ga-text) !important;
     }
 
-    ${cfg.performanceMode ? "" : `
+    ${cfg.performanceMode || cfg.rainbowText ? "" : `
     .markdown,
     .query-text {
       text-shadow: 0 1px 2px rgba(4, 6, 14, 0.52);
     }`}
 
-    :is(message-content, .markdown, .query-text),
-    .markdown :is(p, li, h1, h2, h3, h4, blockquote, td, th):not(.katex):not(.katex *):not(code):not(code *):not(pre):not(pre *):not(code-block *):not(.code-block *):not(mat-icon):not(.google-symbols):not(.material-symbols-outlined):not(.material-symbols-rounded):not(.material-icons) {
+    :is(message-content, .markdown, .query-text) {
       font-family: var(--ga-reading-font) !important;
+    }
+
+    @scope (.markdown) to (.katex, code, pre, code-block, .code-block, mat-icon, .google-symbols, [class*="material-symbols-"], .material-icons) {
+      :is(p, li, h1, h2, h3, h4, blockquote, td, th) {
+        font-family: var(--ga-reading-font) !important;
+      }
     }
 
     .markdown :is(p, ul, ol):not(blockquote *):not(li *) {
@@ -3648,8 +3627,8 @@ ${CINEMA_EXTRA_RULES}`;
     suggestion-chip,
     .suggestion-chip {
       background: var(--ga-surface) !important;
-      backdrop-filter: ${cardGlass} !important;
-      -webkit-backdrop-filter: ${cardGlass} !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 14px !important;
       box-shadow: var(--ga-specular) !important;
@@ -3743,6 +3722,10 @@ ${CINEMA_EXTRA_RULES}`;
     }
     return node;
   }
+  function floatingGlass(performanceMode, blur, saturation) {
+    const filter = performanceMode ? "none" : `blur(${blur}px) saturate(${saturation}%)`;
+    return `backdrop-filter: ${filter}; -webkit-backdrop-filter: ${filter};`;
+  }
 
   // src/ui/panel-styles.ts
   function buildPanelCss(cfg) {
@@ -3777,8 +3760,7 @@ ${CINEMA_EXTRA_RULES}`;
       height: 48px;
       border-radius: 14px 0 0 14px;
       background: ${fabBg};
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      ${floatingGlass(cfg.performanceMode, 18, 160)}
       border: 1px solid ${activeBorder};
       border-right: none;
       color: ${accent};
@@ -3808,8 +3790,7 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 16px;
       border-radius: 18px;
       background: ${bg};
-      backdrop-filter: blur(26px) saturate(165%);
-      -webkit-backdrop-filter: blur(26px) saturate(165%);
+      ${floatingGlass(cfg.performanceMode, 26, 165)}
       border: 1px solid ${border};
       box-shadow: ${shadow}, ${specular};
       color: ${text};
@@ -4025,8 +4006,7 @@ ${CINEMA_EXTRA_RULES}`;
       z-index: 12;
       border-radius: 14px;
       background: ${bg};
-      backdrop-filter: blur(28px) saturate(170%);
-      -webkit-backdrop-filter: blur(28px) saturate(170%);
+      ${floatingGlass(cfg.performanceMode, 28, 170)}
       border: 1px solid ${activeBorder};
       box-shadow: ${shadow}, ${specular};
       padding: 12px;
@@ -4714,7 +4694,7 @@ ${CINEMA_EXTRA_RULES}`;
         }
       );
       const performanceModeToggle = makeCheckbox(
-        "流畅性能模式（关消息卡片磨砂）",
+        "流畅性能模式（关闭全部磨砂与流光动画）",
         () => deps.getConfig().performanceMode,
         (checked) => {
           deps.updateConfig({ performanceMode: checked });
@@ -5722,6 +5702,24 @@ ${CINEMA_EXTRA_RULES}`;
     });
     return turns;
   }
+  function affectsOutline(mutation) {
+    const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
+    if (!target) return false;
+    const label = target.closest("h1, h2, h3, user-query, .user-query-container");
+    if (!label) {
+      if (mutation.type !== "childList") return false;
+      if (!hasElement(mutation.addedNodes) && !hasElement(mutation.removedNodes) && !target.matches("model-response")) return false;
+    }
+    return !target.closest(
+      `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
+    );
+  }
+  function hasElement(nodes) {
+    for (let i = 0; i < nodes.length; i += 1) {
+      if (nodes[i].nodeType === 1) return true;
+    }
+    return false;
+  }
   function buildTocCss(cfg) {
     const t = getThemePreset(cfg.theme);
     return `
@@ -5743,8 +5741,7 @@ ${CINEMA_EXTRA_RULES}`;
       scrollbar-width: none;
       border-radius: 14px;
       background: ${t.surfaceElevated};
-      backdrop-filter: blur(16px) saturate(160%);
-      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      ${floatingGlass(cfg.performanceMode, 16, 160)}
       border: 1px solid ${t.border};
       box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
       transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
@@ -5805,8 +5802,7 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      ${floatingGlass(cfg.performanceMode, 22, 160)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -5907,6 +5903,7 @@ ${CINEMA_EXTRA_RULES}`;
     let flashTimer = null;
     let windowListenersAttached = false;
     let observedBody = null;
+    let mutTimer = null;
     let scheduleRefreshRef = null;
     let pinned = false;
     let lastHref = typeof window !== "undefined" ? window.location.href : "";
@@ -6057,9 +6054,8 @@ ${CINEMA_EXTRA_RULES}`;
     }
     function attachListeners() {
       if (!scheduleRefreshRef) {
-        let mutTimer = null;
         scheduleRefreshRef = () => {
-          if (mutTimer !== null) return;
+          if (mutTimer !== null || !deps.isEnabled()) return;
           mutTimer = window.setTimeout(() => {
             mutTimer = null;
             renderOutline();
@@ -6070,18 +6066,9 @@ ${CINEMA_EXTRA_RULES}`;
         observedBody = document.body;
         const scheduleRefresh = scheduleRefreshRef;
         const observer = new MutationObserver((mutations) => {
-          if (!deps.isEnabled()) return;
-          for (const m of mutations) {
-            if (m.target instanceof Element && m.target.closest(
-              `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
-            )) {
-              continue;
-            }
-            scheduleRefresh();
-            break;
-          }
+          if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) scheduleRefresh();
         });
-        observer.observe(document.body, { childList: true, subtree: true });
+        observer.observe(document.body, { childList: true, characterData: true, subtree: true });
       }
       if (windowListenersAttached) return;
       windowListenersAttached = true;
@@ -6286,8 +6273,10 @@ ${CINEMA_EXTRA_RULES}`;
         saveConfig(config);
       }
       applyTheme({ wallpaperDirty, domDirty });
-      if (syncPanelUi) {
+      if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
         panel.refreshTheme();
+      }
+      if (syncPanelUi) {
         panel.refreshConfig();
       } else if (themeChanged) {
         panel.refreshWallpaperStatus();

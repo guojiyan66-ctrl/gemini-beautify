@@ -10,7 +10,7 @@ import {
   isStreamingActive,
   syncStreamingTag,
 } from '../src/core';
-import { extractConversationOutline } from '../src/ui/toc';
+import { affectsOutline, extractConversationOutline } from '../src/ui/toc';
 
 interface MockElem {
   tagName: string;
@@ -242,5 +242,29 @@ describe('extractConversationOutline', () => {
     assert.equal(outline[1].index, 2);
     assert.equal(outline[1].label, '继续补充 Python 实现');
     assert.equal(outline[1].headings.length, 0);
+  });
+});
+
+describe('outline mutation filtering', () => {
+  it('ignores streamed body text but keeps heading, question and structural edits', () => {
+    const parent = createMockElem('span');
+    const mutation = {
+      type: 'characterData',
+      target: { nodeType: 3, parentElement: parent },
+      addedNodes: [],
+      removedNodes: [],
+    } as unknown as MutationRecord;
+    assert.equal(affectsOutline(mutation), false);
+    const replacement = { ...mutation, type: 'childList', addedNodes: [{ nodeType: 3 }] } as unknown as MutationRecord;
+    assert.equal(affectsOutline(replacement), false);
+    for (const tag of ['h1', 'h2', 'h3', 'user-query']) {
+      const label = createMockElem(tag);
+      parent.closest = (selector) => label.matches(selector) ? label : null;
+      assert.equal(affectsOutline(mutation), true);
+    }
+    parent.closest = () => null;
+    for (const key of ['addedNodes', 'removedNodes']) {
+      assert.equal(affectsOutline({ ...replacement, [key]: [{ nodeType: 1 }] }), true);
+    }
   });
 });

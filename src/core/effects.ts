@@ -181,6 +181,21 @@ export function stepTrailNodes(nodes: TrailNode[], decay = 0.026): TrailNode[] {
   return next;
 }
 
+function distanceSquared(dx: number, dy: number): number {
+  return dx * dx + dy * dy;
+}
+
+// Engine-owned nodes can be compacted in place. The exported stepTrailNodes stays pure.
+function fadeNodes(nodes: MouseNode[], decay: number): void {
+  let live = 0;
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    node.alpha -= decay;
+    if (node.alpha > 0.02) nodes[live++] = node;
+  }
+  nodes.length = live;
+}
+
 function getDeepActiveElement(): Element | null {
   let active: Element | null = document.activeElement;
   while (active && active.shadowRoot?.activeElement) {
@@ -283,7 +298,6 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   let streamGlowAlpha = 0;
 
   let colorCycleIdx = 0;
-  let streamScanPending = false;
   let latestMutatedMarkdown: Element | null = null;
 
   let currentDpr = 1;
@@ -334,7 +348,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     idxOffset: number
   ): string | CanvasGradient => {
     const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
-    if (Math.hypot(x2 - x1, y2 - y1) < 4) {
+    if (distanceSquared(x2 - x1, y2 - y1) < 16) {
       return headColor;
     }
     const grad = context.createLinearGradient(x1, y1, x2, y2);
@@ -349,6 +363,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     return grad;
   };
 
+  const ribbonHalfHeights: number[] = [];
   const drawCometRibbon = (
     context: CanvasRenderingContext2D,
     nodes: TrailNode[],
@@ -367,14 +382,13 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     for (let i = 0; i < nodes.length; i += 1) {
       const t = i / (nodes.length - 1);
       const halfH = Math.max(2, nodes[i].height * 0.44 * Math.pow(t, 1.1));
+      ribbonHalfHeights[i] = halfH;
       const py = nodes[i].y - halfH;
       if (i === 0) context.moveTo(nodes[i].x, py);
       else context.lineTo(nodes[i].x, py);
     }
     for (let i = nodes.length - 1; i >= 0; i -= 1) {
-      const t = i / (nodes.length - 1);
-      const halfH = Math.max(2, nodes[i].height * 0.44 * Math.pow(t, 1.1));
-      const py = nodes[i].y + halfH;
+      const py = nodes[i].y + ribbonHalfHeights[i];
       context.lineTo(nodes[i].x, py);
     }
     context.closePath();
@@ -427,9 +441,6 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
 
     context.globalAlpha = alpha;
     context.lineWidth = 2.6;
-    context.beginPath();
-    context.moveTo(head.x, head.y - halfH);
-    context.lineTo(head.x, head.y + halfH);
     context.stroke();
     context.restore();
   };
@@ -441,32 +452,24 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     context.lineCap = 'round';
     context.shadowBlur = 0;
 
-    // 1. Soft outer glow pass (avoids per-segment shadowBlur GPU cost)
-    for (let i = 1; i < mouseNodes.length; i += 1) {
-      const prev = mouseNodes[i - 1];
-      const curr = mouseNodes[i];
-      const t = i / (mouseNodes.length - 1);
-      context.globalAlpha = curr.alpha * 0.22 * t;
-      context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
-      context.lineWidth = 4.2 + t * 5.2;
-      context.beginPath();
-      context.moveTo(prev.x, prev.y);
-      context.lineTo(curr.x, curr.y);
-      context.stroke();
-    }
-
-    // 2. Crisp bright core pass
-    for (let i = 1; i < mouseNodes.length; i += 1) {
-      const prev = mouseNodes[i - 1];
-      const curr = mouseNodes[i];
-      const t = i / (mouseNodes.length - 1);
-      context.globalAlpha = curr.alpha * 0.88 * t;
-      context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
-      context.lineWidth = 0.8 + t * 3.4;
-      context.beginPath();
-      context.moveTo(prev.x, prev.y);
-      context.lineTo(curr.x, curr.y);
-      context.stroke();
+    // Keep all bright cores above the outer glow, including at path crossings.
+    const segments = mouseNodes.length - 1;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const opacity = pass === 0 ? 0.22 : 0.88;
+      const baseWidth = pass === 0 ? 4.2 : 0.8;
+      const taper = pass === 0 ? 5.2 : 3.4;
+      for (let i = 1; i <= segments; i += 1) {
+        const prev = mouseNodes[i - 1];
+        const curr = mouseNodes[i];
+        const t = i / segments;
+        context.globalAlpha = curr.alpha * opacity * t;
+        context.strokeStyle = colors[(colorCycleIdx + i) % colors.length];
+        context.lineWidth = baseWidth + t * taper;
+        context.beginPath();
+        context.moveTo(prev.x, prev.y);
+        context.lineTo(curr.x, curr.y);
+        context.stroke();
+      }
     }
 
     context.restore();
@@ -476,40 +479,22 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     target: CaretPoint | null,
     head: CaretPoint | null,
     nodes: TrailNode[]
-  ): { nextHead: CaretPoint | null; nextNodes: TrailNode[]; moving: boolean } => {
-    let nextHead = head;
-    let moving = false;
-
-    if (target && nextHead) {
-      const dx = target.x - nextHead.x;
-      const dy = target.y - nextHead.y;
-      const dist = Math.hypot(dx, dy);
-
-      if (dist > 0.4) {
-        const lerp = dist > 90 ? 0.28 : 0.22;
-        nextHead = {
-          x: nextHead.x + dx * lerp,
-          y: nextHead.y + dy * lerp,
-          height: nextHead.height + (target.height - nextHead.height) * 0.3,
-        };
-        nodes.push({
-          x: nextHead.x,
-          y: nextHead.y,
-          height: nextHead.height,
-          alpha: 0.96,
-        });
-        if (nodes.length > 28) {
-          nodes.shift();
-        }
-        moving = Math.hypot(target.x - nextHead.x, target.y - nextHead.y) > 0.5;
+  ): void => {
+    if (target && head) {
+      const dx = target.x - head.x;
+      const dy = target.y - head.y;
+      const distSq = distanceSquared(dx, dy);
+      if (distSq > 0.4 ** 2) {
+        const lerp = distSq > 90 ** 2 ? 0.28 : 0.22;
+        head.x += dx * lerp;
+        head.y += dy * lerp;
+        head.height += (target.height - head.height) * 0.3;
+        nodes.push({ ...head, alpha: 0.96 });
       }
     }
 
-    return {
-      nextHead,
-      nextNodes: stepTrailNodes(nodes, 0.025),
-      moving,
-    };
+    if (nodes.length > 28) nodes.splice(0, nodes.length - 28);
+    fadeNodes(nodes, 0.025);
   };
 
   const clearFxAndStop = () => {
@@ -518,6 +503,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       rafId = 0;
     }
     lastFrameAt = 0;
+    latestMutatedMarkdown = null;
     particles.length = 0;
     caretNodes = [];
     streamNodes = [];
@@ -553,6 +539,10 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
     lastFrameAt = now;
 
+    const markdown = latestMutatedMarkdown;
+    latestMutatedMarkdown = null;
+    if (markdown?.isConnected) updateStreamCaret(markdown);
+
     const context = ensureCanvas();
     if (!context || !canvas) return;
     if (currentDpr !== 1) {
@@ -575,28 +565,19 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
 
     // 1. Composer caret trail
-    const caretStep = stepChaser(targetCaret, visualHead, caretNodes);
-    visualHead = caretStep.nextHead;
-    caretNodes = caretStep.nextNodes;
+    stepChaser(targetCaret, visualHead, caretNodes);
     headGlowAlpha = Math.max(0, headGlowAlpha - 0.025);
     drawCometRibbon(context, caretNodes, colors, 0);
     drawGlowingHead(context, visualHead, headGlowAlpha, colors, 0);
 
     // 2. AI streaming response caret trail
-    const streamStep = stepChaser(targetStream, streamHead, streamNodes);
-    streamHead = streamStep.nextHead;
-    streamNodes = streamStep.nextNodes;
+    stepChaser(targetStream, streamHead, streamNodes);
     streamGlowAlpha = Math.max(0, streamGlowAlpha - 0.032);
     drawCometRibbon(context, streamNodes, colors, 2);
     drawGlowingHead(context, streamHead, streamGlowAlpha, colors, 2);
 
     // 3. Mouse cursor trail
-    for (let i = mouseNodes.length - 1; i >= 0; i -= 1) {
-      mouseNodes[i].alpha -= 0.055;
-      if (mouseNodes[i].alpha <= 0.02) {
-        mouseNodes.splice(i, 1);
-      }
-    }
+    fadeNodes(mouseNodes, 0.055);
     drawMouseRibbon(context, colors);
 
     // 4. Particle sparks (zero shadowBlur double-pass halo + core)
@@ -635,9 +616,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       streamNodes.length > 0 ||
       mouseNodes.length > 0 ||
       headGlowAlpha > 0.02 ||
-      streamGlowAlpha > 0.02 ||
-      caretStep.moving ||
-      streamStep.moving;
+      streamGlowAlpha > 0.02;
 
     if (active) {
       rafId = window.requestAnimationFrame(tick);
@@ -696,11 +675,11 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       visualHead = { ...pos };
       caretNodes.push({ ...pos, alpha: 0.96 });
     } else {
-      const jumpDist = Math.hypot(pos.x - visualHead.x, pos.y - visualHead.y);
-      if (jumpDist > 420) {
+      const jumpSq = distanceSquared(pos.x - visualHead.x, pos.y - visualHead.y);
+      if (jumpSq > 420 ** 2) {
         caretNodes = [{ ...pos, alpha: 0.92 }];
         visualHead = { ...pos };
-      } else if (jumpDist >= 1) {
+      } else if (jumpSq >= 1 ** 2) {
         caretNodes.push({ x: visualHead.x, y: visualHead.y, height: visualHead.height, alpha: 0.96 });
       }
     }
@@ -723,18 +702,17 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       streamHead = { ...pos };
       streamNodes.push({ ...pos, alpha: 0.9 });
     } else {
-      const jumpDist = Math.hypot(pos.x - streamHead.x, pos.y - streamHead.y);
-      if (jumpDist > 360) {
+      const jumpSq = distanceSquared(pos.x - streamHead.x, pos.y - streamHead.y);
+      if (jumpSq > 360 ** 2) {
         streamNodes = [{ ...pos, alpha: 0.9 }];
         streamHead = { ...pos };
-      } else if (jumpDist >= 1.5) {
+      } else if (jumpSq >= 1.5 ** 2) {
         streamNodes.push({ x: streamHead.x, y: streamHead.y, height: streamHead.height, alpha: 0.9 });
       }
     }
 
     targetStream = pos;
     streamGlowAlpha = 0.85;
-    kickLoop();
   };
 
   let caretUpdateRaf = 0;
@@ -837,12 +815,17 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
       const maxMouseNodes = options.isPerformanceMode?.() ? 14 : 24;
       const last = mouseNodes[mouseNodes.length - 1];
-      if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 3) {
+      if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
         return;
       }
-      mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
-      if (mouseNodes.length > maxMouseNodes) {
-        mouseNodes.shift();
+      if (mouseNodes.length >= maxMouseNodes) {
+        const node = mouseNodes.shift()!;
+        node.x = e.clientX;
+        node.y = e.clientY;
+        node.alpha = 0.92;
+        mouseNodes.push(node);
+      } else {
+        mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
       }
       colorCycleIdx = (colorCycleIdx + 1) % 12;
       kickLoop();
@@ -854,24 +837,15 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   const attachStreamObserver = () => {
     if (!document.body) return;
     const observer = new MutationObserver((mutations) => {
-      if (streamScanPending || options.shouldPause?.() || !options.isEnabled()) return;
-      for (const m of mutations) {
-        const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-        const hit = targetEl?.closest(
-          'rich-textarea, input-area-v2, model-response .markdown, generative-ui-response .markdown'
-        );
-        if (!hit) continue;
-        if (hit.matches('.markdown')) {
-          latestMutatedMarkdown = hit;
-          streamScanPending = true;
-          window.requestAnimationFrame(() => {
-            streamScanPending = false;
-            if (latestMutatedMarkdown) {
-              updateStreamCaret(latestMutatedMarkdown);
-            }
-          });
-          break;
-        }
+      if (latestMutatedMarkdown || !options.isEnabled() || options.shouldPause?.()) return;
+      for (let i = mutations.length - 1; i >= 0; i -= 1) {
+        const m = mutations[i];
+        const target = m.target instanceof Element ? m.target : m.target.parentElement;
+        const markdown = target?.closest('model-response .markdown, generative-ui-response .markdown');
+        if (!markdown) continue;
+        latestMutatedMarkdown = markdown;
+        kickLoop();
+        break;
       }
     });
     observer.observe(document.body, { childList: true, characterData: true, subtree: true });

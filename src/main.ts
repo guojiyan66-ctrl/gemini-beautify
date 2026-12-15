@@ -185,8 +185,10 @@ function bootstrap(): void {
     }
 
     applyTheme({ wallpaperDirty, domDirty });
-    if (syncPanelUi) {
+    if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
       panel.refreshTheme();
+    }
+    if (syncPanelUi) {
       panel.refreshConfig();
     } else if (themeChanged) {
       panel.refreshWallpaperStatus();
