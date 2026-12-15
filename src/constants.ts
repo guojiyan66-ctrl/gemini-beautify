@@ -1,6 +1,6 @@
 import type { BeautifyConfig, FontPreset, FontPresetMeta, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.9.9';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.10.0';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',
@@ -79,6 +79,7 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   mouseTrail: true,
   fxPalette: 'rainbow',
   wallpaperDim: 45,
+  wallpaperReadingGuard: false,
   autoSwitch: {
     enabled: false,
     intervalSec: 60,

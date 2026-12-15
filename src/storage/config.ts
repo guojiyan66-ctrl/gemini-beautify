@@ -203,6 +203,10 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       CONFIG_LIMITS.wallpaperDim.min,
       CONFIG_LIMITS.wallpaperDim.max
     ),
+    wallpaperReadingGuard:
+      typeof input.wallpaperReadingGuard === 'boolean'
+        ? input.wallpaperReadingGuard
+        : DEFAULT_CONFIG.wallpaperReadingGuard,
     autoSwitch: sanitizeAutoSwitchConfig(input.autoSwitch),
   };
 }

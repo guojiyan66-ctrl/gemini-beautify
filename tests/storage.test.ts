@@ -45,6 +45,16 @@ it('counts decoded wallpaper bytes with zero, one or two Base64 padding characte
 });
 
 describe('sanitizeConfig', () => {
+  it('keeps the wallpaper reading guard opt-in and accepts only booleans', () => {
+    assert.equal(DEFAULT_CONFIG.wallpaperReadingGuard, false);
+    for (const value of [undefined, null, 'true', 1, {}, false, true]) {
+      assert.equal(sanitizeConfig({ wallpaperReadingGuard: value }).wallpaperReadingGuard, value === true);
+    }
+    const backend = createMemoryBackend();
+    saveConfig({ ...DEFAULT_CONFIG, wallpaperReadingGuard: true }, backend);
+    assert.equal(loadConfigAndMigrateWallpaper(backend).config.wallpaperReadingGuard, true);
+  });
+
   it('rejects prototype keys for themes, bindings and fonts', () => {
     for (const key of ['constructor', 'toString', '__proto__']) {
       const cfg = sanitizeConfig({ theme: key, fontPreset: key, autoSwitch: { order: [key, 'cyber'] } });

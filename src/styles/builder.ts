@@ -15,31 +15,27 @@ import { buildEffectsCss } from './effects';
 import { buildZenCss } from './zen';
 
 function buildWallpaperBackdrop(
-  safeWallpaperUrl: string,
+  baseLayer: string,
   theme: ThemePreset,
-  dimAlpha: number,
-  fixedAttachment: boolean
+  dimAlpha: number
 ): string {
-  const baseLayer = fixedAttachment
-    ? `url("${safeWallpaperUrl}") center / cover no-repeat fixed`
-    : `url("${safeWallpaperUrl}") center / cover no-repeat`;
   if (dimAlpha <= 0) {
     return baseLayer;
   }
 
   // 先用聚光暗角压暗边缘，再从四角边缘叠出对角双色主题光晕，保留中央透亮与四角霓虹氛围
-  const accentAlpha = Math.round(Math.min(0.38, dimAlpha * 0.44) * 1000) / 1000;
-  const secondaryAlpha = Math.round(Math.min(0.36, dimAlpha * 0.42) * 1000) / 1000;
-  const centerAlpha = Math.round(dimAlpha * 0.08 * 1000) / 1000;
+  const accentAlpha = Math.round(Math.min(0.38, dimAlpha * 0.422) * 1000) / 1000;
+  const secondaryAlpha = Math.round(Math.min(0.36, dimAlpha * 0.40) * 1000) / 1000;
+  const centerAlpha = Math.round((0.08 * dimAlpha + 0.12 * dimAlpha * dimAlpha) * 1000) / 1000;
   const midAlpha = Math.round(dimAlpha * 0.54 * 1000) / 1000;
-  const edgeAlpha = Math.min(0.94, Math.round(dimAlpha * 1.15 * 1000) / 1000);
+  const edgeAlpha = Math.round(Math.min(0.88, 1.18 * dimAlpha - 0.22 * dimAlpha * dimAlpha) * 1000) / 1000;
 
   return [
     `radial-gradient(38% 36% at 0% 0%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
     `radial-gradient(38% 36% at 100% 0%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
     `radial-gradient(38% 36% at 0% 100%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
     `radial-gradient(38% 36% at 100% 100%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
-    `radial-gradient(ellipse 58% 54% at 50% 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
+    `radial-gradient(ellipse 58% 54% at var(--ga-spot-x, 50%) 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
     baseLayer,
   ].join(', ');
 }
@@ -48,8 +44,8 @@ function buildBackdropRules(
   cfg: BeautifyConfig,
   t: ThemePreset,
   wallpaperDataUrl: string,
-  fixedAttachment: boolean
-): string {
+  mode: 'fixed' | 'inline' | 'external'
+): { rules: string; readingBase: string } {
   const dimAlpha =
     clamp(
       numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
@@ -58,24 +54,48 @@ function buildBackdropRules(
     ) / 100;
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
+  const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.82) : 'transparent';
+  if (hasWallpaper && mode === 'external') {
+    const image = buildWallpaperBackdrop('var(--ga-wall-image, none)', t, dimAlpha);
+    return {
+      readingBase,
+      rules: `background-image: ${image} !important;
+      background-position: center !important;
+      background-size: cover !important;
+      background-repeat: no-repeat !important;`,
+    };
+  }
   const backdropRule = hasWallpaper
-    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, fixedAttachment)
+    ? buildWallpaperBackdrop(
+        `url("${safeWallpaperUrl}") center / cover no-repeat${mode === 'fixed' ? ' fixed' : ''}`,
+        t,
+        dimAlpha
+      )
     : t.backdrop;
   const backdropSizeRule =
     !hasWallpaper && t.id === 'cyber-grid'
       ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
       : 'background-size: cover !important;';
 
-  return `background: ${backdropRule} !important;
-      ${backdropSizeRule}`;
+  return { readingBase, rules: `background: ${backdropRule} !important;
+      ${backdropSizeRule}` };
 }
 
-export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
+export function buildWallpaperCss(
+  cfg: BeautifyConfig,
+  wallpaperDataUrl = '',
+  options?: { externalImageVar?: boolean }
+): string {
   if (!cfg.enabled) {
-    return `#${BG_LAYER_ID} { display: none !important; }`;
+    return `:root { --ga-reading-base: transparent; }
+    #${BG_LAYER_ID} { display: none !important; }`;
   }
   const t = getThemePreset(cfg.theme);
+  const { rules, readingBase } = buildBackdropRules(
+    cfg, t, wallpaperDataUrl, options?.externalImageVar ? 'external' : 'inline'
+  );
   return `
+    :root { --ga-reading-base: ${readingBase}; }
     #${BG_LAYER_ID} {
       display: block !important;
       position: fixed !important;
@@ -84,7 +104,7 @@ export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): s
       pointer-events: none !important;
       contain: layout paint style !important;
       transform: translateZ(0) !important;
-      ${buildBackdropRules(cfg, t, wallpaperDataUrl, false)}
+      ${rules}
       background-color: ${t.bg} !important;
     }
   `;
@@ -408,6 +428,7 @@ export function buildThemeCss(
 ): string {
   if (!cfg.enabled) {
     return `
+      ${options?.externalWallpaperLayer ? '' : ':root { --ga-reading-base: transparent; }'}
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
     `;
   }
@@ -459,7 +480,9 @@ export function buildThemeCss(
   const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
   const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
 
-  const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
+  const backdrop = options?.externalWallpaperLayer
+    ? null
+    : buildBackdropRules(cfg, t, wallpaperDataUrl, 'fixed');
   // Zero disables blur. Map the first positive step through the maximum onto each surface.
   const { step, max } = CONFIG_LIMITS.blurPx;
   const strength = Math.max(0, blur - step) / (max - step);
@@ -520,6 +543,7 @@ export function buildThemeCss(
       --ga-surface-elevated: ${surfaceElevated};
       --ga-user-bubble: ${userBubble};
       --ga-model-card: ${modelCard};
+      ${backdrop ? `--ga-reading-base: ${backdrop.readingBase};` : ''}
       --ga-border: ${t.border};
       --ga-border-hover: ${t.borderHover};
       --ga-border-glow: ${t.borderGlow};
@@ -541,7 +565,7 @@ export function buildThemeCss(
 
     /* 1. 全局背景与渲染质感 */
     ${
-      useExternalBackdrop
+      !backdrop
         ? `
     html {
       color-scheme: dark !important;
@@ -563,7 +587,7 @@ export function buildThemeCss(
         : `
     html, body {
       color-scheme: dark !important;
-      ${buildBackdropRules(cfg, t, wallpaperDataUrl, true)}
+      ${backdrop.rules}
       background-attachment: fixed !important;
       background-color: var(--ga-bg) !important;
       color: var(--ga-text) !important;
@@ -633,7 +657,7 @@ export function buildThemeCss(
     user-query .user-query-bubble-with-background,
     .user-query-bubble-with-background,
     user-query .query-content:not(:has(.user-query-bubble-with-background)) {
-      background: var(--ga-user-bubble) !important;
+      background: var(--ga-user-bubble), var(--ga-reading-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -655,7 +679,7 @@ export function buildThemeCss(
     generative-ui-response:not(model-response *),
     .response-container:not(model-response *):not(generative-ui-response *) {
       background-color: transparent !important;
-      background: ${cardSheen}, var(--ga-model-card) !important;
+      background: ${cardSheen}, linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;

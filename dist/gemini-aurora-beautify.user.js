@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.9
+// @version      1.10.0
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.9" : "1.9.9";
+  var APP_VERSION = true ? "1.10.0" : "1.10.0";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -92,6 +92,7 @@
     mouseTrail: true,
     fxPalette: "rainbow",
     wallpaperDim: 45,
+    wallpaperReadingGuard: false,
     autoSwitch: {
       enabled: false,
       intervalSec: 60,
@@ -124,6 +125,751 @@
     }
   };
 
+  // src/themes/presets.ts
+  var THEMES = {
+    woodfish: {
+      id: "woodfish",
+      shortLabel: "彩云",
+      fullLabel: "彩云流光",
+      name: "彩云流光 · Sunset Nebula",
+      tag: "暖杏粉紫彩云",
+      bg: "#110d1f",
+      backdrop: "radial-gradient(64% 52% at 18% 20%, rgba(251, 146, 60, 0.30) 0%, transparent 65%), radial-gradient(56% 50% at 74% 26%, rgba(236, 72, 153, 0.26) 0%, transparent 64%), radial-gradient(62% 52% at 84% 80%, rgba(99, 102, 241, 0.24) 0%, transparent 68%), radial-gradient(58% 46% at 24% 84%, rgba(192, 132, 252, 0.22) 0%, transparent 66%), linear-gradient(145deg, #171029 0%, #0e1222 55%, #160f24 100%)",
+      surface: "rgba(22, 17, 37, 0.62)",
+      surfaceElevated: "rgba(28, 21, 46, 0.80)",
+      userBubble: "linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(236, 72, 153, 0.18))",
+      modelCard: "rgba(20, 15, 34, 0.46)",
+      border: "rgba(255, 226, 238, 0.13)",
+      borderHover: "rgba(251, 191, 36, 0.38)",
+      borderGlow: "rgba(251, 191, 36, 0.60)",
+      text: "#fdf4f7",
+      textMuted: "#b7a9c9",
+      accent: "#fbbf24",
+      accentSecondary: "#f472b6",
+      inlineCodeBg: "rgba(251, 191, 36, 0.14)",
+      inlineCodeText: "#fde68a",
+      codeBg: "rgba(12, 9, 22, 0.80)",
+      specular: "inset 0 1px 0 rgba(255, 236, 245, 0.14)",
+      shadow: "0 16px 42px rgba(8, 4, 18, 0.48)"
+    },
+    "emerald-abyss": {
+      id: "emerald-abyss",
+      shortLabel: "翡翠",
+      fullLabel: "翡翠极昼",
+      name: "翡翠极昼 · Emerald Aurora",
+      tag: "深海青翠极光",
+      bg: "#041412",
+      backdrop: "radial-gradient(66% 52% at 16% 14%, rgba(16, 185, 129, 0.28) 0%, transparent 66%), radial-gradient(54% 48% at 86% 24%, rgba(45, 212, 191, 0.22) 0%, transparent 64%), radial-gradient(60% 52% at 52% 90%, rgba(56, 189, 248, 0.18) 0%, transparent 68%), linear-gradient(160deg, #041714 0%, #051116 60%, #031512 100%)",
+      surface: "rgba(7, 26, 23, 0.64)",
+      surfaceElevated: "rgba(10, 34, 30, 0.82)",
+      userBubble: "linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(6, 182, 212, 0.18))",
+      modelCard: "rgba(6, 23, 20, 0.46)",
+      border: "rgba(167, 243, 208, 0.13)",
+      borderHover: "rgba(52, 211, 153, 0.40)",
+      borderGlow: "rgba(45, 212, 191, 0.58)",
+      text: "#ecfdf7",
+      textMuted: "#8cc2b4",
+      accent: "#34d399",
+      accentSecondary: "#67e8f9",
+      inlineCodeBg: "rgba(52, 211, 153, 0.14)",
+      inlineCodeText: "#a7f3d0",
+      codeBg: "rgba(4, 16, 14, 0.82)",
+      specular: "inset 0 1px 0 rgba(209, 250, 229, 0.13)",
+      shadow: "0 16px 40px rgba(2, 12, 10, 0.50)"
+    },
+    "velvet-crimson": {
+      id: "velvet-crimson",
+      shortLabel: "绯夜",
+      fullLabel: "绯夜魅影",
+      name: "绯夜魅影 · Velvet Crimson",
+      tag: "黑曜石与香槟金",
+      bg: "#0c070a",
+      backdrop: "radial-gradient(60% 48% at 14% 16%, rgba(225, 29, 72, 0.25) 0%, transparent 65%), radial-gradient(50% 46% at 86% 18%, rgba(251, 191, 36, 0.16) 0%, transparent 64%), radial-gradient(58% 50% at 54% 88%, rgba(159, 18, 57, 0.22) 0%, transparent 68%), linear-gradient(155deg, #13080d 0%, #0a0609 60%, #16090f 100%)",
+      surface: "rgba(23, 11, 16, 0.66)",
+      surfaceElevated: "rgba(32, 15, 22, 0.84)",
+      userBubble: "linear-gradient(135deg, rgba(225, 29, 72, 0.24), rgba(245, 158, 11, 0.16))",
+      modelCard: "rgba(20, 10, 14, 0.48)",
+      border: "rgba(255, 214, 224, 0.12)",
+      borderHover: "rgba(251, 113, 133, 0.40)",
+      borderGlow: "rgba(251, 113, 133, 0.58)",
+      text: "#fff1f4",
+      textMuted: "#c59aa6",
+      accent: "#fb7185",
+      accentSecondary: "#fcd34d",
+      inlineCodeBg: "rgba(251, 113, 133, 0.14)",
+      inlineCodeText: "#fecdd3",
+      codeBg: "rgba(13, 6, 9, 0.84)",
+      specular: "inset 0 1px 0 rgba(255, 228, 234, 0.12)",
+      shadow: "0 16px 44px rgba(8, 2, 5, 0.56)"
+    },
+    "sakura-twilight": {
+      id: "sakura-twilight",
+      shortLabel: "樱夜",
+      fullLabel: "樱吹雪夜",
+      name: "樱吹雪夜 · Sakura Twilight",
+      tag: "靛蓝夜樱梦幻",
+      bg: "#100e23",
+      backdrop: "radial-gradient(62% 52% at 20% 16%, rgba(244, 114, 182, 0.25) 0%, transparent 66%), radial-gradient(54% 48% at 84% 22%, rgba(129, 140, 248, 0.24) 0%, transparent 64%), radial-gradient(58% 50% at 48% 88%, rgba(249, 168, 212, 0.18) 0%, transparent 68%), linear-gradient(150deg, #13112b 0%, #191330 55%, #0f1024 100%)",
+      surface: "rgba(24, 19, 46, 0.62)",
+      surfaceElevated: "rgba(32, 26, 60, 0.80)",
+      userBubble: "linear-gradient(135deg, rgba(249, 168, 212, 0.22), rgba(129, 140, 248, 0.20))",
+      modelCard: "rgba(21, 17, 42, 0.45)",
+      border: "rgba(245, 208, 254, 0.14)",
+      borderHover: "rgba(249, 168, 212, 0.42)",
+      borderGlow: "rgba(249, 168, 212, 0.58)",
+      text: "#fdf4fb",
+      textMuted: "#b9aad8",
+      accent: "#f9a8d4",
+      accentSecondary: "#a5b4fc",
+      inlineCodeBg: "rgba(249, 168, 212, 0.14)",
+      inlineCodeText: "#fbcfe8",
+      codeBg: "rgba(14, 11, 29, 0.82)",
+      specular: "inset 0 1px 0 rgba(253, 242, 248, 0.14)",
+      shadow: "0 16px 40px rgba(8, 5, 22, 0.48)"
+    },
+    "cyber-grid": {
+      id: "cyber-grid",
+      shortLabel: "赛博",
+      fullLabel: "赛博霓虹",
+      name: "赛博霓虹 · Cyberpunk",
+      tag: "电光青粉微网格",
+      bg: "#05060b",
+      backdrop: "linear-gradient(rgba(0, 245, 212, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 245, 212, 0.035) 1px, transparent 1px), radial-gradient(56% 48% at 15% 15%, rgba(0, 245, 212, 0.20) 0%, transparent 66%), radial-gradient(54% 48% at 86% 82%, rgba(255, 42, 133, 0.19) 0%, transparent 66%), #05060b",
+      surface: "rgba(10, 13, 22, 0.72)",
+      surfaceElevated: "rgba(15, 19, 32, 0.88)",
+      userBubble: "linear-gradient(135deg, rgba(0, 245, 212, 0.18), rgba(255, 42, 133, 0.16))",
+      modelCard: "rgba(11, 14, 24, 0.52)",
+      border: "rgba(0, 245, 212, 0.22)",
+      borderHover: "rgba(0, 245, 212, 0.50)",
+      borderGlow: "rgba(0, 245, 212, 0.72)",
+      text: "#eefcff",
+      textMuted: "#88a4c2",
+      accent: "#00f5d4",
+      accentSecondary: "#ff2a85",
+      inlineCodeBg: "rgba(0, 245, 212, 0.14)",
+      inlineCodeText: "#67e8f9",
+      codeBg: "rgba(6, 8, 14, 0.90)",
+      specular: "inset 0 1px 0 rgba(0, 245, 212, 0.18)",
+      shadow: "0 14px 38px rgba(0, 0, 0, 0.60)"
+    }
+  };
+  function getThemePreset(id) {
+    if (typeof id === "string" && Object.hasOwn(THEMES, id)) {
+      return THEMES[id];
+    }
+    return THEMES.woodfish;
+  }
+
+  // src/storage/idb.ts
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
+      req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+    });
+  }
+  async function runTransaction(mode, start) {
+    let db;
+    try {
+      db = await openDb();
+      const tx = db.transaction(IDB_STORE, mode);
+      return await new Promise((resolve) => {
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = tx.onerror = () => resolve(false);
+        start(tx.objectStore(IDB_STORE));
+      });
+    } catch {
+      return false;
+    } finally {
+      db?.close();
+    }
+  }
+  async function idbGetValue(key) {
+    let value = null;
+    const committed = await runTransaction("readonly", (store) => {
+      const req = store.get(key);
+      req.onsuccess = () => {
+        value = req.result ?? null;
+      };
+    });
+    return committed ? value : null;
+  }
+  function idbSetValue(key, value) {
+    return runTransaction("readwrite", (store) => {
+      if (value === null || value === void 0 || value === "") {
+        store.delete(key);
+      } else {
+        store.put(value, key);
+      }
+    });
+  }
+  async function idbGetWallpaper() {
+    const val = await idbGetValue(IDB_WALLPAPER_KEY);
+    return typeof val === "string" ? val : "";
+  }
+  async function idbSetWallpaper(dataUrl) {
+    return idbSetValue(IDB_WALLPAPER_KEY, dataUrl || null);
+  }
+  async function idbGetGallery() {
+    return idbGetValue(IDB_GALLERY_KEY);
+  }
+  async function idbSetGallery(lib) {
+    return idbSetValue(IDB_GALLERY_KEY, lib);
+  }
+
+  // src/storage/config.ts
+  var LEGACY_THEME_MAP = {
+    acrylic: "woodfish",
+    aurora: "emerald-abyss",
+    catppuccin: "sakura-twilight",
+    nord: "emerald-abyss",
+    cyber: "cyber-grid",
+    paper: "woodfish",
+    "ivory-silk": "woodfish",
+    "matcha-paper": "emerald-abyss"
+  };
+  var SAFE_WALLPAPER_DATA_URL_RE = /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9=._-]+)*,[a-z0-9+/=%_-]+$/i;
+  function sanitizeWallpaperDataUrl(raw) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    return SAFE_WALLPAPER_DATA_URL_RE.test(trimmed) ? trimmed : "";
+  }
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+  function numOr(value, fallback) {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function resolveThemeId(raw) {
+    if (typeof raw !== "string") return null;
+    if (Object.hasOwn(THEMES, raw)) return raw;
+    if (Object.hasOwn(LEGACY_THEME_MAP, raw)) return LEGACY_THEME_MAP[raw];
+    return null;
+  }
+  function sanitizeAutoSwitchConfig(raw) {
+    const input = raw && typeof raw === "object" ? raw : {};
+    const intervalSec = clamp(
+      Math.round(numOr(input.intervalSec, DEFAULT_CONFIG.autoSwitch.intervalSec)),
+      CONFIG_LIMITS.autoSwitchIntervalSec.min,
+      CONFIG_LIMITS.autoSwitchIntervalSec.max
+    );
+    const rawOrder = Array.isArray(input.order) ? input.order : [];
+    const order = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const item of rawOrder) {
+      const resolved = resolveThemeId(item);
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        order.push(resolved);
+      }
+    }
+    return {
+      enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_CONFIG.autoSwitch.enabled,
+      intervalSec,
+      order: order.length > 0 ? order : [...DEFAULT_CONFIG.autoSwitch.order]
+    };
+  }
+  function getNextAutoSwitchTheme(currentTheme, order) {
+    if (order.length === 0) return null;
+    const idx = order.indexOf(currentTheme);
+    if (idx === -1) return order[0];
+    const next = order[(idx + 1) % order.length];
+    return next === currentTheme ? null : next;
+  }
+  function formatIntervalLabel(seconds) {
+    const sec = Math.max(1, Math.round(seconds));
+    if (sec < 60) return `${sec}秒`;
+    if (sec < 3600) {
+      const mins = Math.floor(sec / 60);
+      const remSec = sec % 60;
+      return remSec > 0 ? `${mins}分${remSec}秒` : `${mins}分钟`;
+    }
+    const hrs = Math.floor(sec / 3600);
+    const remMin = Math.floor(sec % 3600 / 60);
+    return remMin > 0 ? `${hrs}小时${remMin}分` : `${hrs}小时`;
+  }
+  function sanitizeConfig(raw) {
+    const input = raw && typeof raw === "object" ? raw : {};
+    const theme = resolveThemeId(input.theme) ?? DEFAULT_CONFIG.theme;
+    const validZenIds = new Set(ZEN_SCHEMES.map((s) => s.id));
+    let zenPreset = DEFAULT_CONFIG.zenPreset;
+    if (typeof input.zenPreset === "string" && validZenIds.has(input.zenPreset)) {
+      zenPreset = input.zenPreset;
+    } else if (typeof input.zenMode === "boolean") {
+      zenPreset = input.zenMode ? "clean" : "off";
+    }
+    const fxPalette = input.fxPalette === "gold" || input.fxPalette === "rainbow" ? input.fxPalette : DEFAULT_CONFIG.fxPalette;
+    const fontPreset = typeof input.fontPreset === "string" && Object.hasOwn(FONT_PRESETS, input.fontPreset) ? input.fontPreset : DEFAULT_CONFIG.fontPreset;
+    const rawLineHeight = clamp(
+      numOr(input.lineHeight, DEFAULT_CONFIG.lineHeight),
+      CONFIG_LIMITS.lineHeight.min,
+      CONFIG_LIMITS.lineHeight.max
+    );
+    const lineHeight = Math.round(rawLineHeight * 100) / 100;
+    const paragraphGap = Math.round(
+      clamp(
+        numOr(input.paragraphGap, DEFAULT_CONFIG.paragraphGap),
+        CONFIG_LIMITS.paragraphGap.min,
+        CONFIG_LIMITS.paragraphGap.max
+      )
+    );
+    return {
+      enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_CONFIG.enabled,
+      theme,
+      chatWidth: clamp(
+        numOr(input.chatWidth, DEFAULT_CONFIG.chatWidth),
+        CONFIG_LIMITS.chatWidth.min,
+        CONFIG_LIMITS.chatWidth.max
+      ),
+      blurPx: clamp(
+        numOr(input.blurPx, DEFAULT_CONFIG.blurPx),
+        CONFIG_LIMITS.blurPx.min,
+        CONFIG_LIMITS.blurPx.max
+      ),
+      fontSize: clamp(
+        numOr(input.fontSize, DEFAULT_CONFIG.fontSize),
+        CONFIG_LIMITS.fontSize.min,
+        CONFIG_LIMITS.fontSize.max
+      ),
+      cardOpacity: clamp(
+        numOr(input.cardOpacity, DEFAULT_CONFIG.cardOpacity),
+        CONFIG_LIMITS.cardOpacity.min,
+        CONFIG_LIMITS.cardOpacity.max
+      ),
+      zenPreset,
+      codeMathPolish: typeof input.codeMathPolish === "boolean" ? input.codeMathPolish : DEFAULT_CONFIG.codeMathPolish,
+      streamingGlow: typeof input.streamingGlow === "boolean" ? input.streamingGlow : DEFAULT_CONFIG.streamingGlow,
+      miniToc: typeof input.miniToc === "boolean" ? input.miniToc : DEFAULT_CONFIG.miniToc,
+      performanceMode: typeof input.performanceMode === "boolean" ? input.performanceMode : DEFAULT_CONFIG.performanceMode,
+      fabTopPct: clamp(
+        numOr(input.fabTopPct, DEFAULT_CONFIG.fabTopPct),
+        CONFIG_LIMITS.fabTopPct.min,
+        CONFIG_LIMITS.fabTopPct.max
+      ),
+      fontPreset,
+      lineHeight,
+      paragraphGap,
+      rainbowText: typeof input.rainbowText === "boolean" ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
+      glowHalo: typeof input.glowHalo === "boolean" ? input.glowHalo : DEFAULT_CONFIG.glowHalo,
+      typingFx: typeof input.typingFx === "boolean" ? input.typingFx : DEFAULT_CONFIG.typingFx,
+      mouseTrail: typeof input.mouseTrail === "boolean" ? input.mouseTrail : DEFAULT_CONFIG.mouseTrail,
+      fxPalette,
+      wallpaperDim: clamp(
+        numOr(input.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
+        CONFIG_LIMITS.wallpaperDim.min,
+        CONFIG_LIMITS.wallpaperDim.max
+      ),
+      wallpaperReadingGuard: typeof input.wallpaperReadingGuard === "boolean" ? input.wallpaperReadingGuard : DEFAULT_CONFIG.wallpaperReadingGuard,
+      autoSwitch: sanitizeAutoSwitchConfig(input.autoSwitch)
+    };
+  }
+  var lastConfigSavedAt = 0;
+  function readSavedStamp(val) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) return 0;
+    const stamp = val._savedAt;
+    return typeof stamp === "number" && Number.isFinite(stamp) && stamp > 0 ? stamp : 0;
+  }
+  function createDefaultBackend() {
+    return {
+      get(key) {
+        let gmVal = null;
+        try {
+          if (typeof GM_getValue === "function") {
+            const val = GM_getValue(key, null);
+            if (val !== null && val !== void 0) gmVal = val;
+          }
+        } catch {
+        }
+        let lsVal = null;
+        try {
+          if (typeof window !== "undefined" && window.localStorage) {
+            const raw = window.localStorage.getItem(key);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed !== null && parsed !== void 0) lsVal = parsed;
+            }
+          }
+        } catch {
+        }
+        if (gmVal !== null && lsVal !== null) {
+          return readSavedStamp(lsVal) > readSavedStamp(gmVal) ? lsVal : gmVal;
+        }
+        return gmVal ?? lsVal;
+      },
+      set(key, value) {
+        let payload = value;
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          lastConfigSavedAt = Math.max(Date.now(), lastConfigSavedAt + 1);
+          payload = { ...value, _savedAt: lastConfigSavedAt };
+        }
+        try {
+          if (typeof GM_setValue === "function") {
+            GM_setValue(key, payload);
+          }
+        } catch {
+        }
+        try {
+          if (typeof window !== "undefined" && window.localStorage) {
+            window.localStorage.setItem(key, JSON.stringify(payload));
+          }
+        } catch {
+        }
+      }
+    };
+  }
+  function loadConfigAndMigrateWallpaper(backend = createDefaultBackend()) {
+    const raw = backend.get(CONFIG_STORAGE_KEY);
+    const config = sanitizeConfig(raw);
+    let syncWallpaper = "";
+    try {
+      if (typeof GM_getValue === "function") {
+        const gmWall = GM_getValue(WALLPAPER_STORAGE_KEY, "");
+        syncWallpaper = sanitizeWallpaperDataUrl(gmWall);
+      }
+    } catch {
+    }
+    let migratedFromConfig = false;
+    const embedded = raw?.wallpaperDataUrl;
+    if (typeof embedded === "string" && embedded) {
+      const legacyWall = sanitizeWallpaperDataUrl(embedded);
+      if (!syncWallpaper && legacyWall) {
+        syncWallpaper = legacyWall;
+      }
+      migratedFromConfig = true;
+      if (syncWallpaper) {
+        const stripLegacy = () => {
+          const latest = backend.get(CONFIG_STORAGE_KEY);
+          if (!latest || latest.wallpaperDataUrl !== embedded) return;
+          const next = { ...latest };
+          delete next.wallpaperDataUrl;
+          backend.set(CONFIG_STORAGE_KEY, next);
+        };
+        let gmSaved = false;
+        try {
+          if (typeof GM_setValue === "function") {
+            GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
+            gmSaved = true;
+          }
+        } catch {
+        }
+        if (gmSaved) stripLegacy();
+        void idbSetWallpaper(syncWallpaper).then((saved) => {
+          if (saved && !gmSaved) stripLegacy();
+        });
+      }
+    }
+    return { config, syncWallpaper, migratedFromConfig };
+  }
+  function saveConfig(config, backend = createDefaultBackend()) {
+    const legacy = backend.get(CONFIG_STORAGE_KEY)?.wallpaperDataUrl;
+    const clean = sanitizeConfig(config);
+    backend.set(
+      CONFIG_STORAGE_KEY,
+      sanitizeWallpaperDataUrl(legacy) ? { ...clean, wallpaperDataUrl: legacy } : clean
+    );
+  }
+  async function loadWallpaperAsync() {
+    try {
+      if (typeof GM_getValue === "function") {
+        const gmWall = sanitizeWallpaperDataUrl(GM_getValue(WALLPAPER_STORAGE_KEY, ""));
+        if (gmWall) {
+          return gmWall;
+        }
+      }
+    } catch {
+    }
+    return sanitizeWallpaperDataUrl(await idbGetWallpaper());
+  }
+  async function saveWallpaper(dataUrl) {
+    const safeUrl = sanitizeWallpaperDataUrl(dataUrl);
+    let gmOk = false;
+    try {
+      if (typeof GM_setValue === "function") {
+        if (safeUrl) {
+          GM_setValue(WALLPAPER_STORAGE_KEY, safeUrl);
+        } else if (typeof GM_deleteValue === "function") {
+          GM_deleteValue(WALLPAPER_STORAGE_KEY);
+        } else {
+          GM_setValue(WALLPAPER_STORAGE_KEY, "");
+        }
+        gmOk = true;
+      }
+    } catch {
+      gmOk = false;
+    }
+    const idbOk = await idbSetWallpaper(safeUrl);
+    if (gmOk && idbOk) return { ok: true, via: "GM + IndexedDB" };
+    if (gmOk) return { ok: true, via: "GM_storage" };
+    if (idbOk) return { ok: true, via: "IndexedDB" };
+    return { ok: false, via: "none" };
+  }
+  function estimateDataUrlBytes(dataUrl) {
+    const commaIdx = dataUrl.indexOf(",");
+    if (commaIdx === -1) return dataUrl.length;
+    const padding = dataUrl.endsWith("==") ? 2 : dataUrl.endsWith("=") ? 1 : 0;
+    return Math.max(0, Math.floor((dataUrl.length - commaIdx - 1) * 3 / 4) - padding);
+  }
+  function cleanPresetName(rawName, fallback = "自定义壁纸") {
+    if (typeof rawName !== "string") return fallback;
+    const trimmed = rawName.replace(/\.[^.]{1,6}$/, "").trim();
+    if (!trimmed) return fallback;
+    return trimmed.slice(0, 36);
+  }
+  function sanitizeWallpaperLibrary(raw) {
+    const input = raw && typeof raw === "object" ? raw : {};
+    const rawPresets = Array.isArray(input.presets) ? input.presets : [];
+    const presets = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    for (const item of rawPresets) {
+      if (presets.length >= MAX_WALLPAPER_PRESETS) break;
+      if (!item || typeof item !== "object") continue;
+      const rec = item;
+      const safeUrl = sanitizeWallpaperDataUrl(rec.dataUrl);
+      if (!safeUrl) continue;
+      const rawId = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `wp-${presets.length + 1}`;
+      if (seenIds.has(rawId)) continue;
+      seenIds.add(rawId);
+      const bytes = typeof rec.bytes === "number" && Number.isFinite(rec.bytes) && rec.bytes >= 0 ? Math.round(rec.bytes) : estimateDataUrlBytes(safeUrl);
+      const createdAt = typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now();
+      presets.push({
+        id: rawId,
+        name: cleanPresetName(rec.name, `壁纸 #${presets.length + 1}`),
+        dataUrl: safeUrl,
+        bytes,
+        createdAt
+      });
+    }
+    const activeId = typeof input.activeId === "string" && presets.some((p) => p.id === input.activeId) ? input.activeId : null;
+    const themeBindings = {};
+    if (input.themeBindings && typeof input.themeBindings === "object") {
+      for (const [k, v] of Object.entries(input.themeBindings)) {
+        if (Object.hasOwn(THEMES, k) && typeof v === "string" && presets.some((p) => p.id === v)) {
+          themeBindings[k] = v;
+        }
+      }
+    }
+    const auroraMode = typeof input.auroraMode === "boolean" ? input.auroraMode : activeId === null && presets.length > 0;
+    const lib = { presets, activeId, themeBindings, auroraMode };
+    const { updatedAt } = input;
+    if (typeof updatedAt === "number" && Number.isSafeInteger(updatedAt) && updatedAt >= 0) {
+      lib.updatedAt = updatedAt;
+    }
+    return lib;
+  }
+  function getActiveWallpaperUrl(lib) {
+    if (lib.auroraMode || !lib.activeId) return "";
+    return lib.presets.find((p) => p.id === lib.activeId)?.dataUrl ?? "";
+  }
+  function upsertWallpaperPreset(lib, input) {
+    const safeUrl = sanitizeWallpaperDataUrl(input.dataUrl);
+    if (!safeUrl) {
+      return { ok: false, reason: "invalid", library: lib };
+    }
+    const existing = lib.presets.find((p) => p.dataUrl === safeUrl);
+    if (existing) {
+      const nextName = input.name ? cleanPresetName(input.name, existing.name) : existing.name;
+      const updated = { ...existing, name: nextName };
+      const nextPresets = lib.presets.map((p) => p.id === existing.id ? updated : p);
+      return {
+        ok: true,
+        library: { ...lib, presets: nextPresets, activeId: existing.id, auroraMode: false },
+        preset: updated,
+        activeUrl: updated.dataUrl
+      };
+    }
+    if (lib.presets.length >= MAX_WALLPAPER_PRESETS) {
+      return { ok: false, reason: "full", library: lib };
+    }
+    const now = Date.now();
+    const id = `wp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const preset = {
+      id,
+      name: cleanPresetName(input.name, `壁纸 #${lib.presets.length + 1}`),
+      dataUrl: safeUrl,
+      bytes: typeof input.bytes === "number" && Number.isFinite(input.bytes) && input.bytes >= 0 ? Math.round(input.bytes) : estimateDataUrlBytes(safeUrl),
+      createdAt: now
+    };
+    return {
+      ok: true,
+      library: {
+        ...lib,
+        presets: [preset, ...lib.presets],
+        activeId: preset.id,
+        auroraMode: false
+      },
+      preset,
+      activeUrl: preset.dataUrl
+    };
+  }
+  function selectWallpaperPreset(lib, id) {
+    if (id === null) {
+      return {
+        library: { ...lib, activeId: null, auroraMode: true },
+        activeUrl: ""
+      };
+    }
+    const match = lib.presets.find((p) => p.id === id);
+    if (!match) {
+      return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
+    }
+    return {
+      library: { ...lib, activeId: match.id, auroraMode: false },
+      activeUrl: match.dataUrl
+    };
+  }
+  function removeWallpaperPreset(lib, id) {
+    const nextPresets = lib.presets.filter((p) => p.id !== id);
+    const nextBindings = {};
+    for (const [k, v] of Object.entries(lib.themeBindings)) {
+      if (Object.hasOwn(THEMES, k) && v && v !== id) {
+        nextBindings[k] = v;
+      }
+    }
+    const removedActive = lib.activeId === id;
+    const nextActiveId = removedActive ? null : lib.activeId;
+    const nextLib = {
+      ...lib,
+      presets: nextPresets,
+      activeId: nextActiveId,
+      themeBindings: nextBindings,
+      auroraMode: removedActive || lib.auroraMode
+    };
+    return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
+  }
+  function bindWallpaperToTheme(lib, presetId, themeId, currentTheme) {
+    const presetExists = lib.presets.some((p) => p.id === presetId);
+    if (!presetExists) {
+      return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
+    }
+    const nextBindings = {};
+    for (const [k, v] of Object.entries(lib.themeBindings)) {
+      if (Object.hasOwn(THEMES, k) && v && v !== presetId && k !== themeId) {
+        nextBindings[k] = v;
+      }
+    }
+    if (themeId !== null && Object.hasOwn(THEMES, themeId)) {
+      nextBindings[themeId] = presetId;
+    }
+    const shouldActivateNow = Boolean(
+      currentTheme && Object.hasOwn(nextBindings, currentTheme) && nextBindings[currentTheme] === presetId
+    );
+    const nextLib = {
+      ...lib,
+      themeBindings: nextBindings,
+      activeId: shouldActivateNow ? presetId : lib.activeId,
+      auroraMode: shouldActivateNow ? false : lib.auroraMode
+    };
+    return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
+  }
+  function syncLibraryForTheme(lib, themeId, forceExitAurora = false) {
+    const nextAurora = forceExitAurora ? false : lib.auroraMode;
+    if (nextAurora) {
+      const nextLib2 = { ...lib, auroraMode: true };
+      return {
+        library: nextLib2,
+        activeUrl: "",
+        changed: nextAurora !== lib.auroraMode
+      };
+    }
+    const boundId = Object.hasOwn(lib.themeBindings, themeId) ? lib.themeBindings[themeId] : void 0;
+    if (boundId && lib.presets.some((p) => p.id === boundId)) {
+      const nextLib2 = {
+        ...lib,
+        activeId: boundId,
+        auroraMode: false
+      };
+      return {
+        library: nextLib2,
+        activeUrl: getActiveWallpaperUrl(nextLib2),
+        changed: nextLib2.activeId !== lib.activeId || nextLib2.auroraMode !== lib.auroraMode
+      };
+    }
+    const fallbackId = lib.activeId && lib.presets.some((p) => p.id === lib.activeId) ? lib.activeId : forceExitAurora && lib.presets.length > 0 ? lib.presets[0].id : null;
+    const nextLib = {
+      ...lib,
+      activeId: fallbackId,
+      auroraMode: false
+    };
+    return {
+      library: nextLib,
+      activeUrl: getActiveWallpaperUrl(nextLib),
+      changed: nextLib.activeId !== lib.activeId || nextLib.auroraMode !== lib.auroraMode
+    };
+  }
+  var lastGalleryUpdate = 0;
+  async function saveWallpaperLibrary(lib) {
+    const clean = sanitizeWallpaperLibrary(lib);
+    lastGalleryUpdate = Math.max(Date.now(), lastGalleryUpdate + 1, (clean.updatedAt ?? 0) + 1);
+    clean.updatedAt = lastGalleryUpdate;
+    const idbOk = await idbSetGallery(clean);
+    if (idbOk) {
+      try {
+        if (typeof GM_deleteValue === "function" && typeof GM_getValue === "function") {
+          const fallback = readGalleryRecord(GM_getValue(GALLERY_STORAGE_KEY, null));
+          if (fallback && (fallback.updatedAt ?? 0) <= clean.updatedAt) {
+            GM_deleteValue(GALLERY_STORAGE_KEY);
+          }
+        }
+      } catch {
+      }
+      return { ok: true, via: "IndexedDB" };
+    }
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(GALLERY_STORAGE_KEY, clean);
+        return { ok: true, via: "GM_storage" };
+      }
+    } catch {
+    }
+    return { ok: false, via: "none" };
+  }
+  function readGalleryRecord(raw) {
+    if (!raw || typeof raw !== "object" || !Object.hasOwn(raw, "presets")) return null;
+    const { presets } = raw;
+    if (!Array.isArray(presets)) return null;
+    const lib = sanitizeWallpaperLibrary(raw);
+    return presets.length > 0 && !lib.presets.length ? null : lib;
+  }
+  async function loadWallpaperLibrary(currentActiveUrl = "") {
+    const idb = readGalleryRecord(await idbGetGallery());
+    let gm = null;
+    try {
+      if (typeof GM_getValue === "function") {
+        gm = readGalleryRecord(GM_getValue(GALLERY_STORAGE_KEY, null));
+      }
+    } catch {
+    }
+    const latest = gm && (!idb || (gm.updatedAt ?? 0) > (idb.updatedAt ?? 0)) ? gm : idb;
+    const lib = latest ?? sanitizeWallpaperLibrary(null);
+    if (lib.presets.length || lib.auroraMode || lib.updatedAt) return lib;
+    const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
+    if (safeCurrent) {
+      const added = upsertWallpaperPreset(lib, { name: "当前壁纸", dataUrl: safeCurrent });
+      if (added.ok) {
+        await saveWallpaperLibrary(added.library);
+        return added.library;
+      }
+    }
+    return lib;
+  }
+
   // src/core/injector.ts
   function injectStyleById(elementId, cssText) {
     let el2 = document.getElementById(elementId);
@@ -150,7 +896,7 @@
     injectStyleById(WALLPAPER_STYLE_ID, cssText);
   }
   function ensureBackgroundLayer(enabled) {
-    if (!document.body) return;
+    if (!document.body) return null;
     let bg = document.getElementById(BG_LAYER_ID);
     if (!bg) {
       bg = document.createElement("div");
@@ -163,6 +909,90 @@
     } else if (bg.style.display === "none") {
       bg.style.removeProperty("display");
     }
+    return bg;
+  }
+  var wallpaperImages = /* @__PURE__ */ new WeakMap();
+  function syncBackgroundWallpaperImage(bg, url) {
+    const previous = wallpaperImages.get(bg);
+    if (previous === url) return;
+    const safeUrl = sanitizeWallpaperDataUrl(url);
+    if (previous === safeUrl) return;
+    bg.style?.setProperty?.("--ga-wall-image", safeUrl ? `url("${safeUrl}")` : "none");
+    wallpaperImages.set(bg, safeUrl);
+  }
+  function createWallpaperSpotlightSync() {
+    let background = null;
+    let preset = null;
+    let chatWidth = 0;
+    let pending = false;
+    let observedBody = null;
+    let observedContainer = null;
+    let observedChat = null;
+    function disconnect() {
+      resize?.disconnect();
+      mount.disconnect();
+      observedBody = observedContainer = observedChat = null;
+    }
+    function measure() {
+      pending = false;
+      if (!background || !preset || document.hidden || !document.body) return;
+      const centered = preset === "pure" || preset === "cinema";
+      const chat = centered ? null : document.querySelector("chat-window-content") ?? document.querySelector("chat-window");
+      const column = centered ? null : document.querySelector(".conversation-container");
+      const container = column ?? chat;
+      const targetsChanged = observedBody !== document.body || observedContainer !== container || observedChat !== chat;
+      if (!centered && targetsChanged) {
+        disconnect();
+        observedBody = document.body;
+        observedContainer = container;
+        observedChat = chat;
+        resize?.observe(document.body);
+        if (chat && chat !== container) resize?.observe(chat);
+        if (container) resize?.observe(container);
+        if (!column) mount.observe(document.body, { childList: true, subtree: true });
+      }
+      let spotX = 50;
+      if (container && window.innerWidth > 0) {
+        const rect = container.getBoundingClientRect();
+        if (rect.width > 0) {
+          const centerX = rect.left + rect.width / 2;
+          spotX = Math.round(clamp(centerX / window.innerWidth * 100, 35, 65) * 10) / 10;
+        }
+      }
+      const value = `${spotX}%`;
+      if (background.style.getPropertyValue("--ga-spot-x") !== value) {
+        background.style.setProperty("--ga-spot-x", value);
+      }
+    }
+    function schedule() {
+      if (pending || !background || !preset || document.hidden) return;
+      pending = true;
+      if (window.requestAnimationFrame) window.requestAnimationFrame(measure);
+      else measure();
+    }
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    const mount = new MutationObserver((records) => {
+      if (pending || document.hidden) return;
+      const selector = ".conversation-container, chat-window-content, chat-window";
+      for (const { addedNodes } of records) {
+        for (const node of addedNodes) {
+          if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
+            schedule();
+            return;
+          }
+        }
+      }
+    });
+    window.addEventListener("resize", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    return (bg, zen, width) => {
+      if (bg === background && zen === preset && width === chatWidth) return;
+      background = bg;
+      preset = zen;
+      chatWidth = width;
+      if (!bg || !zen || zen === "pure" || zen === "cinema") disconnect();
+      schedule();
+    };
   }
   function observeDomIntegrity(onEnsureStyle, onEnsureUi) {
     let observedHead = null;
@@ -1577,750 +2407,6 @@
     }
   }
 
-  // src/themes/presets.ts
-  var THEMES = {
-    woodfish: {
-      id: "woodfish",
-      shortLabel: "彩云",
-      fullLabel: "彩云流光",
-      name: "彩云流光 · Sunset Nebula",
-      tag: "暖杏粉紫彩云",
-      bg: "#110d1f",
-      backdrop: "radial-gradient(64% 52% at 18% 20%, rgba(251, 146, 60, 0.30) 0%, transparent 65%), radial-gradient(56% 50% at 74% 26%, rgba(236, 72, 153, 0.26) 0%, transparent 64%), radial-gradient(62% 52% at 84% 80%, rgba(99, 102, 241, 0.24) 0%, transparent 68%), radial-gradient(58% 46% at 24% 84%, rgba(192, 132, 252, 0.22) 0%, transparent 66%), linear-gradient(145deg, #171029 0%, #0e1222 55%, #160f24 100%)",
-      surface: "rgba(22, 17, 37, 0.62)",
-      surfaceElevated: "rgba(28, 21, 46, 0.80)",
-      userBubble: "linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(236, 72, 153, 0.18))",
-      modelCard: "rgba(20, 15, 34, 0.46)",
-      border: "rgba(255, 226, 238, 0.13)",
-      borderHover: "rgba(251, 191, 36, 0.38)",
-      borderGlow: "rgba(251, 191, 36, 0.60)",
-      text: "#fdf4f7",
-      textMuted: "#b7a9c9",
-      accent: "#fbbf24",
-      accentSecondary: "#f472b6",
-      inlineCodeBg: "rgba(251, 191, 36, 0.14)",
-      inlineCodeText: "#fde68a",
-      codeBg: "rgba(12, 9, 22, 0.80)",
-      specular: "inset 0 1px 0 rgba(255, 236, 245, 0.14)",
-      shadow: "0 16px 42px rgba(8, 4, 18, 0.48)"
-    },
-    "emerald-abyss": {
-      id: "emerald-abyss",
-      shortLabel: "翡翠",
-      fullLabel: "翡翠极昼",
-      name: "翡翠极昼 · Emerald Aurora",
-      tag: "深海青翠极光",
-      bg: "#041412",
-      backdrop: "radial-gradient(66% 52% at 16% 14%, rgba(16, 185, 129, 0.28) 0%, transparent 66%), radial-gradient(54% 48% at 86% 24%, rgba(45, 212, 191, 0.22) 0%, transparent 64%), radial-gradient(60% 52% at 52% 90%, rgba(56, 189, 248, 0.18) 0%, transparent 68%), linear-gradient(160deg, #041714 0%, #051116 60%, #031512 100%)",
-      surface: "rgba(7, 26, 23, 0.64)",
-      surfaceElevated: "rgba(10, 34, 30, 0.82)",
-      userBubble: "linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(6, 182, 212, 0.18))",
-      modelCard: "rgba(6, 23, 20, 0.46)",
-      border: "rgba(167, 243, 208, 0.13)",
-      borderHover: "rgba(52, 211, 153, 0.40)",
-      borderGlow: "rgba(45, 212, 191, 0.58)",
-      text: "#ecfdf7",
-      textMuted: "#8cc2b4",
-      accent: "#34d399",
-      accentSecondary: "#67e8f9",
-      inlineCodeBg: "rgba(52, 211, 153, 0.14)",
-      inlineCodeText: "#a7f3d0",
-      codeBg: "rgba(4, 16, 14, 0.82)",
-      specular: "inset 0 1px 0 rgba(209, 250, 229, 0.13)",
-      shadow: "0 16px 40px rgba(2, 12, 10, 0.50)"
-    },
-    "velvet-crimson": {
-      id: "velvet-crimson",
-      shortLabel: "绯夜",
-      fullLabel: "绯夜魅影",
-      name: "绯夜魅影 · Velvet Crimson",
-      tag: "黑曜石与香槟金",
-      bg: "#0c070a",
-      backdrop: "radial-gradient(60% 48% at 14% 16%, rgba(225, 29, 72, 0.25) 0%, transparent 65%), radial-gradient(50% 46% at 86% 18%, rgba(251, 191, 36, 0.16) 0%, transparent 64%), radial-gradient(58% 50% at 54% 88%, rgba(159, 18, 57, 0.22) 0%, transparent 68%), linear-gradient(155deg, #13080d 0%, #0a0609 60%, #16090f 100%)",
-      surface: "rgba(23, 11, 16, 0.66)",
-      surfaceElevated: "rgba(32, 15, 22, 0.84)",
-      userBubble: "linear-gradient(135deg, rgba(225, 29, 72, 0.24), rgba(245, 158, 11, 0.16))",
-      modelCard: "rgba(20, 10, 14, 0.48)",
-      border: "rgba(255, 214, 224, 0.12)",
-      borderHover: "rgba(251, 113, 133, 0.40)",
-      borderGlow: "rgba(251, 113, 133, 0.58)",
-      text: "#fff1f4",
-      textMuted: "#c59aa6",
-      accent: "#fb7185",
-      accentSecondary: "#fcd34d",
-      inlineCodeBg: "rgba(251, 113, 133, 0.14)",
-      inlineCodeText: "#fecdd3",
-      codeBg: "rgba(13, 6, 9, 0.84)",
-      specular: "inset 0 1px 0 rgba(255, 228, 234, 0.12)",
-      shadow: "0 16px 44px rgba(8, 2, 5, 0.56)"
-    },
-    "sakura-twilight": {
-      id: "sakura-twilight",
-      shortLabel: "樱夜",
-      fullLabel: "樱吹雪夜",
-      name: "樱吹雪夜 · Sakura Twilight",
-      tag: "靛蓝夜樱梦幻",
-      bg: "#100e23",
-      backdrop: "radial-gradient(62% 52% at 20% 16%, rgba(244, 114, 182, 0.25) 0%, transparent 66%), radial-gradient(54% 48% at 84% 22%, rgba(129, 140, 248, 0.24) 0%, transparent 64%), radial-gradient(58% 50% at 48% 88%, rgba(249, 168, 212, 0.18) 0%, transparent 68%), linear-gradient(150deg, #13112b 0%, #191330 55%, #0f1024 100%)",
-      surface: "rgba(24, 19, 46, 0.62)",
-      surfaceElevated: "rgba(32, 26, 60, 0.80)",
-      userBubble: "linear-gradient(135deg, rgba(249, 168, 212, 0.22), rgba(129, 140, 248, 0.20))",
-      modelCard: "rgba(21, 17, 42, 0.45)",
-      border: "rgba(245, 208, 254, 0.14)",
-      borderHover: "rgba(249, 168, 212, 0.42)",
-      borderGlow: "rgba(249, 168, 212, 0.58)",
-      text: "#fdf4fb",
-      textMuted: "#b9aad8",
-      accent: "#f9a8d4",
-      accentSecondary: "#a5b4fc",
-      inlineCodeBg: "rgba(249, 168, 212, 0.14)",
-      inlineCodeText: "#fbcfe8",
-      codeBg: "rgba(14, 11, 29, 0.82)",
-      specular: "inset 0 1px 0 rgba(253, 242, 248, 0.14)",
-      shadow: "0 16px 40px rgba(8, 5, 22, 0.48)"
-    },
-    "cyber-grid": {
-      id: "cyber-grid",
-      shortLabel: "赛博",
-      fullLabel: "赛博霓虹",
-      name: "赛博霓虹 · Cyberpunk",
-      tag: "电光青粉微网格",
-      bg: "#05060b",
-      backdrop: "linear-gradient(rgba(0, 245, 212, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 245, 212, 0.035) 1px, transparent 1px), radial-gradient(56% 48% at 15% 15%, rgba(0, 245, 212, 0.20) 0%, transparent 66%), radial-gradient(54% 48% at 86% 82%, rgba(255, 42, 133, 0.19) 0%, transparent 66%), #05060b",
-      surface: "rgba(10, 13, 22, 0.72)",
-      surfaceElevated: "rgba(15, 19, 32, 0.88)",
-      userBubble: "linear-gradient(135deg, rgba(0, 245, 212, 0.18), rgba(255, 42, 133, 0.16))",
-      modelCard: "rgba(11, 14, 24, 0.52)",
-      border: "rgba(0, 245, 212, 0.22)",
-      borderHover: "rgba(0, 245, 212, 0.50)",
-      borderGlow: "rgba(0, 245, 212, 0.72)",
-      text: "#eefcff",
-      textMuted: "#88a4c2",
-      accent: "#00f5d4",
-      accentSecondary: "#ff2a85",
-      inlineCodeBg: "rgba(0, 245, 212, 0.14)",
-      inlineCodeText: "#67e8f9",
-      codeBg: "rgba(6, 8, 14, 0.90)",
-      specular: "inset 0 1px 0 rgba(0, 245, 212, 0.18)",
-      shadow: "0 14px 38px rgba(0, 0, 0, 0.60)"
-    }
-  };
-  function getThemePreset(id) {
-    if (typeof id === "string" && Object.hasOwn(THEMES, id)) {
-      return THEMES[id];
-    }
-    return THEMES.woodfish;
-  }
-
-  // src/storage/idb.ts
-  function openDb() {
-    return new Promise((resolve, reject) => {
-      if (typeof indexedDB === "undefined") {
-        reject(new Error("IndexedDB unavailable"));
-        return;
-      }
-      const req = indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
-        }
-      };
-      req.onsuccess = () => {
-        const db = req.result;
-        db.onversionchange = () => db.close();
-        resolve(db);
-      };
-      req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
-    });
-  }
-  async function runTransaction(mode, start) {
-    let db;
-    try {
-      db = await openDb();
-      const tx = db.transaction(IDB_STORE, mode);
-      return await new Promise((resolve) => {
-        tx.oncomplete = () => resolve(true);
-        tx.onabort = tx.onerror = () => resolve(false);
-        start(tx.objectStore(IDB_STORE));
-      });
-    } catch {
-      return false;
-    } finally {
-      db?.close();
-    }
-  }
-  async function idbGetValue(key) {
-    let value = null;
-    const committed = await runTransaction("readonly", (store) => {
-      const req = store.get(key);
-      req.onsuccess = () => {
-        value = req.result ?? null;
-      };
-    });
-    return committed ? value : null;
-  }
-  function idbSetValue(key, value) {
-    return runTransaction("readwrite", (store) => {
-      if (value === null || value === void 0 || value === "") {
-        store.delete(key);
-      } else {
-        store.put(value, key);
-      }
-    });
-  }
-  async function idbGetWallpaper() {
-    const val = await idbGetValue(IDB_WALLPAPER_KEY);
-    return typeof val === "string" ? val : "";
-  }
-  async function idbSetWallpaper(dataUrl) {
-    return idbSetValue(IDB_WALLPAPER_KEY, dataUrl || null);
-  }
-  async function idbGetGallery() {
-    return idbGetValue(IDB_GALLERY_KEY);
-  }
-  async function idbSetGallery(lib) {
-    return idbSetValue(IDB_GALLERY_KEY, lib);
-  }
-
-  // src/storage/config.ts
-  var LEGACY_THEME_MAP = {
-    acrylic: "woodfish",
-    aurora: "emerald-abyss",
-    catppuccin: "sakura-twilight",
-    nord: "emerald-abyss",
-    cyber: "cyber-grid",
-    paper: "woodfish",
-    "ivory-silk": "woodfish",
-    "matcha-paper": "emerald-abyss"
-  };
-  var SAFE_WALLPAPER_DATA_URL_RE = /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9=._-]+)*,[a-z0-9+/=%_-]+$/i;
-  function sanitizeWallpaperDataUrl(raw) {
-    if (typeof raw !== "string") return "";
-    const trimmed = raw.trim();
-    if (!trimmed) return "";
-    return SAFE_WALLPAPER_DATA_URL_RE.test(trimmed) ? trimmed : "";
-  }
-  function clamp(val, min, max) {
-    return Math.max(min, Math.min(max, val));
-  }
-  function numOr(value, fallback) {
-    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return fallback;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  }
-  function resolveThemeId(raw) {
-    if (typeof raw !== "string") return null;
-    if (Object.hasOwn(THEMES, raw)) return raw;
-    if (Object.hasOwn(LEGACY_THEME_MAP, raw)) return LEGACY_THEME_MAP[raw];
-    return null;
-  }
-  function sanitizeAutoSwitchConfig(raw) {
-    const input = raw && typeof raw === "object" ? raw : {};
-    const intervalSec = clamp(
-      Math.round(numOr(input.intervalSec, DEFAULT_CONFIG.autoSwitch.intervalSec)),
-      CONFIG_LIMITS.autoSwitchIntervalSec.min,
-      CONFIG_LIMITS.autoSwitchIntervalSec.max
-    );
-    const rawOrder = Array.isArray(input.order) ? input.order : [];
-    const order = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const item of rawOrder) {
-      const resolved = resolveThemeId(item);
-      if (resolved && !seen.has(resolved)) {
-        seen.add(resolved);
-        order.push(resolved);
-      }
-    }
-    return {
-      enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_CONFIG.autoSwitch.enabled,
-      intervalSec,
-      order: order.length > 0 ? order : [...DEFAULT_CONFIG.autoSwitch.order]
-    };
-  }
-  function getNextAutoSwitchTheme(currentTheme, order) {
-    if (order.length === 0) return null;
-    const idx = order.indexOf(currentTheme);
-    if (idx === -1) return order[0];
-    const next = order[(idx + 1) % order.length];
-    return next === currentTheme ? null : next;
-  }
-  function formatIntervalLabel(seconds) {
-    const sec = Math.max(1, Math.round(seconds));
-    if (sec < 60) return `${sec}秒`;
-    if (sec < 3600) {
-      const mins = Math.floor(sec / 60);
-      const remSec = sec % 60;
-      return remSec > 0 ? `${mins}分${remSec}秒` : `${mins}分钟`;
-    }
-    const hrs = Math.floor(sec / 3600);
-    const remMin = Math.floor(sec % 3600 / 60);
-    return remMin > 0 ? `${hrs}小时${remMin}分` : `${hrs}小时`;
-  }
-  function sanitizeConfig(raw) {
-    const input = raw && typeof raw === "object" ? raw : {};
-    const theme = resolveThemeId(input.theme) ?? DEFAULT_CONFIG.theme;
-    const validZenIds = new Set(ZEN_SCHEMES.map((s) => s.id));
-    let zenPreset = DEFAULT_CONFIG.zenPreset;
-    if (typeof input.zenPreset === "string" && validZenIds.has(input.zenPreset)) {
-      zenPreset = input.zenPreset;
-    } else if (typeof input.zenMode === "boolean") {
-      zenPreset = input.zenMode ? "clean" : "off";
-    }
-    const fxPalette = input.fxPalette === "gold" || input.fxPalette === "rainbow" ? input.fxPalette : DEFAULT_CONFIG.fxPalette;
-    const fontPreset = typeof input.fontPreset === "string" && Object.hasOwn(FONT_PRESETS, input.fontPreset) ? input.fontPreset : DEFAULT_CONFIG.fontPreset;
-    const rawLineHeight = clamp(
-      numOr(input.lineHeight, DEFAULT_CONFIG.lineHeight),
-      CONFIG_LIMITS.lineHeight.min,
-      CONFIG_LIMITS.lineHeight.max
-    );
-    const lineHeight = Math.round(rawLineHeight * 100) / 100;
-    const paragraphGap = Math.round(
-      clamp(
-        numOr(input.paragraphGap, DEFAULT_CONFIG.paragraphGap),
-        CONFIG_LIMITS.paragraphGap.min,
-        CONFIG_LIMITS.paragraphGap.max
-      )
-    );
-    return {
-      enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_CONFIG.enabled,
-      theme,
-      chatWidth: clamp(
-        numOr(input.chatWidth, DEFAULT_CONFIG.chatWidth),
-        CONFIG_LIMITS.chatWidth.min,
-        CONFIG_LIMITS.chatWidth.max
-      ),
-      blurPx: clamp(
-        numOr(input.blurPx, DEFAULT_CONFIG.blurPx),
-        CONFIG_LIMITS.blurPx.min,
-        CONFIG_LIMITS.blurPx.max
-      ),
-      fontSize: clamp(
-        numOr(input.fontSize, DEFAULT_CONFIG.fontSize),
-        CONFIG_LIMITS.fontSize.min,
-        CONFIG_LIMITS.fontSize.max
-      ),
-      cardOpacity: clamp(
-        numOr(input.cardOpacity, DEFAULT_CONFIG.cardOpacity),
-        CONFIG_LIMITS.cardOpacity.min,
-        CONFIG_LIMITS.cardOpacity.max
-      ),
-      zenPreset,
-      codeMathPolish: typeof input.codeMathPolish === "boolean" ? input.codeMathPolish : DEFAULT_CONFIG.codeMathPolish,
-      streamingGlow: typeof input.streamingGlow === "boolean" ? input.streamingGlow : DEFAULT_CONFIG.streamingGlow,
-      miniToc: typeof input.miniToc === "boolean" ? input.miniToc : DEFAULT_CONFIG.miniToc,
-      performanceMode: typeof input.performanceMode === "boolean" ? input.performanceMode : DEFAULT_CONFIG.performanceMode,
-      fabTopPct: clamp(
-        numOr(input.fabTopPct, DEFAULT_CONFIG.fabTopPct),
-        CONFIG_LIMITS.fabTopPct.min,
-        CONFIG_LIMITS.fabTopPct.max
-      ),
-      fontPreset,
-      lineHeight,
-      paragraphGap,
-      rainbowText: typeof input.rainbowText === "boolean" ? input.rainbowText : DEFAULT_CONFIG.rainbowText,
-      glowHalo: typeof input.glowHalo === "boolean" ? input.glowHalo : DEFAULT_CONFIG.glowHalo,
-      typingFx: typeof input.typingFx === "boolean" ? input.typingFx : DEFAULT_CONFIG.typingFx,
-      mouseTrail: typeof input.mouseTrail === "boolean" ? input.mouseTrail : DEFAULT_CONFIG.mouseTrail,
-      fxPalette,
-      wallpaperDim: clamp(
-        numOr(input.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
-        CONFIG_LIMITS.wallpaperDim.min,
-        CONFIG_LIMITS.wallpaperDim.max
-      ),
-      autoSwitch: sanitizeAutoSwitchConfig(input.autoSwitch)
-    };
-  }
-  var lastConfigSavedAt = 0;
-  function readSavedStamp(val) {
-    if (!val || typeof val !== "object" || Array.isArray(val)) return 0;
-    const stamp = val._savedAt;
-    return typeof stamp === "number" && Number.isFinite(stamp) && stamp > 0 ? stamp : 0;
-  }
-  function createDefaultBackend() {
-    return {
-      get(key) {
-        let gmVal = null;
-        try {
-          if (typeof GM_getValue === "function") {
-            const val = GM_getValue(key, null);
-            if (val !== null && val !== void 0) gmVal = val;
-          }
-        } catch {
-        }
-        let lsVal = null;
-        try {
-          if (typeof window !== "undefined" && window.localStorage) {
-            const raw = window.localStorage.getItem(key);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (parsed !== null && parsed !== void 0) lsVal = parsed;
-            }
-          }
-        } catch {
-        }
-        if (gmVal !== null && lsVal !== null) {
-          return readSavedStamp(lsVal) > readSavedStamp(gmVal) ? lsVal : gmVal;
-        }
-        return gmVal ?? lsVal;
-      },
-      set(key, value) {
-        let payload = value;
-        if (value && typeof value === "object" && !Array.isArray(value)) {
-          lastConfigSavedAt = Math.max(Date.now(), lastConfigSavedAt + 1);
-          payload = { ...value, _savedAt: lastConfigSavedAt };
-        }
-        try {
-          if (typeof GM_setValue === "function") {
-            GM_setValue(key, payload);
-          }
-        } catch {
-        }
-        try {
-          if (typeof window !== "undefined" && window.localStorage) {
-            window.localStorage.setItem(key, JSON.stringify(payload));
-          }
-        } catch {
-        }
-      }
-    };
-  }
-  function loadConfigAndMigrateWallpaper(backend = createDefaultBackend()) {
-    const raw = backend.get(CONFIG_STORAGE_KEY);
-    const config = sanitizeConfig(raw);
-    let syncWallpaper = "";
-    try {
-      if (typeof GM_getValue === "function") {
-        const gmWall = GM_getValue(WALLPAPER_STORAGE_KEY, "");
-        syncWallpaper = sanitizeWallpaperDataUrl(gmWall);
-      }
-    } catch {
-    }
-    let migratedFromConfig = false;
-    const embedded = raw?.wallpaperDataUrl;
-    if (typeof embedded === "string" && embedded) {
-      const legacyWall = sanitizeWallpaperDataUrl(embedded);
-      if (!syncWallpaper && legacyWall) {
-        syncWallpaper = legacyWall;
-      }
-      migratedFromConfig = true;
-      if (syncWallpaper) {
-        const stripLegacy = () => {
-          const latest = backend.get(CONFIG_STORAGE_KEY);
-          if (!latest || latest.wallpaperDataUrl !== embedded) return;
-          const next = { ...latest };
-          delete next.wallpaperDataUrl;
-          backend.set(CONFIG_STORAGE_KEY, next);
-        };
-        let gmSaved = false;
-        try {
-          if (typeof GM_setValue === "function") {
-            GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
-            gmSaved = true;
-          }
-        } catch {
-        }
-        if (gmSaved) stripLegacy();
-        void idbSetWallpaper(syncWallpaper).then((saved) => {
-          if (saved && !gmSaved) stripLegacy();
-        });
-      }
-    }
-    return { config, syncWallpaper, migratedFromConfig };
-  }
-  function saveConfig(config, backend = createDefaultBackend()) {
-    const legacy = backend.get(CONFIG_STORAGE_KEY)?.wallpaperDataUrl;
-    const clean = sanitizeConfig(config);
-    backend.set(
-      CONFIG_STORAGE_KEY,
-      sanitizeWallpaperDataUrl(legacy) ? { ...clean, wallpaperDataUrl: legacy } : clean
-    );
-  }
-  async function loadWallpaperAsync() {
-    try {
-      if (typeof GM_getValue === "function") {
-        const gmWall = sanitizeWallpaperDataUrl(GM_getValue(WALLPAPER_STORAGE_KEY, ""));
-        if (gmWall) {
-          return gmWall;
-        }
-      }
-    } catch {
-    }
-    return sanitizeWallpaperDataUrl(await idbGetWallpaper());
-  }
-  async function saveWallpaper(dataUrl) {
-    const safeUrl = sanitizeWallpaperDataUrl(dataUrl);
-    let gmOk = false;
-    try {
-      if (typeof GM_setValue === "function") {
-        if (safeUrl) {
-          GM_setValue(WALLPAPER_STORAGE_KEY, safeUrl);
-        } else if (typeof GM_deleteValue === "function") {
-          GM_deleteValue(WALLPAPER_STORAGE_KEY);
-        } else {
-          GM_setValue(WALLPAPER_STORAGE_KEY, "");
-        }
-        gmOk = true;
-      }
-    } catch {
-      gmOk = false;
-    }
-    const idbOk = await idbSetWallpaper(safeUrl);
-    if (gmOk && idbOk) return { ok: true, via: "GM + IndexedDB" };
-    if (gmOk) return { ok: true, via: "GM_storage" };
-    if (idbOk) return { ok: true, via: "IndexedDB" };
-    return { ok: false, via: "none" };
-  }
-  function estimateDataUrlBytes(dataUrl) {
-    const commaIdx = dataUrl.indexOf(",");
-    if (commaIdx === -1) return dataUrl.length;
-    const padding = dataUrl.endsWith("==") ? 2 : dataUrl.endsWith("=") ? 1 : 0;
-    return Math.max(0, Math.floor((dataUrl.length - commaIdx - 1) * 3 / 4) - padding);
-  }
-  function cleanPresetName(rawName, fallback = "自定义壁纸") {
-    if (typeof rawName !== "string") return fallback;
-    const trimmed = rawName.replace(/\.[^.]{1,6}$/, "").trim();
-    if (!trimmed) return fallback;
-    return trimmed.slice(0, 36);
-  }
-  function sanitizeWallpaperLibrary(raw) {
-    const input = raw && typeof raw === "object" ? raw : {};
-    const rawPresets = Array.isArray(input.presets) ? input.presets : [];
-    const presets = [];
-    const seenIds = /* @__PURE__ */ new Set();
-    for (const item of rawPresets) {
-      if (presets.length >= MAX_WALLPAPER_PRESETS) break;
-      if (!item || typeof item !== "object") continue;
-      const rec = item;
-      const safeUrl = sanitizeWallpaperDataUrl(rec.dataUrl);
-      if (!safeUrl) continue;
-      const rawId = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `wp-${presets.length + 1}`;
-      if (seenIds.has(rawId)) continue;
-      seenIds.add(rawId);
-      const bytes = typeof rec.bytes === "number" && Number.isFinite(rec.bytes) && rec.bytes >= 0 ? Math.round(rec.bytes) : estimateDataUrlBytes(safeUrl);
-      const createdAt = typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now();
-      presets.push({
-        id: rawId,
-        name: cleanPresetName(rec.name, `壁纸 #${presets.length + 1}`),
-        dataUrl: safeUrl,
-        bytes,
-        createdAt
-      });
-    }
-    const activeId = typeof input.activeId === "string" && presets.some((p) => p.id === input.activeId) ? input.activeId : null;
-    const themeBindings = {};
-    if (input.themeBindings && typeof input.themeBindings === "object") {
-      for (const [k, v] of Object.entries(input.themeBindings)) {
-        if (Object.hasOwn(THEMES, k) && typeof v === "string" && presets.some((p) => p.id === v)) {
-          themeBindings[k] = v;
-        }
-      }
-    }
-    const auroraMode = typeof input.auroraMode === "boolean" ? input.auroraMode : activeId === null && presets.length > 0;
-    const lib = { presets, activeId, themeBindings, auroraMode };
-    const { updatedAt } = input;
-    if (typeof updatedAt === "number" && Number.isSafeInteger(updatedAt) && updatedAt >= 0) {
-      lib.updatedAt = updatedAt;
-    }
-    return lib;
-  }
-  function getActiveWallpaperUrl(lib) {
-    if (lib.auroraMode || !lib.activeId) return "";
-    return lib.presets.find((p) => p.id === lib.activeId)?.dataUrl ?? "";
-  }
-  function upsertWallpaperPreset(lib, input) {
-    const safeUrl = sanitizeWallpaperDataUrl(input.dataUrl);
-    if (!safeUrl) {
-      return { ok: false, reason: "invalid", library: lib };
-    }
-    const existing = lib.presets.find((p) => p.dataUrl === safeUrl);
-    if (existing) {
-      const nextName = input.name ? cleanPresetName(input.name, existing.name) : existing.name;
-      const updated = { ...existing, name: nextName };
-      const nextPresets = lib.presets.map((p) => p.id === existing.id ? updated : p);
-      return {
-        ok: true,
-        library: { ...lib, presets: nextPresets, activeId: existing.id, auroraMode: false },
-        preset: updated,
-        activeUrl: updated.dataUrl
-      };
-    }
-    if (lib.presets.length >= MAX_WALLPAPER_PRESETS) {
-      return { ok: false, reason: "full", library: lib };
-    }
-    const now = Date.now();
-    const id = `wp-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const preset = {
-      id,
-      name: cleanPresetName(input.name, `壁纸 #${lib.presets.length + 1}`),
-      dataUrl: safeUrl,
-      bytes: typeof input.bytes === "number" && Number.isFinite(input.bytes) && input.bytes >= 0 ? Math.round(input.bytes) : estimateDataUrlBytes(safeUrl),
-      createdAt: now
-    };
-    return {
-      ok: true,
-      library: {
-        ...lib,
-        presets: [preset, ...lib.presets],
-        activeId: preset.id,
-        auroraMode: false
-      },
-      preset,
-      activeUrl: preset.dataUrl
-    };
-  }
-  function selectWallpaperPreset(lib, id) {
-    if (id === null) {
-      return {
-        library: { ...lib, activeId: null, auroraMode: true },
-        activeUrl: ""
-      };
-    }
-    const match = lib.presets.find((p) => p.id === id);
-    if (!match) {
-      return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
-    }
-    return {
-      library: { ...lib, activeId: match.id, auroraMode: false },
-      activeUrl: match.dataUrl
-    };
-  }
-  function removeWallpaperPreset(lib, id) {
-    const nextPresets = lib.presets.filter((p) => p.id !== id);
-    const nextBindings = {};
-    for (const [k, v] of Object.entries(lib.themeBindings)) {
-      if (Object.hasOwn(THEMES, k) && v && v !== id) {
-        nextBindings[k] = v;
-      }
-    }
-    const removedActive = lib.activeId === id;
-    const nextActiveId = removedActive ? null : lib.activeId;
-    const nextLib = {
-      ...lib,
-      presets: nextPresets,
-      activeId: nextActiveId,
-      themeBindings: nextBindings,
-      auroraMode: removedActive || lib.auroraMode
-    };
-    return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
-  }
-  function bindWallpaperToTheme(lib, presetId, themeId, currentTheme) {
-    const presetExists = lib.presets.some((p) => p.id === presetId);
-    if (!presetExists) {
-      return { library: lib, activeUrl: getActiveWallpaperUrl(lib) };
-    }
-    const nextBindings = {};
-    for (const [k, v] of Object.entries(lib.themeBindings)) {
-      if (Object.hasOwn(THEMES, k) && v && v !== presetId && k !== themeId) {
-        nextBindings[k] = v;
-      }
-    }
-    if (themeId !== null && Object.hasOwn(THEMES, themeId)) {
-      nextBindings[themeId] = presetId;
-    }
-    const shouldActivateNow = Boolean(
-      currentTheme && Object.hasOwn(nextBindings, currentTheme) && nextBindings[currentTheme] === presetId
-    );
-    const nextLib = {
-      ...lib,
-      themeBindings: nextBindings,
-      activeId: shouldActivateNow ? presetId : lib.activeId,
-      auroraMode: shouldActivateNow ? false : lib.auroraMode
-    };
-    return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
-  }
-  function syncLibraryForTheme(lib, themeId, forceExitAurora = false) {
-    const nextAurora = forceExitAurora ? false : lib.auroraMode;
-    if (nextAurora) {
-      const nextLib2 = { ...lib, auroraMode: true };
-      return {
-        library: nextLib2,
-        activeUrl: "",
-        changed: nextAurora !== lib.auroraMode
-      };
-    }
-    const boundId = Object.hasOwn(lib.themeBindings, themeId) ? lib.themeBindings[themeId] : void 0;
-    if (boundId && lib.presets.some((p) => p.id === boundId)) {
-      const nextLib2 = {
-        ...lib,
-        activeId: boundId,
-        auroraMode: false
-      };
-      return {
-        library: nextLib2,
-        activeUrl: getActiveWallpaperUrl(nextLib2),
-        changed: nextLib2.activeId !== lib.activeId || nextLib2.auroraMode !== lib.auroraMode
-      };
-    }
-    const fallbackId = lib.activeId && lib.presets.some((p) => p.id === lib.activeId) ? lib.activeId : forceExitAurora && lib.presets.length > 0 ? lib.presets[0].id : null;
-    const nextLib = {
-      ...lib,
-      activeId: fallbackId,
-      auroraMode: false
-    };
-    return {
-      library: nextLib,
-      activeUrl: getActiveWallpaperUrl(nextLib),
-      changed: nextLib.activeId !== lib.activeId || nextLib.auroraMode !== lib.auroraMode
-    };
-  }
-  var lastGalleryUpdate = 0;
-  async function saveWallpaperLibrary(lib) {
-    const clean = sanitizeWallpaperLibrary(lib);
-    lastGalleryUpdate = Math.max(Date.now(), lastGalleryUpdate + 1, (clean.updatedAt ?? 0) + 1);
-    clean.updatedAt = lastGalleryUpdate;
-    const idbOk = await idbSetGallery(clean);
-    if (idbOk) {
-      try {
-        if (typeof GM_deleteValue === "function" && typeof GM_getValue === "function") {
-          const fallback = readGalleryRecord(GM_getValue(GALLERY_STORAGE_KEY, null));
-          if (fallback && (fallback.updatedAt ?? 0) <= clean.updatedAt) {
-            GM_deleteValue(GALLERY_STORAGE_KEY);
-          }
-        }
-      } catch {
-      }
-      return { ok: true, via: "IndexedDB" };
-    }
-    try {
-      if (typeof GM_setValue === "function") {
-        GM_setValue(GALLERY_STORAGE_KEY, clean);
-        return { ok: true, via: "GM_storage" };
-      }
-    } catch {
-    }
-    return { ok: false, via: "none" };
-  }
-  function readGalleryRecord(raw) {
-    if (!raw || typeof raw !== "object" || !Object.hasOwn(raw, "presets")) return null;
-    const { presets } = raw;
-    if (!Array.isArray(presets)) return null;
-    const lib = sanitizeWallpaperLibrary(raw);
-    return presets.length > 0 && !lib.presets.length ? null : lib;
-  }
-  async function loadWallpaperLibrary(currentActiveUrl = "") {
-    const idb = readGalleryRecord(await idbGetGallery());
-    let gm = null;
-    try {
-      if (typeof GM_getValue === "function") {
-        gm = readGalleryRecord(GM_getValue(GALLERY_STORAGE_KEY, null));
-      }
-    } catch {
-    }
-    const latest = gm && (!idb || (gm.updatedAt ?? 0) > (idb.updatedAt ?? 0)) ? gm : idb;
-    const lib = latest ?? sanitizeWallpaperLibrary(null);
-    if (lib.presets.length || lib.auroraMode || lib.updatedAt) return lib;
-    const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
-    if (safeCurrent) {
-      const added = upsertWallpaperPreset(lib, { name: "当前壁纸", dataUrl: safeCurrent });
-      if (added.ok) {
-        await saveWallpaperLibrary(added.library);
-        return added.library;
-      }
-    }
-    return lib;
-  }
-
   // src/styles/color.ts
   function scaleCssAlpha(cssValue, opacityPercent) {
     const factor = Math.max(0, Math.min(100, opacityPercent)) / 100;
@@ -2855,26 +2941,25 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/styles/builder.ts
-  function buildWallpaperBackdrop(safeWallpaperUrl, theme, dimAlpha, fixedAttachment) {
-    const baseLayer = fixedAttachment ? `url("${safeWallpaperUrl}") center / cover no-repeat fixed` : `url("${safeWallpaperUrl}") center / cover no-repeat`;
+  function buildWallpaperBackdrop(baseLayer, theme, dimAlpha) {
     if (dimAlpha <= 0) {
       return baseLayer;
     }
-    const accentAlpha = Math.round(Math.min(0.38, dimAlpha * 0.44) * 1e3) / 1e3;
-    const secondaryAlpha = Math.round(Math.min(0.36, dimAlpha * 0.42) * 1e3) / 1e3;
-    const centerAlpha = Math.round(dimAlpha * 0.08 * 1e3) / 1e3;
+    const accentAlpha = Math.round(Math.min(0.38, dimAlpha * 0.422) * 1e3) / 1e3;
+    const secondaryAlpha = Math.round(Math.min(0.36, dimAlpha * 0.4) * 1e3) / 1e3;
+    const centerAlpha = Math.round((0.08 * dimAlpha + 0.12 * dimAlpha * dimAlpha) * 1e3) / 1e3;
     const midAlpha = Math.round(dimAlpha * 0.54 * 1e3) / 1e3;
-    const edgeAlpha = Math.min(0.94, Math.round(dimAlpha * 1.15 * 1e3) / 1e3);
+    const edgeAlpha = Math.round(Math.min(0.88, 1.18 * dimAlpha - 0.22 * dimAlpha * dimAlpha) * 1e3) / 1e3;
     return [
       `radial-gradient(38% 36% at 0% 0%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
       `radial-gradient(38% 36% at 100% 0%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
       `radial-gradient(38% 36% at 0% 100%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
       `radial-gradient(38% 36% at 100% 100%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
-      `radial-gradient(ellipse 58% 54% at 50% 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
+      `radial-gradient(ellipse 58% 54% at var(--ga-spot-x, 50%) 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
       baseLayer
     ].join(", ");
   }
-  function buildBackdropRules(cfg, t, wallpaperDataUrl, fixedAttachment) {
+  function buildBackdropRules(cfg, t, wallpaperDataUrl, mode) {
     const dimAlpha = clamp(
       numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
       CONFIG_LIMITS.wallpaperDim.min,
@@ -2882,17 +2967,40 @@ ${CINEMA_EXTRA_RULES}`;
     ) / 100;
     const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
     const hasWallpaper = Boolean(safeWallpaperUrl);
-    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, fixedAttachment) : t.backdrop;
+    const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.82) : "transparent";
+    if (hasWallpaper && mode === "external") {
+      const image = buildWallpaperBackdrop("var(--ga-wall-image, none)", t, dimAlpha);
+      return {
+        readingBase,
+        rules: `background-image: ${image} !important;
+      background-position: center !important;
+      background-size: cover !important;
+      background-repeat: no-repeat !important;`
+      };
+    }
+    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(
+      `url("${safeWallpaperUrl}") center / cover no-repeat${mode === "fixed" ? " fixed" : ""}`,
+      t,
+      dimAlpha
+    ) : t.backdrop;
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
-    return `background: ${backdropRule} !important;
-      ${backdropSizeRule}`;
+    return { readingBase, rules: `background: ${backdropRule} !important;
+      ${backdropSizeRule}` };
   }
-  function buildWallpaperCss(cfg, wallpaperDataUrl = "") {
+  function buildWallpaperCss(cfg, wallpaperDataUrl = "", options) {
     if (!cfg.enabled) {
-      return `#${BG_LAYER_ID} { display: none !important; }`;
+      return `:root { --ga-reading-base: transparent; }
+    #${BG_LAYER_ID} { display: none !important; }`;
     }
     const t = getThemePreset(cfg.theme);
+    const { rules, readingBase } = buildBackdropRules(
+      cfg,
+      t,
+      wallpaperDataUrl,
+      options?.externalImageVar ? "external" : "inline"
+    );
     return `
+    :root { --ga-reading-base: ${readingBase}; }
     #${BG_LAYER_ID} {
       display: block !important;
       position: fixed !important;
@@ -2901,7 +3009,7 @@ ${CINEMA_EXTRA_RULES}`;
       pointer-events: none !important;
       contain: layout paint style !important;
       transform: translateZ(0) !important;
-      ${buildBackdropRules(cfg, t, wallpaperDataUrl, false)}
+      ${rules}
       background-color: ${t.bg} !important;
     }
   `;
@@ -3208,6 +3316,7 @@ ${CINEMA_EXTRA_RULES}`;
   function buildThemeCss(cfg, wallpaperDataUrl = "", options) {
     if (!cfg.enabled) {
       return `
+      ${options?.externalWallpaperLayer ? "" : ":root { --ga-reading-base: transparent; }"}
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
     `;
     }
@@ -3253,7 +3362,7 @@ ${CINEMA_EXTRA_RULES}`;
     const userBubble = scaleCssAlpha(t.userBubble, cardOpacity);
     const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
     const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
-    const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
+    const backdrop = options?.externalWallpaperLayer ? null : buildBackdropRules(cfg, t, wallpaperDataUrl, "fixed");
     const { step, max } = CONFIG_LIMITS.blurPx;
     const strength = Math.max(0, blur - step) / (max - step);
     const glassFilter = (minPx, maxPx) => {
@@ -3309,6 +3418,7 @@ ${CINEMA_EXTRA_RULES}`;
       --ga-surface-elevated: ${surfaceElevated};
       --ga-user-bubble: ${userBubble};
       --ga-model-card: ${modelCard};
+      ${backdrop ? `--ga-reading-base: ${backdrop.readingBase};` : ""}
       --ga-border: ${t.border};
       --ga-border-hover: ${t.borderHover};
       --ga-border-glow: ${t.borderGlow};
@@ -3329,7 +3439,7 @@ ${CINEMA_EXTRA_RULES}`;
     }
 
     /* 1. 全局背景与渲染质感 */
-    ${useExternalBackdrop ? `
+    ${!backdrop ? `
     html {
       color-scheme: dark !important;
       background: var(--ga-bg) !important;
@@ -3349,7 +3459,7 @@ ${CINEMA_EXTRA_RULES}`;
     }` : `
     html, body {
       color-scheme: dark !important;
-      ${buildBackdropRules(cfg, t, wallpaperDataUrl, true)}
+      ${backdrop.rules}
       background-attachment: fixed !important;
       background-color: var(--ga-bg) !important;
       color: var(--ga-text) !important;
@@ -3418,7 +3528,7 @@ ${CINEMA_EXTRA_RULES}`;
     user-query .user-query-bubble-with-background,
     .user-query-bubble-with-background,
     user-query .query-content:not(:has(.user-query-bubble-with-background)) {
-      background: var(--ga-user-bubble) !important;
+      background: var(--ga-user-bubble), var(--ga-reading-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -3440,7 +3550,7 @@ ${CINEMA_EXTRA_RULES}`;
     generative-ui-response:not(model-response *),
     .response-container:not(model-response *):not(generative-ui-response *) {
       background-color: transparent !important;
-      background: ${cardSheen}, var(--ga-model-card) !important;
+      background: ${cardSheen}, linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -3902,6 +4012,8 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .close-btn:hover { background: ${btnHover}; color: ${text}; }
     .row { display: flex; flex-direction: column; gap: 6px; }
+    .row.is-disabled { opacity: 0.75; }
+    .row.is-disabled input:disabled { cursor: not-allowed; }
     .row-inline {
       display: flex;
       align-items: center;
@@ -4576,7 +4688,7 @@ ${CINEMA_EXTRA_RULES}`;
         range.value = String(current);
         valSpan.textContent = `${current}${unit}`;
       };
-      return { row, sync };
+      return { row, range, sync };
     }
     function makeCheckbox(labelText, getChecked, onChange) {
       const checkbox = el("input", { id: `toggle-${++controlId}`, type: "checkbox" });
@@ -4591,7 +4703,7 @@ ${CINEMA_EXTRA_RULES}`;
       const sync = () => {
         checkbox.checked = getChecked();
       };
-      return { row, sync };
+      return { row, checkbox, sync };
     }
     function mount() {
       if (!document.body || document.getElementById(UI_HOST_ID)) return;
@@ -4630,6 +4742,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().enabled,
         (checked) => {
           deps.updateConfig({ enabled: checked });
+          syncWallpaperControls();
           refreshTheme();
         }
       );
@@ -4751,6 +4864,7 @@ ${CINEMA_EXTRA_RULES}`;
         if (galleryBusy || deps.getConfig().theme === theme) return;
         deps.updateConfig({ theme });
         syncThemeButtonsUI(theme);
+        syncWallpaperControls();
         refreshTheme();
       };
       for (const [key, item] of Object.entries(THEMES)) {
@@ -4813,7 +4927,7 @@ ${CINEMA_EXTRA_RULES}`;
         (v, defer) => deps.updateConfig({ fontSize: v }, { deferSave: defer })
       );
       const dimSlider = makeSlider(
-        "壁纸融色暗角",
+        "壁纸暗角与主题光晕",
         CONFIG_LIMITS.wallpaperDim.min,
         CONFIG_LIMITS.wallpaperDim.max,
         CONFIG_LIMITS.wallpaperDim.step,
@@ -4821,6 +4935,30 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().wallpaperDim,
         (v, defer) => deps.updateConfig({ wallpaperDim: v }, { deferSave: defer })
       );
+      const dimHint = el("div", { class: "hint", id: "wallpaper-dim-hint" });
+      dimSlider.range.setAttribute("aria-describedby", dimHint.id);
+      dimSlider.row.appendChild(dimHint);
+      const readingGuard = makeCheckbox(
+        "亮色壁纸阅读保护",
+        () => deps.getConfig().wallpaperReadingGuard,
+        (checked) => deps.updateConfig({ wallpaperReadingGuard: checked })
+      );
+      const guardHint = el("div", { class: "hint", id: "wallpaper-guard-hint" }, [
+        "开启后在壁纸上方为消息卡片与气泡垫入深色护眼底衬，防止浅色壁纸影响阅读对比度。"
+      ]);
+      readingGuard.checkbox.setAttribute("aria-describedby", guardHint.id);
+      const guardRow = el("div", { class: "row" }, [readingGuard.row, guardHint]);
+      const syncWallpaperControls = () => {
+        const { enabled } = deps.getConfig();
+        const active = enabled && !deps.getWallpaperLibrary().auroraMode && Boolean(deps.getWallpaper());
+        dimSlider.sync();
+        readingGuard.sync();
+        dimSlider.range.disabled = !active;
+        readingGuard.checkbox.disabled = !active;
+        dimSlider.row.classList.toggle("is-disabled", !active);
+        guardRow.classList.toggle("is-disabled", !active);
+        dimHint.textContent = !enabled ? "启用界面美化后生效" : active ? "调节边缘暗化与四角主题光晕，0% 关闭" : "仅对自定义壁纸生效，当前使用极光背景";
+      };
       const statusEl = el("div", { class: "status" }, [getActiveWallpaperLabel()]);
       statusElRef = statusEl;
       const galleryStatusEl = el("div", { class: "status" }, [
@@ -4898,6 +5036,7 @@ ${CINEMA_EXTRA_RULES}`;
       };
       const refreshGallery = () => {
         syncGalleryControls();
+        syncWallpaperControls();
         const lib = deps.getWallpaperLibrary();
         const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
         presetWallBtn.textContent = lib.presets.length > 0 ? `预设壁纸 (${lib.presets.length})` : "预设壁纸";
@@ -5138,7 +5277,6 @@ ${CINEMA_EXTRA_RULES}`;
         blurSlider.sync();
         opacitySlider.sync();
         fontSlider.sync();
-        dimSlider.sync();
         refreshTypoRef?.();
       };
       syncAllControlsRef = syncAllControls;
@@ -5497,7 +5635,8 @@ ${CINEMA_EXTRA_RULES}`;
             el("div", { class: "btn-row" }, [presetWallBtn, auroraBgBtn, fileInput]),
             statusEl
           ]),
-          dimSlider.row
+          dimSlider.row,
+          guardRow
         ]),
         layout: el("div", { class: "tab-panel" }, [
           widthSlider.row,
@@ -6150,9 +6289,16 @@ ${CINEMA_EXTRA_RULES}`;
     });
     const isPerformanceMode = () => config.performanceMode;
     const power = createPowerSaveController({ isPerformanceMode });
+    const syncSpotlight = createWallpaperSpotlightSync();
+    const syncBackground = () => {
+      const bg = ensureBackgroundLayer(config.enabled);
+      if (bg) syncBackgroundWallpaperImage(bg, wallpaperDataUrl);
+      const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
+      syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
+    };
     const applyWallpaperLayer = () => {
-      ensureBackgroundLayer(config.enabled);
-      injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl));
+      syncBackground();
+      injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl, { externalImageVar: true }));
     };
     const applyStyleOnly = () => {
       injectStyle(buildThemeCss(config, "", { externalWallpaperLayer: true }));
@@ -6166,10 +6312,12 @@ ${CINEMA_EXTRA_RULES}`;
       toc.refresh();
     };
     const applyTheme = (opts) => {
+      if (opts?.styleDirty !== false) {
+        applyStyleOnly();
+      }
       if (opts?.wallpaperDirty !== false) {
         applyWallpaperLayer();
       }
-      applyStyleOnly();
       if (opts?.domDirty !== false) {
         applyDomState();
       }
@@ -6205,7 +6353,7 @@ ${CINEMA_EXTRA_RULES}`;
     const persistLibraryChange = async (nextLib, nextUrl) => {
       galleryState = nextLib;
       wallpaperDataUrl = nextUrl;
-      applyTheme({ wallpaperDirty: true, domDirty: false });
+      applyWallpaperLayer();
       const [, libRes] = await Promise.all([
         saveWallpaper(nextUrl),
         saveWallpaperLibrary(nextLib)
@@ -6225,13 +6373,19 @@ ${CINEMA_EXTRA_RULES}`;
           void saveWallpaperLibrary(synced.library);
         }
       }
-      const wallpaperDirty = config.enabled !== prev.enabled || themeChanged || config.wallpaperDim !== prev.wallpaperDim;
+      const wallpaperDirty = config.enabled !== prev.enabled || themeChanged || config.wallpaperDim !== prev.wallpaperDim || config.wallpaperReadingGuard !== prev.wallpaperReadingGuard;
+      const styleDirty = Object.keys(patch).some(
+        (key) => key !== "wallpaperDim" && key !== "wallpaperReadingGuard" && key !== "autoSwitch" && config[key] !== prev[key]
+      );
       const domDirty = config.enabled !== prev.enabled || themeChanged || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo || config.streamingGlow !== prev.streamingGlow || config.rainbowText !== prev.rainbowText || config.miniToc !== prev.miniToc || config.fabTopPct !== prev.fabTopPct || config.performanceMode !== prev.performanceMode;
       saveCurrentConfig(deferSave);
       if (config.enabled !== prev.enabled || config.typingFx !== prev.typingFx || config.mouseTrail !== prev.mouseTrail || config.streamingGlow !== prev.streamingGlow) {
         syncEnabledEffects?.();
       }
-      applyTheme({ wallpaperDirty, domDirty });
+      applyTheme({ wallpaperDirty, styleDirty, domDirty });
+      if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
+        syncBackground();
+      }
       if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
         panel.refreshTheme();
       }
@@ -6315,7 +6469,7 @@ ${CINEMA_EXTRA_RULES}`;
         if (legacyUrl) {
           seedUrl = legacyUrl;
           wallpaperDataUrl = legacyUrl;
-          applyTheme({ wallpaperDirty: true, domDirty: false });
+          applyWallpaperLayer();
         }
       }
       const loadedLib = await loadWallpaperLibrary(seedUrl);
@@ -6328,7 +6482,7 @@ ${CINEMA_EXTRA_RULES}`;
       if (synced.activeUrl !== wallpaperDataUrl) {
         wallpaperDataUrl = synced.activeUrl;
         void saveWallpaper(synced.activeUrl);
-        applyTheme({ wallpaperDirty: true, domDirty: false });
+        applyWallpaperLayer();
       }
       panel.refreshWallpaperStatus();
     };
@@ -6340,7 +6494,7 @@ ${CINEMA_EXTRA_RULES}`;
         applyStyleOnly();
       },
       () => {
-        ensureBackgroundLayer(config.enabled);
+        syncBackground();
         panel.mount();
         toc.mount();
       }

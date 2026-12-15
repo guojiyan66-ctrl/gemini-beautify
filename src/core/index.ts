@@ -1,5 +1,7 @@
 export {
+  createWallpaperSpotlightSync,
   ensureBackgroundLayer,
+  syncBackgroundWallpaperImage,
   injectStyle,
   injectWallpaperStyle,
   observeDomIntegrity,

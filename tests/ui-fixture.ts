@@ -5,7 +5,16 @@ import { stubGlobal } from './test-globals';
 export class TestElement {
   id = '';
   className = '';
-  style = {};
+  private properties = new Map<string, string>();
+  style = {
+    display: '',
+    setProperty: (name: string, value: string) => { this.properties.set(name, value); },
+    getPropertyValue: (name: string) => this.properties.get(name) ?? '',
+    removeProperty: (name: string) => {
+      if (name === 'display') this.style.display = '';
+      this.properties.delete(name);
+    },
+  };
   attrs = new Map<string, string>();
   children: TestElement[] = [];
   parentElement?: TestElement;
@@ -13,6 +22,8 @@ export class TestElement {
   isConnected = true;
   scrolls = 0;
   inert = false;
+  checked = false;
+  disabled = false;
   value = '';
   files: File[] = [];
   listeners = new Map<string, Array<(event: unknown) => unknown>>();
@@ -23,6 +34,11 @@ export class TestElement {
     },
     remove: (name: string) => {
       this.className = this.className.split(' ').filter(c => c !== name).join(' ');
+    },
+    toggle: (name: string, force = !this.classList.contains(name)): boolean => {
+      if (force) this.classList.add(name);
+      else this.classList.remove(name);
+      return force;
     },
   };
 
@@ -71,7 +87,7 @@ export class TestElement {
     for (const callback of callbacks) result = callback(event);
     return result;
   }
-  getBoundingClientRect() { return { top: 20 }; }
+  getBoundingClientRect() { return { top: 20, left: 0, width: 0 }; }
   scrollIntoView() { this.scrolls++; }
 }
 
@@ -90,6 +106,7 @@ export function setup(t: TestContext) {
   doc.append(body);
   stubGlobal(t, 'document', doc);
   const win = Object.assign(new TestElement('window'), {
+    innerWidth: 1000,
     location: { href: '', pathname: '' },
     setTimeout(cb: () => void, ms: number) { timers.set(ms, cb); return ms; },
     clearTimeout(id: number) { timers.delete(id); },

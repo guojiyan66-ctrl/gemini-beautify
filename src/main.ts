@@ -1,6 +1,7 @@
 import { CONFIG_LIMITS } from './constants';
 import {
   createPowerSaveController,
+  createWallpaperSpotlightSync,
   ensureBackgroundLayer,
   injectStyle,
   injectWallpaperStyle,
@@ -9,6 +10,7 @@ import {
   observeStreamingState,
   startTypingFxEngine,
   syncActiveConversationTag,
+  syncBackgroundWallpaperImage,
   syncCleanUiVisibility,
   syncStreamingTag,
 } from './core';
@@ -55,10 +57,18 @@ function bootstrap(): void {
   });
   const isPerformanceMode = () => config.performanceMode;
   const power = createPowerSaveController({ isPerformanceMode });
+  const syncSpotlight = createWallpaperSpotlightSync();
+
+  const syncBackground = (): void => {
+    const bg = ensureBackgroundLayer(config.enabled);
+    if (bg) syncBackgroundWallpaperImage(bg, wallpaperDataUrl);
+    const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
+    syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
+  };
 
   const applyWallpaperLayer = (): void => {
-    ensureBackgroundLayer(config.enabled);
-    injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl));
+    syncBackground();
+    injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl, { externalImageVar: true }));
   };
 
   const applyStyleOnly = (): void => {
@@ -74,11 +84,17 @@ function bootstrap(): void {
     toc.refresh();
   };
 
-  const applyTheme = (opts?: { wallpaperDirty?: boolean; domDirty?: boolean }): void => {
+  const applyTheme = (opts?: {
+    wallpaperDirty?: boolean;
+    styleDirty?: boolean;
+    domDirty?: boolean;
+  }): void => {
+    if (opts?.styleDirty !== false) {
+      applyStyleOnly();
+    }
     if (opts?.wallpaperDirty !== false) {
       applyWallpaperLayer();
     }
-    applyStyleOnly();
     if (opts?.domDirty !== false) {
       applyDomState();
     }
@@ -124,7 +140,7 @@ function bootstrap(): void {
   ): Promise<{ ok: boolean; via: string }> => {
     galleryState = nextLib;
     wallpaperDataUrl = nextUrl;
-    applyTheme({ wallpaperDirty: true, domDirty: false });
+    applyWallpaperLayer();
     const [, libRes] = await Promise.all([
       saveWallpaper(nextUrl),
       saveWallpaperLibrary(nextLib),
@@ -154,7 +170,16 @@ function bootstrap(): void {
     const wallpaperDirty =
       config.enabled !== prev.enabled ||
       themeChanged ||
-      config.wallpaperDim !== prev.wallpaperDim;
+      config.wallpaperDim !== prev.wallpaperDim ||
+      config.wallpaperReadingGuard !== prev.wallpaperReadingGuard;
+
+    const styleDirty = (Object.keys(patch) as Array<keyof BeautifyConfig>).some(
+      (key) =>
+        key !== 'wallpaperDim' &&
+        key !== 'wallpaperReadingGuard' &&
+        key !== 'autoSwitch' &&
+        config[key] !== prev[key]
+    );
 
     const domDirty =
       config.enabled !== prev.enabled ||
@@ -177,7 +202,10 @@ function bootstrap(): void {
       syncEnabledEffects?.();
     }
 
-    applyTheme({ wallpaperDirty, domDirty });
+    applyTheme({ wallpaperDirty, styleDirty, domDirty });
+    if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
+      syncBackground();
+    }
     if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
       panel.refreshTheme();
     }
@@ -274,7 +302,7 @@ function bootstrap(): void {
       if (legacyUrl) {
         seedUrl = legacyUrl;
         wallpaperDataUrl = legacyUrl;
-        applyTheme({ wallpaperDirty: true, domDirty: false });
+        applyWallpaperLayer();
       }
     }
     const loadedLib = await loadWallpaperLibrary(seedUrl);
@@ -288,7 +316,7 @@ function bootstrap(): void {
     if (synced.activeUrl !== wallpaperDataUrl) {
       wallpaperDataUrl = synced.activeUrl;
       void saveWallpaper(synced.activeUrl);
-      applyTheme({ wallpaperDirty: true, domDirty: false });
+      applyWallpaperLayer();
     }
     panel.refreshWallpaperStatus();
   };
@@ -301,7 +329,7 @@ function bootstrap(): void {
       applyStyleOnly();
     },
     () => {
-      ensureBackgroundLayer(config.enabled);
+      syncBackground();
       panel.mount();
       toc.mount();
     }

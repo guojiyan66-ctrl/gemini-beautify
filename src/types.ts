@@ -79,6 +79,7 @@ export interface BeautifyConfig {
   mouseTrail: boolean;
   fxPalette: FxPalette;
   wallpaperDim: number;
+  wallpaperReadingGuard: boolean;
   autoSwitch: AutoSwitchConfig;
 }
 

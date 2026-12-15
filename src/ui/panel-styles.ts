@@ -151,6 +151,8 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
     }
     .close-btn:hover { background: ${btnHover}; color: ${text}; }
     .row { display: flex; flex-direction: column; gap: 6px; }
+    .row.is-disabled { opacity: 0.75; }
+    .row.is-disabled input:disabled { cursor: not-allowed; }
     .row-inline {
       display: flex;
       align-items: center;

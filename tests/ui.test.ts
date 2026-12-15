@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import {
-  DEFAULT_CONFIG, GALLERY_STORAGE_KEY, TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID, WALLPAPER_STORAGE_KEY,
+  BG_LAYER_ID, DEFAULT_CONFIG, GALLERY_STORAGE_KEY, STYLE_ELEMENT_ID, TOC_FLASH_ATTR, TOC_HOST_ID,
+  UI_HOST_ID, WALLPAPER_STORAGE_KEY, WALLPAPER_STYLE_ID,
 } from '../src/constants';
+import { createWallpaperSpotlightSync, syncBackgroundWallpaperImage } from '../src/core/injector';
 import { createTocController, extractConversationOutline } from '../src/ui/toc';
 import { setup, TestElement } from './ui-fixture';
 import { stubGlobal } from './test-globals';
@@ -15,6 +17,117 @@ function makeTurn() {
   response.append(heading);
   return { query, heading, response };
 }
+
+it('caches only sanitized images and initializes a replacement background independently', (t) => {
+  const url = 'data:image/webp;base64,AAAA';
+  for (const bg of [new TestElement('div'), new TestElement('div')]) {
+    const writes = t.mock.method(bg.style, 'setProperty');
+    const sync = (value: string) => syncBackgroundWallpaperImage(bg as unknown as HTMLElement, value);
+    sync(url);
+    sync('  ' + url + ' ');
+    sync(url);
+    assert.equal(bg.style.getPropertyValue('--ga-wall-image'), 'url("' + url + '")');
+    sync('data:image/png;base64,BAD")');
+    sync('');
+    assert.equal(bg.style.getPropertyValue('--ga-wall-image'), 'none');
+    assert.equal(writes.mock.callCount(), 2);
+  }
+});
+
+it('tracks the reading column on resize and skips hidden, centered and inactive measurements', (t) => {
+  const { body, doc, win } = setup(t);
+  const bg = new TestElement('div');
+  const chat = new TestElement('chat-window');
+  const column = new TestElement('main');
+  column.className = 'conversation-container';
+  chat.append(column);
+  body.append(bg, chat);
+  let rect = { top: 0, left: 333.6, width: 500 };
+  const reads = t.mock.method(column, 'getBoundingClientRect', () => rect);
+  const writes = t.mock.method(bg.style, 'setProperty');
+  const targets = new Set<TestElement>();
+  let resize!: () => void;
+  stubGlobal(t, 'ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback; }
+    observe(target: TestElement) { targets.add(target); }
+    disconnect() { targets.clear(); }
+  });
+  const sync = createWallpaperSpotlightSync();
+  const update = (mode: 'off' | 'pure' | 'cinema' | null, width = 940) =>
+    sync(bg as unknown as HTMLElement, mode, width);
+  const spot = () => bg.style.getPropertyValue('--ga-spot-x');
+  update('off');
+  assert.ok(targets.has(body) && targets.has(column));
+  assert.equal(spot(), '58.4%');
+  update('off');
+  assert.equal(reads.mock.callCount(), 1);
+  resize();
+  assert.equal(writes.mock.callCount(), 1);
+  rect.left = 600;
+  win.fire('resize');
+  assert.equal(spot(), '65%');
+  rect.left = 0;
+  resize();
+  assert.equal(spot(), '35%');
+  rect.width = 0;
+  resize();
+  assert.equal(spot(), '50%');
+  rect.width = 800;
+  update('off', 800);
+  assert.equal(spot(), '40%');
+  const count = reads.mock.callCount();
+  update('pure');
+  assert.equal(spot(), '50%');
+  update('cinema');
+  doc.hidden = true;
+  update('off');
+  win.fire('resize');
+  assert.equal(reads.mock.callCount(), count);
+  doc.hidden = false;
+  doc.fire('visibilitychange');
+  assert.equal(spot(), '40%');
+  update(null);
+  win.fire('resize');
+  assert.equal(targets.size, 0);
+  assert.equal(reads.mock.callCount(), count + 1);
+});
+
+it('coalesces resizes and picks up a late reading column without ResizeObserver', (t) => {
+  const { body, win } = setup(t);
+  const bg = new TestElement('div');
+  const shell = new TestElement('chat-window');
+  body.append(bg, shell);
+  const frames: Array<() => void> = [];
+  Object.assign(win, { requestAnimationFrame: (frame: () => void) => frames.push(frame) });
+  stubGlobal(t, 'ResizeObserver', undefined);
+  stubGlobal(t, 'Element', TestElement);
+  let mounted!: (records: { addedNodes: TestElement[] }[]) => void;
+  stubGlobal(t, 'MutationObserver', class {
+    constructor(callback: typeof mounted) { mounted = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  const sync = createWallpaperSpotlightSync();
+  sync(bg as unknown as HTMLElement, 'off', 940);
+  frames.shift()!();
+  assert.equal(bg.style.getPropertyValue('--ga-spot-x'), '50%');
+
+  const column = new TestElement('main');
+  column.className = 'conversation-container';
+  column.getBoundingClientRect = () => ({ top: 0, left: 200, width: 800 });
+  shell.append(column);
+  mounted([{ addedNodes: [column] }]);
+  assert.equal(frames.length, 1);
+  win.fire('resize');
+  win.fire('resize');
+  assert.equal(frames.length, 1);
+  frames.shift()!();
+  assert.equal(bg.style.getPropertyValue('--ga-spot-x'), '60%');
+  win.innerWidth = 0;
+  win.fire('resize');
+  frames.shift()!();
+  assert.equal(bg.style.getPropertyValue('--ga-spot-x'), '50%');
+});
 
 it('pairs only the next response and deduplicates both nesting orders', () => {
   const root = new TestElement('main');
@@ -72,10 +185,10 @@ it('resolves live turns and headings across identical replacements, remounts and
 });
 
 it('defers theme sync until hydration, reports failed gallery saves and refreshes partial uploads', async (t) => {
-  const { shadow, win } = setup(t);
+  const { shadow, win, doc } = setup(t);
   stubGlobal(t, 'setTimeout', () => 0);
   const a = 'data:image/gif;base64,AAAA';
-  const b = 'data:image/gif;base64,BBBB';
+  const b = 'data:image/gif;base64,' + 'B'.repeat(2 ** 21);
   const gallery = {
     presets: [{ id: 'a', dataUrl: a }, { id: 'b', dataUrl: b }],
     activeId: 'a', themeBindings: { 'cyber-grid': 'b' },
@@ -91,16 +204,68 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   stubGlobal(t, 'indexedDB', { open: () => request });
   await import('../src/main');
   const ui = shadow(UI_HOST_ID);
+  const bg = doc.getElementById(BG_LAYER_ID)!;
+  const wall = doc.getElementById(WALLPAPER_STYLE_ID)!;
+  const writes = t.mock.method(bg.style, 'setProperty');
+  const imageWrites = () => writes.mock.calls.filter(call => call.arguments[0] === '--ga-wall-image').length;
+  const control = (label: string) => {
+    const id = ui.querySelectorAll('label').find(el => el.textContent === label)!.getAttribute('for');
+    return ui.querySelectorAll('input').find(el => el.id === id)!;
+  };
+  const dim = control('壁纸暗角与主题光晕');
+  const guard = control('亮色壁纸阅读保护');
+  const master = control('启用界面美化');
+  const hint = (input: TestElement) =>
+    ui.querySelectorAll('.hint').find(el => el.id === input.getAttribute('aria-describedby'))!.textContent;
+  const checkControls = (disabled: boolean, message: string) => {
+    for (const input of [dim, guard]) {
+      assert.equal(input.disabled, disabled);
+      assert.equal(input.closest('.row')!.classList.contains('is-disabled'), disabled);
+    }
+    assert.equal(hint(dim), message);
+    assert.equal(dim.closest('.row')!.querySelector('.val').textContent, '85%');
+    assert.equal(guard.checked, true);
+  };
   const themes = ui.querySelectorAll('.theme-btn');
   themes[1].fire();
   themes.find(btn => btn.textContent.includes('Cyberpunk'))!.fire();
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), a);
   assert.equal(gm.get(GALLERY_STORAGE_KEY), gallery);
+  assert.equal(imageWrites(), 0);
   Reflect.deleteProperty(globalThis, 'indexedDB');
   request.onerror!();
   await setImmediate();
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), b);
   assert.equal((gm.get(GALLERY_STORAGE_KEY) as typeof gallery).activeId, 'b');
+  assert.equal(imageWrites(), 1);
+  assert.ok(bg.style.getPropertyValue('--ga-wall-image') === 'url("' + b + '")');
+
+  await t.test('updates only overlay CSS for dim and guard and retains both while disabled', (sub) => {
+    const lookups = sub.mock.method(doc, 'getElementById');
+    const before = wall.textContent;
+    dim.value = '85';
+    dim.fire('input');
+    dim.fire('change');
+    assert.notEqual(wall.textContent, before);
+    assert.match(wall.textContent, /--ga-reading-base: transparent/);
+    guard.checked = true;
+    guard.fire('change');
+    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.82\)/);
+    assert.match(wall.textContent, /var\(--ga-wall-image, none\)/);
+    assert.doesNotMatch(wall.textContent, /data:image/);
+    assert.ok(!lookups.mock.calls.some(call => call.arguments[0] === STYLE_ELEMENT_ID));
+    assert.match(hint(guard), /深色护眼底衬/);
+    checkControls(false, '调节边缘暗化与四角主题光晕，0% 关闭');
+    master.checked = false;
+    master.fire('change');
+    checkControls(true, '启用界面美化后生效');
+    assert.match(wall.textContent, /--ga-reading-base: transparent/);
+    master.checked = true;
+    master.fire('change');
+    checkControls(false, '调节边缘暗化与四角主题光晕，0% 关闭');
+    assert.equal(imageWrites(), 1);
+    assert.ok(lookups.mock.calls.some(call => call.arguments[0] === STYLE_ELEMENT_ID));
+  });
 
   const openGallery = () => ui.querySelectorAll('button').find(btn => btn.textContent.startsWith('预设壁纸'))!.fire();
   assert.equal(ui.querySelectorAll('.gallery-card').length, 0);
@@ -163,10 +328,14 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   ui.querySelectorAll('button').find(btn => btn.textContent === '极光背景')!.fire();
   await setImmediate();
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), '');
+  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), 'none');
+  checkControls(true, '仅对自定义壁纸生效，当前使用极光背景');
+  assert.match(wall.textContent, /--ga-reading-base: transparent/);
   assert.match(status().textContent, /保存失败/);
   openGallery();
   await setImmediate();
   assert.match(status().textContent, /启用预设壁纸保存失败/);
+  checkControls(false, '调节边缘暗化与四角主题光晕，0% 关闭');
 
   failGallery = false;
   let finishRead!: () => void;

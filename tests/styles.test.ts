@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildEffectsCss } from '../src/styles/effects';
 import { buildZenCss } from '../src/styles/zen';
 import { DEFAULT_CONFIG } from '../src/constants';
+import { THEMES } from '../src/themes';
 import { buildThemeCss, buildWallpaperCss, hexToRgba, scaleCssAlpha } from '../src/styles';
 import { buildPanelCss } from '../src/ui/panel-styles';
 
@@ -112,17 +113,69 @@ describe('buildThemeCss', () => {
     assert.match(disabledCss, /#gemini-aurora-beautify-ui/);
   });
 
-  it('embeds wallpaper url with theme-tinted spotlight vignette overlay when wallpaperDataUrl is provided', () => {
-    const css = buildThemeCss(
-      { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 30 },
-      'data:image/webp;base64,AAAA'
-    );
-    assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
-    assert.match(css, /radial-gradient\(38% 36% at 0% 0%, rgba\(251, 191, 36, 0\.132\) 0%, transparent 72%\)/);
-    assert.match(css, /radial-gradient\(38% 36% at 100% 0%, rgba\(244, 114, 182, 0\.126\) 0%, transparent 72%\)/);
-    assert.match(css, /radial-gradient\(38% 36% at 0% 100%, rgba\(244, 114, 182, 0\.126\) 0%, transparent 72%\)/);
-    assert.match(css, /radial-gradient\(38% 36% at 100% 100%, rgba\(251, 191, 36, 0\.132\) 0%, transparent 72%\)/);
-    assert.match(css, /radial-gradient\(ellipse 58% 54% at 50% 48%, rgba\(17, 13, 31, 0\.024\) 0%, rgba\(17, 13, 31, 0\.024\) 28%, rgba\(17, 13, 31, 0\.162\) 66%, rgba\(17, 13, 31, 0\.345\) 100%\)/);
+  it('keeps zero clear and progressively shades all themes through the final step', () => {
+    const url = 'data:image/webp;base64,AAAA';
+    for (const t of Object.values(THEMES)) {
+      const cfg = { ...DEFAULT_CONFIG, theme: t.id };
+      const off = buildWallpaperCss({ ...cfg, wallpaperDim: 0 }, url);
+      assert.match(off, /background: url\("data:image\/webp;base64,AAAA"\)/);
+      assert.doesNotMatch(off, /gradient|--ga-spot-x/);
+      for (const [wallpaperDim, center, mid, edge, primary, secondary] of [
+        [15, 0.015, 0.081, 0.172, 0.063, 0.06],
+        [30, 0.035, 0.162, 0.334, 0.127, 0.12],
+        [45, 0.060, 0.243, 0.486, 0.190, 0.18],
+        [85, 0.155, 0.459, 0.844, 0.359, 0.34],
+        [90, 0.169, 0.486, 0.880, 0.380, 0.36],
+      ]) {
+        const a = hexToRgba(t.accent, primary);
+        const b = hexToRgba(t.accentSecondary, secondary);
+        const c = hexToRgba(t.bg, center);
+        for (const build of [buildWallpaperCss, buildThemeCss]) {
+          const css = build({ ...cfg, wallpaperDim }, url);
+          assert.ok(css.includes('url("' + url + '")'));
+          for (const [corner, color] of [['0% 0%', a], ['100% 0%', b], ['0% 100%', b], ['100% 100%', a]]) {
+            assert.ok(css.includes('38% 36% at ' + corner + ', ' + color + ' 0%, transparent 72%'));
+          }
+          assert.ok(css.includes(
+            'ellipse 58% 54% at var(--ga-spot-x, 50%) 48%, ' + c + ' 0%, ' + c + ' 28%, ' +
+            hexToRgba(t.bg, mid) + ' 66%, ' + hexToRgba(t.bg, edge) + ' 100%'
+          ));
+        }
+      }
+    }
+  });
+
+  it('layers the opt-in reading base under model cards and existing user gradients', () => {
+    const url = 'data:image/png;base64,AAAA';
+    for (const t of Object.values(THEMES)) {
+      const cfg = { ...DEFAULT_CONFIG, theme: t.id, wallpaperReadingGuard: true, wallpaperDim: 0 };
+      for (const build of [buildWallpaperCss, buildThemeCss]) {
+        assert.ok(build(cfg, url).includes('--ga-reading-base: ' + hexToRgba(t.bg, 0.82) + ';'));
+        assert.match(build(cfg, 'invalid'), /--ga-reading-base: transparent;/);
+        assert.match(build({ ...cfg, enabled: false }, url), /--ga-reading-base: transparent;/);
+        assert.match(build(DEFAULT_CONFIG, url), /--ga-reading-base: transparent;/);
+      }
+      const css = buildThemeCss(cfg, url, { externalWallpaperLayer: true });
+      assert.doesNotMatch(css, /--ga-reading-base:/);
+      assert.match(css, /--ga-user-bubble: linear-gradient\(/);
+      assert.ok(css.includes('background: var(--ga-user-bubble), var(--ga-reading-base, transparent) !important;'));
+      assert.ok(css.includes(', linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-base, transparent) !important;'));
+    }
+  });
+
+  it('uses a separate image variable only for valid external wallpapers', () => {
+    const cfg = { ...DEFAULT_CONFIG, theme: 'cyber-grid', wallpaperReadingGuard: true } as const;
+    const url = 'data:image/webp;base64,' + 'A'.repeat(2 ** 21);
+    const options = { externalImageVar: true };
+    const css = buildWallpaperCss(cfg, url, options);
+    assert.doesNotMatch(css, /data:image|url\(/);
+    assert.match(css, /background-image: radial-gradient\(.*var\(--ga-wall-image, none\) !important;/);
+    assert.match(css, /background-position: center !important;\s*background-size: cover !important;\s*background-repeat: no-repeat !important;/);
+    const off = buildWallpaperCss({ ...cfg, wallpaperDim: 0 }, url, options);
+    assert.match(off, /background-image: var\(--ga-wall-image, none\) !important;/);
+    assert.doesNotMatch(off, /gradient/);
+    assert.equal(buildWallpaperCss(cfg, 'data:image/png;base64,A")', options), buildWallpaperCss(cfg));
+    assert.ok(buildWallpaperCss(cfg, '', options).includes(THEMES[cfg.theme].backdrop));
   });
 
   it('respects zero blurPx, zero wallpaperDim, rejects unsafe wallpaper URLs, and keeps excluded elements visible', () => {
@@ -231,7 +284,7 @@ describe('buildThemeCss', () => {
     assert.match(css, /text-shadow:\s*0 1px 2px rgba\(4, 6, 14, 0\.52\);/);
     for (const surface of ['user-bubble', 'model-card', 'surface']) {
       const rule = css.split('}').find((block) =>
-        block.includes('var(--ga-' + surface + ') !important;') &&
+        block.includes('var(--ga-' + surface + ')') &&
         (surface !== 'surface' || block.includes('suggestion-chip'))
       );
       assert.ok(rule);

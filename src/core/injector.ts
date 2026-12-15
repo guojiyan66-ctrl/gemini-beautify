@@ -5,6 +5,8 @@ import {
   UI_HOST_ID,
   WALLPAPER_STYLE_ID,
 } from '../constants';
+import { clamp, sanitizeWallpaperDataUrl } from '../storage';
+import type { ZenPreset } from '../types';
 
 function injectStyleById(elementId: string, cssText: string): void {
   let el = document.getElementById(elementId) as HTMLStyleElement | null;
@@ -33,8 +35,8 @@ export function injectWallpaperStyle(cssText: string): void {
   injectStyleById(WALLPAPER_STYLE_ID, cssText);
 }
 
-export function ensureBackgroundLayer(enabled: boolean): void {
-  if (!document.body) return;
+export function ensureBackgroundLayer(enabled: boolean): HTMLElement | null {
+  if (!document.body) return null;
   let bg = document.getElementById(BG_LAYER_ID);
   if (!bg) {
     bg = document.createElement('div');
@@ -47,6 +49,104 @@ export function ensureBackgroundLayer(enabled: boolean): void {
   } else if (bg.style.display === 'none') {
     bg.style.removeProperty('display');
   }
+  return bg;
+}
+
+// Key by element so a replacement background always receives the current image.
+const wallpaperImages = new WeakMap<HTMLElement, string>();
+
+export function syncBackgroundWallpaperImage(bg: HTMLElement, url: string): void {
+  const previous = wallpaperImages.get(bg);
+  if (previous === url) return;
+  const safeUrl = sanitizeWallpaperDataUrl(url);
+  if (previous === safeUrl) return;
+  bg.style?.setProperty?.('--ga-wall-image', safeUrl ? `url("${safeUrl}")` : 'none');
+  wallpaperImages.set(bg, safeUrl);
+}
+
+export function createWallpaperSpotlightSync() {
+  let background: HTMLElement | null = null;
+  let preset: ZenPreset | null = null;
+  let chatWidth = 0;
+  let pending = false;
+  let observedBody: HTMLElement | null = null;
+  let observedContainer: Element | null = null;
+  let observedChat: Element | null = null;
+
+  function disconnect(): void {
+    resize?.disconnect();
+    mount.disconnect();
+    observedBody = observedContainer = observedChat = null;
+  }
+
+  function measure(): void {
+    pending = false;
+    if (!background || !preset || document.hidden || !document.body) return;
+    const centered = preset === 'pure' || preset === 'cinema';
+    const chat = centered
+      ? null
+      : document.querySelector('chat-window-content') ?? document.querySelector('chat-window');
+    const column = centered ? null : document.querySelector('.conversation-container');
+    const container = column ?? chat;
+    const targetsChanged =
+      observedBody !== document.body || observedContainer !== container || observedChat !== chat;
+    if (!centered && targetsChanged) {
+      disconnect();
+      observedBody = document.body;
+      observedContainer = container;
+      observedChat = chat;
+      resize?.observe(document.body);
+      if (chat && chat !== container) resize?.observe(chat);
+      if (container) resize?.observe(container);
+      // The reading column can mount later without resizing the body or chat shell.
+      if (!column) mount.observe(document.body, { childList: true, subtree: true });
+    }
+
+    let spotX = 50;
+    if (container && window.innerWidth > 0) {
+      const rect = container.getBoundingClientRect();
+      if (rect.width > 0) {
+        const centerX = rect.left + rect.width / 2;
+        spotX = Math.round(clamp((centerX / window.innerWidth) * 100, 35, 65) * 10) / 10;
+      }
+    }
+    const value = `${spotX}%`;
+    if (background.style.getPropertyValue('--ga-spot-x') !== value) {
+      background.style.setProperty('--ga-spot-x', value);
+    }
+  }
+
+  function schedule(): void {
+    if (pending || !background || !preset || document.hidden) return;
+    pending = true;
+    if (window.requestAnimationFrame) window.requestAnimationFrame(measure);
+    else measure();
+  }
+
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+  const mount = new MutationObserver((records) => {
+    if (pending || document.hidden) return;
+    const selector = '.conversation-container, chat-window-content, chat-window';
+    for (const { addedNodes } of records) {
+      for (const node of addedNodes) {
+        if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
+          schedule();
+          return;
+        }
+      }
+    }
+  });
+  window.addEventListener('resize', schedule);
+  document.addEventListener('visibilitychange', schedule);
+
+  return (bg: HTMLElement | null, zen: ZenPreset | null, width: number): void => {
+    if (bg === background && zen === preset && width === chatWidth) return;
+    background = bg;
+    preset = zen;
+    chatWidth = width;
+    if (!bg || !zen || zen === 'pure' || zen === 'cinema') disconnect();
+    schedule();
+  };
 }
 
 export function observeDomIntegrity(onEnsureStyle: () => void, onEnsureUi: () => void): void {

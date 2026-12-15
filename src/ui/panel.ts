@@ -146,7 +146,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     unit: string,
     getVal: () => number,
     onChange: (nextVal: number, deferSave: boolean) => void
-  ): { row: HTMLDivElement; sync: () => void } {
+  ): { row: HTMLDivElement; range: HTMLInputElement; sync: () => void } {
     const valSpan = el('span', { class: 'val' }, [`${getVal()}${unit}`]);
     const range = el('input', {
       id: `slider-${++controlId}`,
@@ -193,14 +193,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       range.value = String(current);
       valSpan.textContent = `${current}${unit}`;
     };
-    return { row, sync };
+    return { row, range, sync };
   }
 
   function makeCheckbox(
     labelText: string,
     getChecked: () => boolean,
     onChange: (nextChecked: boolean) => void
-  ): { row: HTMLDivElement; sync: () => void } {
+  ): { row: HTMLDivElement; checkbox: HTMLInputElement; sync: () => void } {
     const checkbox = el('input', { id: `toggle-${++controlId}`, type: 'checkbox' });
     checkbox.checked = getChecked();
     checkbox.addEventListener('change', () => {
@@ -213,7 +213,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const sync = () => {
       checkbox.checked = getChecked();
     };
-    return { row, sync };
+    return { row, checkbox, sync };
   }
 
   function mount(): void {
@@ -258,6 +258,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().enabled,
       (checked) => {
         deps.updateConfig({ enabled: checked });
+        syncWallpaperControls();
         refreshTheme();
       }
     );
@@ -393,6 +394,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       if (galleryBusy || deps.getConfig().theme === theme) return;
       deps.updateConfig({ theme });
       syncThemeButtonsUI(theme);
+      syncWallpaperControls();
       refreshTheme();
     };
 
@@ -457,7 +459,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       (v, defer) => deps.updateConfig({ fontSize: v }, { deferSave: defer })
     );
     const dimSlider = makeSlider(
-      '壁纸融色暗角',
+      '壁纸暗角与主题光晕',
       CONFIG_LIMITS.wallpaperDim.min,
       CONFIG_LIMITS.wallpaperDim.max,
       CONFIG_LIMITS.wallpaperDim.step,
@@ -465,6 +467,36 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().wallpaperDim,
       (v, defer) => deps.updateConfig({ wallpaperDim: v }, { deferSave: defer })
     );
+    const dimHint = el('div', { class: 'hint', id: 'wallpaper-dim-hint' });
+    dimSlider.range.setAttribute('aria-describedby', dimHint.id);
+    dimSlider.row.appendChild(dimHint);
+
+    const readingGuard = makeCheckbox(
+      '亮色壁纸阅读保护',
+      () => deps.getConfig().wallpaperReadingGuard,
+      (checked) => deps.updateConfig({ wallpaperReadingGuard: checked })
+    );
+    const guardHint = el('div', { class: 'hint', id: 'wallpaper-guard-hint' }, [
+      '开启后在壁纸上方为消息卡片与气泡垫入深色护眼底衬，防止浅色壁纸影响阅读对比度。',
+    ]);
+    readingGuard.checkbox.setAttribute('aria-describedby', guardHint.id);
+    const guardRow = el('div', { class: 'row' }, [readingGuard.row, guardHint]);
+
+    const syncWallpaperControls = () => {
+      const { enabled } = deps.getConfig();
+      const active = enabled && !deps.getWallpaperLibrary().auroraMode && Boolean(deps.getWallpaper());
+      dimSlider.sync();
+      readingGuard.sync();
+      dimSlider.range.disabled = !active;
+      readingGuard.checkbox.disabled = !active;
+      dimSlider.row.classList.toggle('is-disabled', !active);
+      guardRow.classList.toggle('is-disabled', !active);
+      dimHint.textContent = !enabled
+        ? '启用界面美化后生效'
+        : active
+          ? '调节边缘暗化与四角主题光晕，0% 关闭'
+          : '仅对自定义壁纸生效，当前使用极光背景';
+    };
 
     const statusEl = el('div', { class: 'status' }, [getActiveWallpaperLabel()]);
     statusElRef = statusEl;
@@ -552,6 +584,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const refreshGallery = () => {
       syncGalleryControls();
+      syncWallpaperControls();
       const lib = deps.getWallpaperLibrary();
       const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
 
@@ -828,7 +861,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       blurSlider.sync();
       opacitySlider.sync();
       fontSlider.sync();
-      dimSlider.sync();
       refreshTypoRef?.();
     };
     syncAllControlsRef = syncAllControls;
@@ -1228,6 +1260,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           statusEl,
         ]),
         dimSlider.row,
+        guardRow,
       ]),
       layout: el('div', { class: 'tab-panel' }, [
         widthSlider.row,
