@@ -115,9 +115,11 @@ describe('buildThemeCss', () => {
       'data:image/webp;base64,AAAA'
     );
     assert.match(css, /url\("data:image\/webp;base64,AAAA"\)/);
-    assert.match(css, /radial-gradient\(ellipse 58% 54% at 50% 48%, rgba\(17, 13, 31, 0\.03\) 0%, rgba\(17, 13, 31, 0\.03\) 28%, rgba\(17, 13, 31, 0\.168\) 66%, rgba\(17, 13, 31, 0\.354\) 100%\)/);
-    assert.match(css, /rgba\(251, 191, 36, 0\.108\)/);
-    assert.match(css, /rgba\(244, 114, 182, 0\.096\)/);
+    assert.match(css, /radial-gradient\(38% 36% at 0% 0%, rgba\(251, 191, 36, 0\.132\) 0%, transparent 72%\)/);
+    assert.match(css, /radial-gradient\(38% 36% at 100% 0%, rgba\(244, 114, 182, 0\.126\) 0%, transparent 72%\)/);
+    assert.match(css, /radial-gradient\(38% 36% at 0% 100%, rgba\(244, 114, 182, 0\.126\) 0%, transparent 72%\)/);
+    assert.match(css, /radial-gradient\(38% 36% at 100% 100%, rgba\(251, 191, 36, 0\.132\) 0%, transparent 72%\)/);
+    assert.match(css, /radial-gradient\(ellipse 58% 54% at 50% 48%, rgba\(17, 13, 31, 0\.024\) 0%, rgba\(17, 13, 31, 0\.024\) 28%, rgba\(17, 13, 31, 0\.162\) 66%, rgba\(17, 13, 31, 0\.345\) 100%\)/);
   });
 
   it('respects zero blurPx, zero wallpaperDim, rejects unsafe wallpaper URLs, and keeps excluded elements visible', () => {

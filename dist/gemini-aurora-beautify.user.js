@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.2
+// @version      1.9.3
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.2" : "1.9.2";
+  var APP_VERSION = true ? "1.9.3" : "1.9.3";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -2828,15 +2828,17 @@ ${CINEMA_EXTRA_RULES}`;
     if (dimAlpha <= 0) {
       return baseLayer;
     }
-    const accentAlpha = Math.min(0.28, dimAlpha * 0.36);
-    const secondaryAlpha = Math.min(0.26, dimAlpha * 0.32);
-    const centerAlpha = Math.round(dimAlpha * 0.1 * 1e3) / 1e3;
-    const midAlpha = Math.round(dimAlpha * 0.56 * 1e3) / 1e3;
-    const edgeAlpha = Math.min(0.96, Math.round(dimAlpha * 1.18 * 1e3) / 1e3);
+    const accentAlpha = Math.round(Math.min(0.38, dimAlpha * 0.44) * 1e3) / 1e3;
+    const secondaryAlpha = Math.round(Math.min(0.36, dimAlpha * 0.42) * 1e3) / 1e3;
+    const centerAlpha = Math.round(dimAlpha * 0.08 * 1e3) / 1e3;
+    const midAlpha = Math.round(dimAlpha * 0.54 * 1e3) / 1e3;
+    const edgeAlpha = Math.min(0.94, Math.round(dimAlpha * 1.15 * 1e3) / 1e3);
     return [
+      `radial-gradient(38% 36% at 0% 0%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
+      `radial-gradient(38% 36% at 100% 0%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
+      `radial-gradient(38% 36% at 0% 100%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
+      `radial-gradient(38% 36% at 100% 100%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
       `radial-gradient(ellipse 58% 54% at 50% 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
-      `radial-gradient(54% 46% at 18% 22%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 64%)`,
-      `radial-gradient(52% 46% at 82% 78%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 66%)`,
       baseLayer
     ].join(", ");
   }

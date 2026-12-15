@@ -27,17 +27,19 @@ function buildWallpaperBackdrop(
     return baseLayer;
   }
 
-  // 中央透亮、四周聚光压暗的电影感暗角（先压暗再叠主题色柔光融合）
-  const accentAlpha = Math.min(0.28, dimAlpha * 0.36);
-  const secondaryAlpha = Math.min(0.26, dimAlpha * 0.32);
-  const centerAlpha = Math.round(dimAlpha * 0.1 * 1000) / 1000;
-  const midAlpha = Math.round(dimAlpha * 0.56 * 1000) / 1000;
-  const edgeAlpha = Math.min(0.96, Math.round(dimAlpha * 1.18 * 1000) / 1000);
+  // 先用聚光暗角压暗边缘，再从四角边缘叠出对角双色主题光晕，保留中央透亮与四角霓虹氛围
+  const accentAlpha = Math.round(Math.min(0.38, dimAlpha * 0.44) * 1000) / 1000;
+  const secondaryAlpha = Math.round(Math.min(0.36, dimAlpha * 0.42) * 1000) / 1000;
+  const centerAlpha = Math.round(dimAlpha * 0.08 * 1000) / 1000;
+  const midAlpha = Math.round(dimAlpha * 0.54 * 1000) / 1000;
+  const edgeAlpha = Math.min(0.94, Math.round(dimAlpha * 1.15 * 1000) / 1000);
 
   return [
+    `radial-gradient(38% 36% at 0% 0%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
+    `radial-gradient(38% 36% at 100% 0%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
+    `radial-gradient(38% 36% at 0% 100%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 72%)`,
+    `radial-gradient(38% 36% at 100% 100%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 72%)`,
     `radial-gradient(ellipse 58% 54% at 50% 48%, ${hexToRgba(theme.bg, centerAlpha)} 0%, ${hexToRgba(theme.bg, centerAlpha)} 28%, ${hexToRgba(theme.bg, midAlpha)} 66%, ${hexToRgba(theme.bg, edgeAlpha)} 100%)`,
-    `radial-gradient(54% 46% at 18% 22%, ${hexToRgba(theme.accent, accentAlpha)} 0%, transparent 64%)`,
-    `radial-gradient(52% 46% at 82% 78%, ${hexToRgba(theme.accentSecondary, secondaryAlpha)} 0%, transparent 66%)`,
     baseLayer,
   ].join(', ');
 }
