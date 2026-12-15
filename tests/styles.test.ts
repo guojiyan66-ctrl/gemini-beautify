@@ -213,6 +213,7 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(css, /filter:\s*drop-shadow\(0 1px 1\.5px/);
     assert.match(css, /data-ga-latest-resp="true"/);
     assert.match(css, /data-ga-scrolling="true"/);
+    assert.match(css, /data-ga-typing="true"/);
     assert.match(css, /text-shadow:\s*0 1px 2px rgba\(4, 6, 14, 0\.52\);/);
   });
 

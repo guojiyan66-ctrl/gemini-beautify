@@ -484,7 +484,10 @@ export function buildThemeCss(
     effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
     135
   );
-  const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(16, Math.max(4, effectiveBlur)), 145);
+  const inputGlass = glassFilter(
+    effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)),
+    135
+  );
   const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(8, effectiveBlur)), 150);
 
   const backdropSizeRule =

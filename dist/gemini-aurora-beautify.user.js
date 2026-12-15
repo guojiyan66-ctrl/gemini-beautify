@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.3
+// @version      1.9.4
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.3" : "1.9.3";
+  var APP_VERSION = true ? "1.9.4" : "1.9.4";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -52,6 +52,7 @@
   var TOC_FLASH_ATTR = "data-ga-toc-flash";
   var POWER_SAVE_ATTR = "data-ga-paused";
   var SCROLLING_ATTR = "data-ga-scrolling";
+  var TYPING_ATTR = "data-ga-typing";
   var IDB_NAME = "gemini_aurora_beautify_db";
   var IDB_STORE = "assets";
   var IDB_WALLPAPER_KEY = "wallpaper";
@@ -534,7 +535,7 @@
         for (const m of mutations) {
           if (m.type === "childList" && m.addedNodes.length === 0) continue;
           if (m.target instanceof Element && m.target.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container`
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container, input-area-v2, input-area, .input-area-container, rich-textarea, .ql-editor`
           )) {
             continue;
           }
@@ -1039,7 +1040,7 @@
             continue;
           }
           context.fillStyle = p.color;
-          if (!perfMode) {
+          if (!perfMode && p.alpha > 0.62 && particles.length <= 40) {
             context.globalAlpha = p.alpha * 0.24;
             context.beginPath();
             context.arc(p.x, p.y, p.radius * 2.1, 0, Math.PI * 2);
@@ -1073,7 +1074,7 @@
     const spawnBurst = (x, y, count) => {
       const colors = pickFxColors(options.getPalette());
       const effectiveCount = options.isPerformanceMode?.() ? Math.max(2, Math.floor(count / 2)) : count;
-      const maxParticles = options.isPerformanceMode?.() ? 70 : 160;
+      const maxParticles = options.isPerformanceMode?.() ? 45 : 72;
       for (let i = 0; i < effectiveCount; i += 1) {
         const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
         const speed = 0.7 + Math.random() * 1.9;
@@ -1136,13 +1137,35 @@
       streamGlowAlpha = 0.85;
       kickLoop();
     };
+    let caretUpdateRaf = 0;
+    let pendingCaretTarget = null;
+    let pendingBurstCount = 0;
+    const flushCaretUpdate = () => {
+      caretUpdateRaf = 0;
+      const target = pendingCaretTarget;
+      const burst = pendingBurstCount;
+      pendingCaretTarget = null;
+      pendingBurstCount = 0;
+      if (target && target.isConnected) {
+        updateCaret(target, burst);
+      }
+    };
+    const scheduleCaretUpdate = (target, burstCount) => {
+      pendingCaretTarget = target;
+      if (burstCount > pendingBurstCount) {
+        pendingBurstCount = burstCount;
+      }
+      if (!caretUpdateRaf) {
+        caretUpdateRaf = window.requestAnimationFrame(flushCaretUpdate);
+      }
+    };
     document.addEventListener(
       "input",
       (e) => {
         if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
-          updateCaret(raw, 7);
+          scheduleCaretUpdate(raw, 5);
         }
       },
       true
@@ -1153,7 +1176,7 @@
         if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
-          updateCaret(raw, 3);
+          scheduleCaretUpdate(raw, 2);
         }
       },
       true
@@ -1164,7 +1187,7 @@
         if (options.shouldPause?.() || !options.isEnabled()) return;
         const active = getDeepActiveElement();
         if (isComposerElement(active)) {
-          updateCaret(active, 0);
+          scheduleCaretUpdate(active, 0);
         }
       },
       true
@@ -1173,9 +1196,11 @@
       "keyup",
       (e) => {
         if (options.shouldPause?.() || !options.isEnabled()) return;
-        const raw = resolveEventTarget(e);
-        if (isComposerElement(raw) && (e.key.startsWith("Arrow") || e.key === "Backspace" || e.key === "Delete" || e.key === "Home" || e.key === "End" || e.key === "Enter")) {
-          updateCaret(raw, 0);
+        if (e.key.startsWith("Arrow") || e.key === "Backspace" || e.key === "Delete" || e.key === "Home" || e.key === "End" || e.key === "Enter") {
+          const raw = resolveEventTarget(e);
+          if (isComposerElement(raw)) {
+            scheduleCaretUpdate(raw, 0);
+          }
         }
       },
       true
@@ -1186,7 +1211,7 @@
         if (options.shouldPause?.() || !options.isEnabled()) return;
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
-          setTimeout(() => updateCaret(raw, 0), 0);
+          scheduleCaretUpdate(raw, 0);
         }
       },
       true
@@ -1215,9 +1240,12 @@
         if (streamScanPending || options.shouldPause?.() || !options.isEnabled()) return;
         for (const m of mutations) {
           const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-          const md = targetEl?.closest("model-response .markdown, generative-ui-response .markdown");
-          if (md) {
-            latestMutatedMarkdown = md;
+          const hit = targetEl?.closest(
+            "rich-textarea, input-area-v2, model-response .markdown, generative-ui-response .markdown"
+          );
+          if (!hit) continue;
+          if (hit.matches(".markdown")) {
+            latestMutatedMarkdown = hit;
             streamScanPending = true;
             window.requestAnimationFrame(() => {
               streamScanPending = false;
@@ -1382,7 +1410,10 @@
         let sawExternalMutation = false;
         let sawMarkdownStream = false;
         for (const m of mutations) {
-          if (m.target instanceof Element && m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}`)) {
+          const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
+          if (targetEl && targetEl.closest(
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
+          )) {
             continue;
           }
           sawExternalMutation = true;
@@ -1496,15 +1527,45 @@
         listeners.forEach((cb) => cb(next));
       }
     };
+    const createTimedHtmlAttr = (attrName, durationMs) => {
+      let clearTimer = null;
+      let activeFlag = false;
+      return () => {
+        if (typeof document === "undefined" || !document.documentElement) return;
+        if (!activeFlag) {
+          activeFlag = true;
+          document.documentElement.setAttribute(attrName, "true");
+        }
+        if (clearTimer !== null) {
+          window.clearTimeout(clearTimer);
+        }
+        clearTimer = window.setTimeout(() => {
+          clearTimer = null;
+          activeFlag = false;
+          document.documentElement?.removeAttribute(attrName);
+        }, durationMs);
+      };
+    };
+    const pulseScrollingAttr = createTimedHtmlAttr(SCROLLING_ATTR, 160);
+    const pulseTypingAttr = createTimedHtmlAttr(TYPING_ATTR, 320);
     const notifyActivity = () => {
       const now = Date.now();
       const wasPaused = latestSnapshot.paused;
       lastActivityAt = now;
-      if (!wasPaused && now - lastActivityBumpAt < 200) {
+      blurStartedAt = null;
+      if (!wasPaused) {
+        lastActivityBumpAt = now;
+        return;
+      }
+      if (now - lastActivityBumpAt < 200) {
         return;
       }
       lastActivityBumpAt = now;
       sync();
+    };
+    const onKeyDownActivity = () => {
+      notifyActivity();
+      pulseTypingAttr();
     };
     const notifyActivityThrottled = () => {
       const now = Date.now();
@@ -1521,23 +1582,6 @@
         lastActivityAt = Date.now();
       }
       sync();
-    };
-    let scrollClearTimer = null;
-    let isScrollingFlag = false;
-    const onScrollActivity = () => {
-      if (typeof document === "undefined" || !document.documentElement) return;
-      if (!isScrollingFlag) {
-        isScrollingFlag = true;
-        document.documentElement.setAttribute(SCROLLING_ATTR, "true");
-      }
-      if (scrollClearTimer !== null) {
-        window.clearTimeout(scrollClearTimer);
-      }
-      scrollClearTimer = window.setTimeout(() => {
-        scrollClearTimer = null;
-        isScrollingFlag = false;
-        document.documentElement?.removeAttribute(SCROLLING_ATTR);
-      }, 160);
     };
     const start = () => {
       if (started || typeof window === "undefined" || typeof document === "undefined") return;
@@ -1556,8 +1600,8 @@
       window.addEventListener("pointerdown", notifyActivity, { passive: true });
       window.addEventListener("pointermove", notifyActivityThrottled, { passive: true });
       window.addEventListener("wheel", notifyActivityThrottled, { passive: true });
-      window.addEventListener("scroll", onScrollActivity, { passive: true, capture: true });
-      document.addEventListener("keydown", notifyActivity, { passive: true, capture: true });
+      window.addEventListener("scroll", pulseScrollingAttr, { passive: true, capture: true });
+      document.addEventListener("keydown", onKeyDownActivity, { passive: true, capture: true });
       if (typeof window.setInterval === "function") {
         window.setInterval(sync, 1e3);
       }
@@ -2616,8 +2660,8 @@
         }
       }
 
-      /* 后台/失焦/滚动/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
-      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"]) :is(
+      /* 后台/失焦/滚动/打字/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
+      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"], html[${TYPING_ATTR}="true"]) :is(
         input-area-v2::after,
         input-area::after,
         .text-input-field::after,
@@ -3246,7 +3290,10 @@ ${CINEMA_EXTRA_RULES}`;
       effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
       135
     );
-    const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(16, Math.max(4, effectiveBlur)), 145);
+    const inputGlass = glassFilter(
+      effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)),
+      135
+    );
     const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(8, effectiveBlur)), 150);
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
     const cardSheen = "linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)";

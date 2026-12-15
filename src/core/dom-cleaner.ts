@@ -390,7 +390,7 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
         if (
           m.target instanceof Element &&
           m.target.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container`
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container, input-area-v2, input-area, .input-area-container, rich-textarea, .ql-editor`
           )
         ) {
           continue;

@@ -203,7 +203,13 @@ export function observeStreamingState(
       let sawMarkdownStream = false;
 
       for (const m of mutations) {
-        if (m.target instanceof Element && m.target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}`)) {
+        const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
+        if (
+          targetEl &&
+          targetEl.closest(
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
+          )
+        ) {
           continue;
         }
         sawExternalMutation = true;

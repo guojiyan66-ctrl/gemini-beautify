@@ -4,6 +4,7 @@ import {
   SCROLLING_ATTR,
   STREAMING_ATTR,
   TOC_FLASH_ATTR,
+  TYPING_ATTR,
 } from '../constants';
 import type { BeautifyConfig } from '../types';
 
@@ -338,8 +339,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         }
       }
 
-      /* 后台/失焦/滚动/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
-      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"]) :is(
+      /* 后台/失焦/滚动/打字/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
+      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"], html[${TYPING_ATTR}="true"]) :is(
         input-area-v2::after,
         input-area::after,
         .text-input-field::after,

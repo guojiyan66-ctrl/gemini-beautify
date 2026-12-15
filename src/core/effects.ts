@@ -611,7 +611,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
           continue;
         }
         context.fillStyle = p.color;
-        if (!perfMode) {
+        if (!perfMode && p.alpha > 0.62 && particles.length <= 40) {
           context.globalAlpha = p.alpha * 0.24;
           context.beginPath();
           context.arc(p.x, p.y, p.radius * 2.1, 0, Math.PI * 2);
@@ -660,7 +660,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     const effectiveCount = options.isPerformanceMode?.()
       ? Math.max(2, Math.floor(count / 2))
       : count;
-    const maxParticles = options.isPerformanceMode?.() ? 70 : 160;
+    const maxParticles = options.isPerformanceMode?.() ? 45 : 72;
     for (let i = 0; i < effectiveCount; i += 1) {
       const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
       const speed = 0.7 + Math.random() * 1.9;
@@ -730,13 +730,38 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     kickLoop();
   };
 
+  let caretUpdateRaf = 0;
+  let pendingCaretTarget: HTMLElement | null = null;
+  let pendingBurstCount = 0;
+
+  const flushCaretUpdate = () => {
+    caretUpdateRaf = 0;
+    const target = pendingCaretTarget;
+    const burst = pendingBurstCount;
+    pendingCaretTarget = null;
+    pendingBurstCount = 0;
+    if (target && target.isConnected) {
+      updateCaret(target, burst);
+    }
+  };
+
+  const scheduleCaretUpdate = (target: HTMLElement, burstCount: number) => {
+    pendingCaretTarget = target;
+    if (burstCount > pendingBurstCount) {
+      pendingBurstCount = burstCount;
+    }
+    if (!caretUpdateRaf) {
+      caretUpdateRaf = window.requestAnimationFrame(flushCaretUpdate);
+    }
+  };
+
   document.addEventListener(
     'input',
     (e) => {
       if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
-        updateCaret(raw, 7);
+        scheduleCaretUpdate(raw, 5);
       }
     },
     true
@@ -748,7 +773,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
-        updateCaret(raw, 3);
+        scheduleCaretUpdate(raw, 2);
       }
     },
     true
@@ -760,7 +785,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       if (options.shouldPause?.() || !options.isEnabled()) return;
       const active = getDeepActiveElement();
       if (isComposerElement(active)) {
-        updateCaret(active, 0);
+        scheduleCaretUpdate(active, 0);
       }
     },
     true
@@ -770,17 +795,18 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     'keyup',
     (e) => {
       if (options.shouldPause?.() || !options.isEnabled()) return;
-      const raw = resolveEventTarget(e);
       if (
-        isComposerElement(raw) &&
-        (e.key.startsWith('Arrow') ||
-          e.key === 'Backspace' ||
-          e.key === 'Delete' ||
-          e.key === 'Home' ||
-          e.key === 'End' ||
-          e.key === 'Enter')
+        e.key.startsWith('Arrow') ||
+        e.key === 'Backspace' ||
+        e.key === 'Delete' ||
+        e.key === 'Home' ||
+        e.key === 'End' ||
+        e.key === 'Enter'
       ) {
-        updateCaret(raw, 0);
+        const raw = resolveEventTarget(e);
+        if (isComposerElement(raw)) {
+          scheduleCaretUpdate(raw, 0);
+        }
       }
     },
     true
@@ -792,7 +818,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       if (options.shouldPause?.() || !options.isEnabled()) return;
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
-        setTimeout(() => updateCaret(raw, 0), 0);
+        scheduleCaretUpdate(raw, 0);
       }
     },
     true
@@ -824,9 +850,12 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       if (streamScanPending || options.shouldPause?.() || !options.isEnabled()) return;
       for (const m of mutations) {
         const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-        const md = targetEl?.closest('model-response .markdown, generative-ui-response .markdown');
-        if (md) {
-          latestMutatedMarkdown = md;
+        const hit = targetEl?.closest(
+          'rich-textarea, input-area-v2, model-response .markdown, generative-ui-response .markdown'
+        );
+        if (!hit) continue;
+        if (hit.matches('.markdown')) {
+          latestMutatedMarkdown = hit;
           streamScanPending = true;
           window.requestAnimationFrame(() => {
             streamScanPending = false;

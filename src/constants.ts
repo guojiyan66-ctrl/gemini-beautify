@@ -1,6 +1,6 @@
 import type { BeautifyConfig, FontPreset, FontPresetMeta, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.9.3';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.9.4';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',
@@ -36,6 +36,7 @@ export const LATEST_RESPONSE_ATTR = 'data-ga-latest-resp';
 export const TOC_FLASH_ATTR = 'data-ga-toc-flash';
 export const POWER_SAVE_ATTR = 'data-ga-paused';
 export const SCROLLING_ATTR = 'data-ga-scrolling';
+export const TYPING_ATTR = 'data-ga-typing';
 
 export const IDB_NAME = 'gemini_aurora_beautify_db';
 export const IDB_STORE = 'assets';
