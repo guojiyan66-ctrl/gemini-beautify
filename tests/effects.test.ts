@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCaretFromSelection, stepTrailNodes } from '../src/core';
+import { resolveCaretFromSelection, startTypingFxEngine, stepTrailNodes } from '../src/core';
+import { stubGlobal } from './test-globals';
+import { setup, TestElement } from './ui-fixture';
 
 describe('resolveCaretFromSelection', () => {
   it('falls back to previous char bounding rect when collapsed TextNode getClientRects is empty', () => {
@@ -155,6 +157,13 @@ describe('resolveCaretFromSelection', () => {
 });
 
 describe('stepTrailNodes', () => {
+  it('uses the engine decay without mutating the caller’s nodes', () => {
+    const nodes = [{ x: 1, y: 2, height: 18, alpha: 0.5 }];
+    const [next] = stepTrailNodes(nodes);
+    assert.equal(next.alpha, 0.475);
+    assert.equal(nodes[0].alpha, 0.5);
+  });
+
   it('decays alpha and removes faded nodes', () => {
     const next = stepTrailNodes(
       [
@@ -167,4 +176,70 @@ describe('stepTrailNodes', () => {
     assert.equal(next[0].x, 20);
     assert.ok(Math.abs(next[0].alpha - 0.45) < 1e-6);
   });
+});
+
+it('cancels pending caret work on pause and clears disabled effects independently', t => {
+  const { win, doc } = setup(t);
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  Object.assign(win, {
+    requestAnimationFrame(cb: FrameRequestCallback) { frames.set(++id, cb); return id; },
+    cancelAnimationFrame(key: number) { frames.delete(key); },
+    innerWidth: 800, innerHeight: 600,
+  });
+  const frame = (now: number) => {
+    const queue = Array.from(frames.values());
+    frames.clear();
+    queue.forEach(cb => cb(now));
+  };
+  let sparks = 0;
+  let strokes = 0;
+  const ctx = {
+    clearRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, fill() {},
+    arc() { sparks++; },
+    stroke() { strokes++; },
+  };
+  const canvas = Object.assign(new TestElement('canvas'), { getContext: () => ctx });
+  doc.createElement = () => canvas;
+  stubGlobal(t, 'HTMLElement', TestElement);
+  const target = Object.assign(new TestElement('textarea'), {
+    tagName: 'TEXTAREA',
+    getBoundingClientRect: () => ({ width: 100, height: 24, top: 20, left: 20 }),
+  });
+  let typing = true;
+  let mouse = true;
+  let onPower!: (paused: boolean) => void;
+  const sync = startTypingFxEngine({
+    isEnabled: () => typing,
+    isMouseTrailEnabled: () => mouse,
+    getPalette: () => 'gold',
+    onPowerSubscribe(cb) { onPower = cb; return () => {}; },
+  })!;
+  doc.fire('input', { target });
+  assert.equal(frames.size, 1);
+  onPower(true);
+  assert.equal(frames.size, 0);
+
+  onPower(false);
+  doc.fire('input', { target });
+  frame(10);
+  frame(40);
+  assert.ok(sparks > 0);
+  doc.fire('input', { target });
+  win.fire('pointermove', { clientX: 1, clientY: 1 });
+  win.fire('pointermove', { clientX: 5, clientY: 5 });
+  typing = false;
+  sync();
+  assert.equal(frames.size, 1);
+  sparks = strokes = 0;
+  frame(80);
+  assert.equal(sparks, 0);
+  assert.equal(strokes, 2); // Mouse ribbon only, with two passes.
+  typing = true;
+  mouse = false;
+  sync();
+  strokes = 0;
+  frame(120);
+  assert.equal(strokes, 0);
+  assert.equal(frames.size, 0);
 });

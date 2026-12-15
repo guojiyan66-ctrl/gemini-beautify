@@ -56,10 +56,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
   let galleryBusy = false;
-  let galleryWinRef: HTMLDivElement | null = null;
-  let rotationWinRef: HTMLDivElement | null = null;
-  let fontWinRef: HTMLDivElement | null = null;
-  let spacingWinRef: HTMLDivElement | null = null;
+  let subwindows: HTMLDivElement[] = [];
+  let controlId = 0;
   let statusElRef: HTMLDivElement | null = null;
   let refreshGalleryRef: (() => void) | null = null;
   let refreshRotationRef: (() => void) | null = null;
@@ -67,33 +65,33 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let syncAllControlsRef: ((nextCfg: BeautifyConfig) => void) | null = null;
   let globalListenersAttached = false;
 
+  function closeDrawer(): void {
+    for (const win of subwindows) win.classList.remove('open');
+    drawerEl?.classList.remove('open');
+  }
+
+  function bindSubwindow(
+    win: HTMLDivElement,
+    openBtn: HTMLButtonElement,
+    closeBtn: HTMLButtonElement,
+    onOpen: () => void
+  ): void {
+    openBtn.addEventListener('click', () => {
+      win.classList.add('open');
+      onOpen();
+    });
+    closeBtn.addEventListener('click', () => win.classList.remove('open'));
+  }
+
   function attachGlobalCloseListeners(): void {
     if (globalListenersAttached) return;
     globalListenersAttached = true;
 
     window.addEventListener('keydown', (e) => {
-      if (e.isComposing) return;
-      if (e.key === 'Escape') {
-        if (rotationWinRef?.classList.contains('open')) {
-          rotationWinRef.classList.remove('open');
-          return;
-        }
-        if (galleryWinRef?.classList.contains('open')) {
-          galleryWinRef.classList.remove('open');
-          return;
-        }
-        if (fontWinRef?.classList.contains('open')) {
-          fontWinRef.classList.remove('open');
-          return;
-        }
-        if (spacingWinRef?.classList.contains('open')) {
-          spacingWinRef.classList.remove('open');
-          return;
-        }
-        if (drawerEl?.classList.contains('open')) {
-          drawerEl.classList.remove('open');
-        }
-      }
+      if (e.isComposing || e.key !== 'Escape') return;
+      const top = subwindows.find((win) => win.classList.contains('open'));
+      if (top) top.classList.remove('open');
+      else closeDrawer();
     });
 
     window.addEventListener(
@@ -104,11 +102,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         if (path.includes(hostEl) || (e.target instanceof Node && hostEl.contains(e.target))) {
           return;
         }
-        rotationWinRef?.classList.remove('open');
-        galleryWinRef?.classList.remove('open');
-        fontWinRef?.classList.remove('open');
-        spacingWinRef?.classList.remove('open');
-        drawerEl.classList.remove('open');
+        closeDrawer();
       },
       true
     );
@@ -155,6 +149,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   ): { row: HTMLDivElement; sync: () => void } {
     const valSpan = el('span', { class: 'val' }, [`${getVal()}${unit}`]);
     const range = el('input', {
+      id: `slider-${++controlId}`,
       type: 'range',
       min: String(min),
       max: String(max),
@@ -190,7 +185,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       onChange(num, false);
     });
     const row = el('div', { class: 'row' }, [
-      el('div', { class: 'row-inline' }, [el('label', {}, [labelText]), valSpan]),
+      el('div', { class: 'row-inline' }, [el('label', { for: range.id }, [labelText]), valSpan]),
       range,
     ]);
     const sync = () => {
@@ -206,12 +201,15 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     getChecked: () => boolean,
     onChange: (nextChecked: boolean) => void
   ): { row: HTMLDivElement; sync: () => void } {
-    const checkbox = el('input', { type: 'checkbox' });
+    const checkbox = el('input', { id: `toggle-${++controlId}`, type: 'checkbox' });
     checkbox.checked = getChecked();
     checkbox.addEventListener('change', () => {
       onChange(checkbox.checked);
     });
-    const row = el('div', { class: 'row-inline' }, [el('label', {}, [labelText]), checkbox]);
+    const row = el('div', { class: 'row-inline' }, [
+      el('label', { for: checkbox.id }, [labelText]),
+      checkbox,
+    ]);
     const sync = () => {
       checkbox.checked = getChecked();
     };
@@ -309,7 +307,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     );
 
     const glowHaloToggle = makeCheckbox(
-      '流光旋转光环（侧栏/输入坞）',
+      '流光呼吸光环（侧栏/输入坞）',
       () => deps.getConfig().glowHalo,
       (checked) => {
         deps.updateConfig({ glowHalo: checked });
@@ -349,7 +347,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     );
 
     const performanceModeToggle = makeCheckbox(
-      '流畅性能模式（关闭全部磨砂与流光动画）',
+      '流畅性能模式（关闭毛玻璃与 CSS 流光动画）',
       () => deps.getConfig().performanceMode,
       (checked) => {
         deps.updateConfig({ performanceMode: checked });
@@ -385,21 +383,25 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const themeGrid = el('div', { class: 'theme-grid' });
     const themeButtons: Partial<Record<ThemeId, HTMLButtonElement>> = {};
+    const syncThemeButtonsUI = (activeTheme: ThemeId) => {
+      (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(([k, b]) => {
+        b.className = `theme-btn${k === activeTheme ? ' active' : ''}`;
+      });
+    };
+
+    const selectTheme = (theme: ThemeId) => {
+      if (galleryBusy || deps.getConfig().theme === theme) return;
+      deps.updateConfig({ theme });
+      syncThemeButtonsUI(theme);
+      refreshTheme();
+    };
+
     for (const [key, item] of Object.entries(THEMES) as Array<[ThemeId, (typeof THEMES)[ThemeId]]>) {
       const btn = el(
         'button',
         {
           class: `theme-btn${cfg.theme === key ? ' active' : ''}`,
-          onClick: () => {
-            if (galleryBusy) return;
-            deps.updateConfig({ theme: key });
-            (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(
-              ([k, b]) => {
-                b.className = `theme-btn${k === key ? ' active' : ''}`;
-              }
-            );
-            refreshTheme();
-          },
+          onClick: () => selectTheme(key),
         },
         [
           el('span', {
@@ -428,11 +430,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       (v, defer) => deps.updateConfig({ chatWidth: v }, { deferSave: defer })
     );
     const blurSlider = makeSlider(
-      '毛玻璃模糊度',
+      '毛玻璃模糊强度',
       CONFIG_LIMITS.blurPx.min,
       CONFIG_LIMITS.blurPx.max,
       CONFIG_LIMITS.blurPx.step,
-      'px',
+      '',
       () => deps.getConfig().blurPx,
       (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
     );
@@ -524,29 +526,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       galleryGrid,
       galleryStatusEl,
     ]);
-    galleryWinRef = galleryWin;
-
-    const THEME_SHORT_NAMES: Record<ThemeId, string> = {
-      woodfish: '彩云',
-      'emerald-abyss': '翡翠',
-      'velvet-crimson': '绯夜',
-      'sakura-twilight': '樱夜',
-      'cyber-grid': '赛博',
-    };
-
-    const THEME_FULL_NAMES: Record<ThemeId, string> = {
-      woodfish: '彩云流光',
-      'emerald-abyss': '翡翠极昼',
-      'velvet-crimson': '绯夜魅影',
-      'sakura-twilight': '樱吹雪夜',
-      'cyber-grid': '赛博霓虹',
-    };
-
-    const syncThemeButtonsUI = (activeTheme: ThemeId) => {
-      (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(([k, b]) => {
-        b.className = `theme-btn${k === activeTheme ? ' active' : ''}`;
-      });
-    };
 
     const syncGalleryControls = () => {
       galleryAddBtn.disabled = presetWallBtn.disabled = auroraBgBtn.disabled = galleryBusy;
@@ -571,10 +550,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
     };
 
-    const renderGallery = () => {
+    const refreshGallery = () => {
       syncGalleryControls();
       const lib = deps.getWallpaperLibrary();
-      const currentTheme = deps.getConfig().theme;
       const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
 
       presetWallBtn.textContent =
@@ -582,6 +560,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       presetWallBtn.className = `btn${!isAuroraActive ? ' btn-accent' : ''}`;
       auroraBgBtn.className = `btn${isAuroraActive ? ' btn-accent' : ''}`;
 
+      if (galleryWin.classList.contains('open')) renderGallery(lib);
+    };
+
+    const renderGallery = (lib: WallpaperLibraryState) => {
+      const currentTheme = deps.getConfig().theme;
       galleryTitle.textContent = `✦ 预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
       galleryThemeBar.textContent = '';
 
@@ -595,25 +578,21 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           'button',
           {
             class: `gallery-theme-chip${isBound ? ' bound' : ''}${isCurrent ? ' active' : ''}`,
-            title: `${THEME_FULL_NAMES[theme.id]}${isBound ? '（已匹配壁纸）' : '（未匹配壁纸）'}`,
+            title: `${theme.fullLabel}${isBound ? '（已匹配壁纸）' : '（未匹配壁纸）'}`,
             onClick: () => {
               if (galleryBusy) return;
-              deps.updateConfig({ theme: theme.id });
-              syncThemeButtonsUI(theme.id);
-              refreshTheme();
-              renderGallery();
-              setStatus(getActiveWallpaperLabel(), 'neutral');
+              selectTheme(theme.id);
               setGalleryStatus(
                 isBound
-                  ? `已切换「${THEME_FULL_NAMES[theme.id]}」并自动应用匹配壁纸`
-                  : `已切换「${THEME_FULL_NAMES[theme.id]}」（尚未单独匹配壁纸）`,
+                  ? `已切换「${theme.fullLabel}」并自动应用匹配壁纸`
+                  : `已切换「${theme.fullLabel}」（尚未单独匹配壁纸）`,
                 'neutral'
               );
             },
           },
           [
             el('span', { class: 'gallery-theme-dot', style: { background: theme.accent } }),
-            THEME_SHORT_NAMES[theme.id],
+            theme.shortLabel,
             isBound ? '✓' : '',
           ]
         );
@@ -682,7 +661,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
                 setStatus(getActiveWallpaperLabel(), 'neutral');
                 setGalleryStatus(
                   nextTheme
-                    ? `已为「${THEME_FULL_NAMES[nextTheme]}」匹配「${preset.name}」`
+                    ? `已为「${THEMES[nextTheme].fullLabel}」匹配「${preset.name}」`
                     : `已取消「${preset.name}」的主题绑定`,
                   'ok'
                 );
@@ -692,7 +671,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           [
             el('option', { value: '' }, ['未匹配主题']),
             ...Object.values(THEMES).map((theme) =>
-              el('option', { value: theme.id }, [`匹配: ${THEME_FULL_NAMES[theme.id]}`])
+              el('option', { value: theme.id }, [`匹配: ${theme.fullLabel}`])
             ),
           ]
         ) as HTMLSelectElement;
@@ -704,6 +683,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             class: `gallery-card${isActive ? ' active' : ''}`,
             role: 'button',
             tabindex: '0',
+            'aria-label': preset.name,
+            'aria-pressed': String(isActive),
+            onKeydown: (e: KeyboardEvent) => {
+              if (e.target !== e.currentTarget || e.isComposing || e.repeat) return;
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              card.click();
+            },
             onClick: async () => {
               await runGalleryMutation(async () => {
                 const res = await deps.selectWallpaperFromLibrary(preset.id);
@@ -733,20 +720,16 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
     };
 
-    refreshGalleryRef = renderGallery;
-    renderGallery();
+    refreshGalleryRef = refreshGallery;
+    refreshGallery();
 
-    presetWallBtn.addEventListener('click', () => {
-      galleryWin.classList.add('open');
+    bindSubwindow(galleryWin, presetWallBtn, closeGalleryBtn, () => {
       void runGalleryMutation(async () => {
         const res = await deps.activatePresetWallpaperMode();
         const message = res.ok ? getActiveWallpaperLabel() : '启用预设壁纸保存失败';
         setStatus(message, res.ok ? 'neutral' : 'err');
         setGalleryStatus(message, res.ok ? 'neutral' : 'err');
       });
-    });
-    closeGalleryBtn.addEventListener('click', () => {
-      galleryWin.classList.remove('open');
     });
 
     auroraBgBtn.addEventListener('click', () => {
@@ -846,7 +829,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       opacitySlider.sync();
       fontSlider.sync();
       dimSlider.sync();
-      refreshRotationRef?.();
       refreshTypoRef?.();
     };
     syncAllControlsRef = syncAllControls;
@@ -901,7 +883,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       el('div', { class: 'btn-row' }, [rotResetBtn, rotNextNowBtn]),
       rotStatusEl,
     ]);
-    rotationWinRef = rotationWin;
 
     const INTERVAL_PRESETS = [
       { sec: 15, label: '15秒' },
@@ -937,10 +918,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     };
 
     const renderRotation = () => {
-      const cfgNow = deps.getConfig();
-      const auto = cfgNow.autoSwitch;
-      const lib = deps.getWallpaperLibrary();
-
+      const auto = deps.getConfig().autoSwitch;
       autoSwitchMainCheck.checked = auto.enabled;
       rotEnableCheck.checked = auto.enabled;
       const intervalLabel = formatIntervalLabel(auto.intervalSec);
@@ -948,6 +926,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         ? `运行中 · 每 ${intervalLabel}切换 · ${auto.order.length} 套参与`
         : `未开启 · 间隔 ${intervalLabel} · ${auto.order.length} 套顺序`;
 
+      if (!rotationWin.classList.contains('open')) return;
+      const lib = deps.getWallpaperLibrary();
       rotIntervalGrid.textContent = '';
       for (const preset of INTERVAL_PRESETS) {
         const pill = el(
@@ -956,7 +936,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             class: `zen-btn${auto.intervalSec === preset.sec ? ' active' : ''}`,
             onClick: () => {
               updateAutoSwitch({ intervalSec: preset.sec });
-              syncCustomIntervalInputs(preset.sec);
               setRotStatus(`切换间隔已设为 ${preset.label}`, 'ok');
             },
           },
@@ -980,13 +959,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             lib.presets.some((p) => p.id === lib.themeBindings[themeId])
         );
 
-        const includeCheck = el('input', { type: 'checkbox' }) as HTMLInputElement;
+        const includeCheck = el('input', { id: `rotate-${themeId}`, type: 'checkbox' });
         includeCheck.checked = isIncluded;
         includeCheck.addEventListener('change', () => {
           if (includeCheck.checked) {
             if (!auto.order.includes(themeId)) {
               updateAutoSwitch({ order: [...auto.order, themeId] });
-              setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」加入轮换`, 'ok');
+              setRotStatus(`已将「${theme.fullLabel}」加入轮换`, 'ok');
             }
           } else {
             if (auto.order.length <= 1) {
@@ -995,7 +974,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
               return;
             }
             updateAutoSwitch({ order: auto.order.filter((id) => id !== themeId) });
-            setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」移出轮换`);
+            setRotStatus(`已将「${theme.fullLabel}」移出轮换`);
           }
         });
 
@@ -1007,7 +986,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           const [moved] = nextOrder.splice(enabledIdx, 1);
           nextOrder.splice(targetIdx, 0, moved);
           updateAutoSwitch({ order: nextOrder });
-          setRotStatus(`已调整「${THEME_FULL_NAMES[themeId]}」至第 ${targetIdx + 1} 位`, 'ok');
+          setRotStatus(`已调整「${theme.fullLabel}」至第 ${targetIdx + 1} 位`, 'ok');
         };
 
         const upBtn = el(
@@ -1027,7 +1006,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           includeCheck,
           el('span', { class: 'rotation-rank' }, [isIncluded ? `#${enabledIdx + 1}` : '--']),
           el('span', { class: 'gallery-theme-dot', style: { background: theme.accent } }),
-          el('span', { class: 'rotation-item-name' }, [THEME_FULL_NAMES[themeId]]),
+          el('label', { class: 'rotation-item-name', for: includeCheck.id }, [theme.fullLabel]),
           el('span', { class: 'rotation-item-tag' }, [hasBoundWall ? '已配壁纸' : '极光']),
           upBtn,
           downBtn,
@@ -1051,13 +1030,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         rotEnableCheck.checked ? 'ok' : 'neutral'
       );
     });
-    autoSwitchOpenBtn.addEventListener('click', () => {
-      renderRotation();
-      rotationWin.classList.add('open');
-    });
-    closeRotationBtn.addEventListener('click', () => {
-      rotationWin.classList.remove('open');
-    });
+    bindSubwindow(rotationWin, autoSwitchOpenBtn, closeRotationBtn, renderRotation);
     rotCustomApplyBtn.addEventListener('click', () => {
       const val = Number(rotCustomNum.value);
       const unit = Number(rotCustomUnit.value) || 1;
@@ -1071,7 +1044,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       );
       updateAutoSwitch({ intervalSec: clampedSec });
       setRotStatus(
-        `已应用自定义间隔：${formatIntervalLabel(clampedSec)}（最小 5 秒）`,
+        `已应用自定义间隔：${formatIntervalLabel(clampedSec)}（最小 ${CONFIG_LIMITS.autoSwitchIntervalSec.min} 秒）`,
         'ok'
       );
     });
@@ -1081,8 +1054,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     });
     rotNextNowBtn.addEventListener('click', () => {
       deps.triggerNextThemeNow();
-      renderRotation();
-      setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, 'ok');
+      setRotStatus(`已切换至「${THEMES[deps.getConfig().theme].fullLabel}」`, 'ok');
     });
 
     const fontOpenBtn = el('button', { class: 'btn-compact' }, ['选择字体']);
@@ -1192,7 +1164,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       ]),
       el('div', { class: 'btn-row' }, [fontResetBtn]),
     ]);
-    fontWinRef = fontWin;
 
     const spacingWin = el('div', { class: 'spacing-win' }, [
       el('div', { class: 'header' }, [
@@ -1205,30 +1176,17 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       ]),
       el('div', { class: 'btn-row' }, [spacingResetBtn]),
     ]);
-    spacingWinRef = spacingWin;
 
     refreshTypoRef = renderTypo;
     renderTypo();
 
-    fontOpenBtn.addEventListener('click', () => {
-      renderTypo();
-      fontWin.classList.add('open');
-    });
-    closeFontBtn.addEventListener('click', () => {
-      fontWin.classList.remove('open');
-    });
+    bindSubwindow(fontWin, fontOpenBtn, closeFontBtn, renderTypo);
     fontResetBtn.addEventListener('click', () => {
       deps.updateConfig({ fontPreset: DEFAULT_CONFIG.fontPreset });
       renderTypo();
     });
 
-    spacingOpenBtn.addEventListener('click', () => {
-      renderTypo();
-      spacingWin.classList.add('open');
-    });
-    closeSpacingBtn.addEventListener('click', () => {
-      spacingWin.classList.remove('open');
-    });
+    bindSubwindow(spacingWin, spacingOpenBtn, closeSpacingBtn, renderTypo);
     spacingResetBtn.addEventListener('click', () => {
       deps.updateConfig({
         lineHeight: DEFAULT_CONFIG.lineHeight,
@@ -1243,7 +1201,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         class: 'btn',
         onClick: () => {
           deps.updateConfig({ ...DEFAULT_CONFIG });
-          syncAllControls(deps.getConfig());
+          refreshConfig();
           refreshTheme();
           setStatus('已恢复默认美化配置（保留当前壁纸）', 'ok');
         },
@@ -1284,7 +1242,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         codeMathToggle.row,
         streamingGlowToggle.row,
         miniTocToggle.row,
-        performanceModeToggle.row,
+        el('div', { class: 'row' }, [
+          performanceModeToggle.row,
+          el('div', { class: 'hint' }, ['同时停用呼吸动画，降低 Canvas 绘制频率并减少粒子与拖尾。']),
+        ]),
         rainbowTextToggle.row,
         glowHaloToggle.row,
         typingFxToggle.row,
@@ -1396,31 +1357,20 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         suppressNextClick = false;
         return;
       }
-      drawer.classList.toggle('open');
+      toggleDrawer();
     });
-    closeBtn.addEventListener('click', () => {
-      rotationWin.classList.remove('open');
-      galleryWin.classList.remove('open');
-      fontWin.classList.remove('open');
-      spacingWin.classList.remove('open');
-      drawer.classList.remove('open');
-    });
+    closeBtn.addEventListener('click', closeDrawer);
 
+    // Rotation overlays the gallery, so Escape dismisses it first.
+    subwindows = [rotationWin, galleryWin, fontWin, spacingWin];
     shadow.append(uiStyleEl, fab, drawer);
     (document.body || document.documentElement).appendChild(host);
     attachGlobalCloseListeners();
   }
 
   function toggleDrawer(): void {
-    if (drawerEl) {
-      drawerEl.classList.toggle('open');
-      return;
-    }
-    const host = document.getElementById(UI_HOST_ID);
-    const drawer = host?.shadowRoot?.querySelector('.drawer');
-    if (drawer) {
-      drawer.classList.toggle('open');
-    }
+    if (drawerEl?.classList.contains('open')) closeDrawer();
+    else drawerEl?.classList.add('open');
   }
 
   return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus, refreshConfig };

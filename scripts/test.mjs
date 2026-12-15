@@ -9,35 +9,42 @@ const rootDir = resolve(__dirname, '..');
 const testsDir = resolve(rootDir, 'tests');
 const outDir = resolve(rootDir, '.test-dist');
 
-rmSync(outDir, { recursive: true, force: true });
-mkdirSync(outDir, { recursive: true });
+async function runTests() {
+  const testFiles = readdirSync(testsDir)
+    .filter((f) => f.endsWith('.test.ts'))
+    .map((f) => resolve(testsDir, f));
 
-const testFiles = readdirSync(testsDir)
-  .filter((f) => f.endsWith('.test.ts'))
-  .map((f) => resolve(testsDir, f));
+  if (testFiles.length === 0) {
+    console.log('No test files found.');
+    return;
+  }
 
-if (testFiles.length === 0) {
-  console.log('No test files found.');
-  process.exit(0);
+  try {
+    rmSync(outDir, { recursive: true, force: true });
+    mkdirSync(outDir, { recursive: true });
+
+    await build({
+      entryPoints: testFiles,
+      outdir: outDir,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node24',
+      outExtension: { '.js': '.mjs' },
+    });
+
+    const builtFiles = readdirSync(outDir)
+      .filter((f) => f.endsWith('.mjs'))
+      .map((f) => resolve(outDir, f));
+
+    const res = spawnSync(process.execPath, ['--test', ...builtFiles], {
+      stdio: 'inherit',
+    });
+
+    process.exitCode = res.status ?? 1;
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 }
 
-await build({
-  entryPoints: testFiles,
-  outdir: outDir,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node24',
-  outExtension: { '.js': '.mjs' },
-});
-
-const builtFiles = readdirSync(outDir)
-  .filter((f) => f.endsWith('.mjs'))
-  .map((f) => resolve(outDir, f));
-
-const res = spawnSync(process.execPath, ['--test', ...builtFiles], {
-  stdio: 'inherit',
-});
-
-rmSync(outDir, { recursive: true, force: true });
-process.exit(res.status ?? 1);
+await runTests();

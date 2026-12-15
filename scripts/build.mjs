@@ -36,7 +36,6 @@ const userScriptBanner = `// ==UserScript==
 `;
 
 mkdirSync(dirname(outfile), { recursive: true });
-writeFileSync(metaOutfile, userScriptBanner, 'utf8');
 
 /** @type {import('esbuild').BuildOptions} */
 const buildOptions = {
@@ -44,7 +43,7 @@ const buildOptions = {
   bundle: true,
   outfile,
   format: 'iife',
-  target: ['chrome110', 'edge110'],
+  target: ['chrome118', 'edge118'],
   charset: 'utf8',
   minify: false,
   legalComments: 'inline',
@@ -56,12 +55,27 @@ const buildOptions = {
   },
 };
 
+function writeMetadata() {
+  writeFileSync(metaOutfile, userScriptBanner, 'utf8');
+}
+
 if (isWatch) {
-  const ctx = await context(buildOptions);
+  const ctx = await context({
+    ...buildOptions,
+    plugins: [{
+      name: 'userscript-metadata',
+      setup(builder) {
+        builder.onEnd(({ errors }) => {
+          if (!errors.length) writeMetadata();
+        });
+      },
+    }],
+  });
   await ctx.watch();
   console.log('[watch] Watching src/ for changes -> dist/gemini-aurora-beautify.user.js');
 } else {
   await build(buildOptions);
+  writeMetadata();
   console.log(
     `[build] Built dist/gemini-aurora-beautify.user.js + .meta.js (v${pkg.version})`
   );

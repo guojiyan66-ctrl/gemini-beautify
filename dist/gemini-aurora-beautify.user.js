@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.7
+// @version      1.9.8
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.7" : "1.9.7";
+  var APP_VERSION = true ? "1.9.8" : "1.9.8";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -47,6 +47,10 @@
   var BG_LAYER_ID = "gemini-aurora-beautify-bg";
   var UI_HOST_ID = "gemini-aurora-beautify-ui";
   var TOC_HOST_ID = "gemini-aurora-beautify-toc";
+  var HIDDEN_ATTR = "data-ga-hidden";
+  var DOWNLOAD_APP_HIDDEN_VALUE = "download-app";
+  var SHARE_HIDDEN_VALUE = "share-button";
+  var ACTIVE_CONV_ATTR = "data-ga-active-conv";
   var STREAMING_ATTR = "data-ga-streaming";
   var TOC_FLASH_ATTR = "data-ga-toc-flash";
   var POWER_SAVE_ATTR = "data-ga-paused";
@@ -210,12 +214,8 @@
   }
 
   // src/core/dom-cleaner.ts
-  var HIDDEN_ATTR = "data-ga-hidden";
   var PREV_DISPLAY_ATTR = "data-ga-prev-display";
   var PREV_PRIORITY_ATTR = "data-ga-prev-display-priority";
-  var DOWNLOAD_APP_HIDDEN_VALUE = "download-app";
-  var SHARE_HIDDEN_VALUE = "share-button";
-  var ACTIVE_CONV_ATTR = "data-ga-active-conv";
   var DOWNLOAD_APP_EXACT_LABELS = /* @__PURE__ */ new Set([
     "下载应用",
     "下载应用程序",
@@ -567,7 +567,173 @@
     }
   }
 
+  // src/core/power.ts
+  var IDLE_PAUSE_MS = 25e3;
+  var BLUR_GRACE_MS = 3500;
+  function getFrameFloorMs(performanceMode = false) {
+    return performanceMode ? 34 : 24;
+  }
+  function evaluatePowerSave(input) {
+    if (input.hidden) {
+      return { paused: true, reason: "tab-hidden" };
+    }
+    if (!input.hasFocus && !input.isStreaming && input.blurredMs >= BLUR_GRACE_MS) {
+      return { paused: true, reason: "window-blur" };
+    }
+    if (!input.isStreaming && input.idleMs >= IDLE_PAUSE_MS) {
+      return { paused: true, reason: "user-idle" };
+    }
+    return { paused: false, reason: "active" };
+  }
+  function getAdaptiveFrameIntervalMs(params) {
+    if (params.paused) return 0;
+    if (!params.hasFocus && params.isStreaming) return 42;
+    return getFrameFloorMs(params.performanceMode);
+  }
+  function createPowerSaveController(opts) {
+    const activeSnapshot = () => ({
+      paused: false,
+      reason: "active",
+      targetFps: Math.round(1e3 / getFrameFloorMs(opts?.isPerformanceMode?.()))
+    });
+    let snapshot = activeSnapshot();
+    let started = false;
+    let lastActivityAt = Date.now();
+    let blurStartedAt = null;
+    let lastActivityBumpAt = 0;
+    const listeners = /* @__PURE__ */ new Set();
+    const defaultStreamingCheck = () => typeof document !== "undefined" && document.documentElement?.getAttribute(STREAMING_ATTR) === "true";
+    const checkStreaming = () => opts?.isStreaming ? opts.isStreaming() : defaultStreamingCheck();
+    const windowHasFocus = () => typeof document === "undefined" || typeof document.hasFocus !== "function" || document.hasFocus();
+    const computeSnapshot = () => {
+      if (typeof document === "undefined") {
+        return activeSnapshot();
+      }
+      const now = Date.now();
+      const hidden = Boolean(document.hidden);
+      const hasFocus = windowHasFocus();
+      if (hasFocus) {
+        blurStartedAt = null;
+      } else if (blurStartedAt === null) {
+        blurStartedAt = now;
+      }
+      const isStreaming = checkStreaming();
+      const idleMs = Math.max(0, now - lastActivityAt);
+      const blurredMs = blurStartedAt === null ? 0 : Math.max(0, now - blurStartedAt);
+      const decision = evaluatePowerSave({
+        hidden,
+        hasFocus,
+        isStreaming,
+        idleMs,
+        blurredMs
+      });
+      const interval = getAdaptiveFrameIntervalMs({
+        paused: decision.paused,
+        performanceMode: opts?.isPerformanceMode?.(),
+        hasFocus,
+        isStreaming
+      });
+      const targetFps = interval === 0 ? 0 : Math.round(1e3 / interval);
+      return {
+        paused: decision.paused,
+        reason: decision.reason,
+        targetFps
+      };
+    };
+    const sync = () => {
+      const next = computeSnapshot();
+      const changed = next.paused !== snapshot.paused || next.reason !== snapshot.reason || next.targetFps !== snapshot.targetFps;
+      snapshot = next;
+      if (typeof document !== "undefined" && document.documentElement) {
+        if (next.paused) {
+          if (document.documentElement.getAttribute(POWER_SAVE_ATTR) !== "true") {
+            document.documentElement.setAttribute(POWER_SAVE_ATTR, "true");
+          }
+        } else {
+          document.documentElement.removeAttribute(POWER_SAVE_ATTR);
+        }
+      }
+      if (changed) {
+        listeners.forEach((cb) => cb(next));
+      }
+    };
+    const notifyActivity = () => {
+      const now = Date.now();
+      const wasPaused = snapshot.paused;
+      lastActivityAt = now;
+      blurStartedAt = null;
+      if (!wasPaused) {
+        lastActivityBumpAt = now;
+        return;
+      }
+      if (now - lastActivityBumpAt < 200) {
+        return;
+      }
+      lastActivityBumpAt = now;
+      sync();
+    };
+    const notifyActivityThrottled = () => {
+      const now = Date.now();
+      if (now - lastActivityBumpAt < 300) return;
+      lastActivityBumpAt = now;
+      lastActivityAt = now;
+      if (snapshot.paused) {
+        sync();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        blurStartedAt = null;
+        lastActivityAt = Date.now();
+      }
+      sync();
+    };
+    const start = () => {
+      if (started || typeof window === "undefined" || typeof document === "undefined") return;
+      started = true;
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      window.addEventListener("focus", () => {
+        blurStartedAt = null;
+        notifyActivity();
+      });
+      window.addEventListener("blur", () => {
+        if (blurStartedAt === null) {
+          blurStartedAt = Date.now();
+        }
+        sync();
+      });
+      window.addEventListener("pointerdown", notifyActivity, { passive: true });
+      window.addEventListener("pointermove", notifyActivityThrottled, { passive: true });
+      window.addEventListener("wheel", notifyActivityThrottled, { passive: true });
+      document.addEventListener("keydown", notifyActivity, { passive: true, capture: true });
+      if (typeof window.setInterval === "function") {
+        window.setInterval(sync, 1e3);
+      }
+      sync();
+    };
+    return {
+      start,
+      sync,
+      notifyActivity,
+      getSnapshot: () => snapshot,
+      getFrameIntervalMs: () => getAdaptiveFrameIntervalMs({
+        paused: snapshot.paused,
+        performanceMode: opts?.isPerformanceMode?.(),
+        hasFocus: windowHasFocus(),
+        isStreaming: checkStreaming()
+      }),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }
+    };
+  }
+
   // src/core/effects.ts
+  var DEFAULT_TRAIL_DECAY = 0.025;
+  var MIN_TRAIL_ALPHA = 0.02;
   var FX_CANVAS_ID = "gemini-aurora-fx-canvas";
   var PALETTES = {
     rainbow: ["#fbbf24", "#f472b6", "#c084fc", "#38bdf8", "#34d399", "#fde68a"],
@@ -671,12 +837,12 @@
   function distanceSquared(dx, dy) {
     return dx * dx + dy * dy;
   }
-  function fadeNodes(nodes, decay) {
+  function fadeNodes(nodes, decay = DEFAULT_TRAIL_DECAY) {
     let live = 0;
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i];
       node.alpha -= decay;
-      if (node.alpha > 0.02) nodes[live++] = node;
+      if (node.alpha > MIN_TRAIL_ALPHA) nodes[live++] = node;
     }
     nodes.length = live;
   }
@@ -765,18 +931,14 @@
     let streamGlowAlpha = 0;
     let colorCycleIdx = 0;
     let latestMutatedMarkdown = null;
-    let currentDpr = 1;
+    let caretUpdateRaf = 0;
+    let pendingCaretTarget = null;
+    let pendingBurstCount = 0;
+    const streamEnabled = () => options.isEnabled() && (options.isStreamingGlowEnabled?.() ?? true);
     const resizeCanvas = () => {
       if (!canvas) return;
-      const dpr = 1;
-      currentDpr = dpr;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      canvas.width = Math.max(1, Math.floor(w * dpr));
-      canvas.height = Math.max(1, Math.floor(h * dpr));
-      if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
+      canvas.width = Math.max(1, window.innerWidth);
+      canvas.height = Math.max(1, window.innerHeight);
     };
     const ensureCanvas = () => {
       if (!document.body) return null;
@@ -859,7 +1021,7 @@
       context.restore();
     };
     const drawGlowingHead = (context, head, alpha, colors, idxOffset) => {
-      if (!head || alpha <= 0.02) return;
+      if (!head || alpha <= MIN_TRAIL_ALPHA) return;
       const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
       const halfH = Math.max(7, head.height * 0.48);
       context.save();
@@ -916,29 +1078,46 @@
         }
       }
       if (nodes.length > 28) nodes.splice(0, nodes.length - 28);
-      fadeNodes(nodes, 0.025);
+      fadeNodes(nodes);
     };
-    const clearFxAndStop = () => {
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-      lastFrameAt = 0;
-      latestMutatedMarkdown = null;
+    const clearTyping = () => {
+      if (caretUpdateRaf) window.cancelAnimationFrame(caretUpdateRaf);
+      caretUpdateRaf = 0;
+      pendingCaretTarget = null;
+      pendingBurstCount = 0;
       particles.length = 0;
-      caretNodes = [];
-      streamNodes = [];
-      mouseNodes.length = 0;
+      caretNodes.length = 0;
       targetCaret = null;
       visualHead = null;
+      headGlowAlpha = 0;
+    };
+    const clearStreaming = () => {
+      latestMutatedMarkdown = null;
+      streamNodes.length = 0;
       targetStream = null;
       streamHead = null;
-      headGlowAlpha = 0;
       streamGlowAlpha = 0;
+    };
+    const clearFxAndStop = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      lastFrameAt = 0;
+      clearTyping();
+      clearStreaming();
+      mouseNodes.length = 0;
       if (ctx && canvas) {
         ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
         canvas.style.display = "none";
       }
+    };
+    const syncEnabledEffects = () => {
+      if (options.shouldPause?.() || !options.isEnabled() && !options.isMouseTrailEnabled()) {
+        clearFxAndStop();
+        return;
+      }
+      if (!options.isEnabled()) clearTyping();
+      if (!streamEnabled()) clearStreaming();
+      if (!options.isMouseTrailEnabled()) mouseNodes.length = 0;
     };
     const tick = (now = performance.now()) => {
       rafId = 0;
@@ -947,11 +1126,8 @@
         return;
       }
       const perfMode = Boolean(options.isPerformanceMode?.());
-      const minInterval = Math.max(perfMode ? 34 : 24, options.getFrameIntervalMs?.() ?? 24);
-      if (minInterval <= 0) {
-        clearFxAndStop();
-        return;
-      }
+      const floor = getFrameFloorMs(perfMode);
+      const minInterval = Math.max(floor, options.getFrameIntervalMs?.() ?? floor);
       if (lastFrameAt > 0 && now - lastFrameAt < minInterval) {
         rafId = window.requestAnimationFrame(tick);
         return;
@@ -962,24 +1138,12 @@
       if (markdown?.isConnected) updateStreamCaret(markdown);
       const context = ensureCanvas();
       if (!context || !canvas) return;
-      if (currentDpr !== 1) {
-        resizeCanvas();
-      }
       const w = window.innerWidth;
       const h = window.innerHeight;
       context.clearRect(0, 0, w, h);
       const colors = pickFxColors(options.getPalette());
-      const fxEnabled = options.isEnabled();
-      if (!fxEnabled) {
-        targetCaret = null;
-        visualHead = null;
-        targetStream = null;
-        streamHead = null;
-        headGlowAlpha = 0;
-        streamGlowAlpha = 0;
-      }
       stepChaser(targetCaret, visualHead, caretNodes);
-      headGlowAlpha = Math.max(0, headGlowAlpha - 0.025);
+      headGlowAlpha = Math.max(0, headGlowAlpha - DEFAULT_TRAIL_DECAY);
       drawCometRibbon(context, caretNodes, colors, 0);
       drawGlowingHead(context, visualHead, headGlowAlpha, colors, 0);
       stepChaser(targetStream, streamHead, streamNodes);
@@ -998,7 +1162,7 @@
           p.vy += 0.035;
           p.vx *= 0.98;
           p.alpha -= p.decay;
-          if (p.alpha <= 0.02) {
+          if (p.alpha <= MIN_TRAIL_ALPHA) {
             particles.splice(i, 1);
             continue;
           }
@@ -1016,7 +1180,7 @@
         }
         context.restore();
       }
-      const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > 0.02 || streamGlowAlpha > 0.02;
+      const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > MIN_TRAIL_ALPHA || streamGlowAlpha > MIN_TRAIL_ALPHA;
       if (active) {
         rafId = window.requestAnimationFrame(tick);
       } else if (canvas) {
@@ -1084,7 +1248,7 @@
       kickLoop();
     };
     const updateStreamCaret = (markdownEl) => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
+      if (options.shouldPause?.() || !streamEnabled()) return;
       const pos = findLastTextEndPoint(markdownEl);
       if (!pos) return;
       if (!streamHead) {
@@ -1102,9 +1266,6 @@
       targetStream = pos;
       streamGlowAlpha = 0.85;
     };
-    let caretUpdateRaf = 0;
-    let pendingCaretTarget = null;
-    let pendingBurstCount = 0;
     const flushCaretUpdate = () => {
       caretUpdateRaf = 0;
       const target = pendingCaretTarget;
@@ -1207,7 +1368,7 @@
     const attachStreamObserver = () => {
       if (!document.body) return;
       const observer = new MutationObserver((mutations) => {
-        if (latestMutatedMarkdown || !options.isEnabled() || options.shouldPause?.()) return;
+        if (latestMutatedMarkdown || !streamEnabled() || options.shouldPause?.()) return;
         for (let i = mutations.length - 1; i >= 0; i -= 1) {
           const m = mutations[i];
           const target = m.target instanceof Element ? m.target : m.target.parentElement;
@@ -1226,6 +1387,7 @@
       window.addEventListener("DOMContentLoaded", attachStreamObserver, { once: true });
     }
     window.addEventListener("resize", resizeCanvas);
+    return syncEnabledEffects;
   }
 
   // src/core/streaming.ts
@@ -1415,171 +1577,12 @@
     }
   }
 
-  // src/core/power.ts
-  var IDLE_PAUSE_MS = 25e3;
-  var BLUR_GRACE_MS = 3500;
-  function evaluatePowerSave(input) {
-    if (input.hidden) {
-      return { paused: true, reason: "tab-hidden" };
-    }
-    if (!input.hasFocus && !input.isStreaming && input.blurredMs >= BLUR_GRACE_MS) {
-      return { paused: true, reason: "window-blur" };
-    }
-    if (!input.isStreaming && input.idleMs >= IDLE_PAUSE_MS) {
-      return { paused: true, reason: "user-idle" };
-    }
-    return { paused: false, reason: "active" };
-  }
-  function getAdaptiveFrameIntervalMs(params) {
-    if (params.paused) return 0;
-    if (!params.hasFocus && params.isStreaming) return 42;
-    return 15;
-  }
-  var latestSnapshot = {
-    paused: false,
-    reason: "active",
-    targetFps: 60
-  };
-  function createPowerSaveController(opts) {
-    let started = false;
-    let lastActivityAt = Date.now();
-    let blurStartedAt = null;
-    let lastActivityBumpAt = 0;
-    const listeners = /* @__PURE__ */ new Set();
-    const defaultStreamingCheck = () => typeof document !== "undefined" && document.documentElement?.getAttribute(STREAMING_ATTR) === "true";
-    const checkStreaming = () => opts?.isStreaming ? opts.isStreaming() : defaultStreamingCheck();
-    const computeSnapshot = () => {
-      if (typeof document === "undefined") {
-        return { paused: false, reason: "active", targetFps: 60 };
-      }
-      const now = Date.now();
-      const hidden = Boolean(document.hidden);
-      const hasFocus = typeof document.hasFocus === "function" ? document.hasFocus() : true;
-      if (hasFocus) {
-        blurStartedAt = null;
-      } else if (blurStartedAt === null) {
-        blurStartedAt = now;
-      }
-      const isStreaming = checkStreaming();
-      const idleMs = Math.max(0, now - lastActivityAt);
-      const blurredMs = blurStartedAt === null ? 0 : Math.max(0, now - blurStartedAt);
-      const decision = evaluatePowerSave({
-        hidden,
-        hasFocus,
-        isStreaming,
-        idleMs,
-        blurredMs
-      });
-      const interval = getAdaptiveFrameIntervalMs({
-        paused: decision.paused,
-        hasFocus,
-        isStreaming
-      });
-      const targetFps = interval === 0 ? 0 : interval >= 40 ? 24 : 60;
-      return {
-        paused: decision.paused,
-        reason: decision.reason,
-        targetFps
-      };
-    };
-    const sync = () => {
-      const next = computeSnapshot();
-      const changed = next.paused !== latestSnapshot.paused || next.reason !== latestSnapshot.reason || next.targetFps !== latestSnapshot.targetFps;
-      latestSnapshot = next;
-      if (typeof document !== "undefined" && document.documentElement) {
-        if (next.paused) {
-          if (document.documentElement.getAttribute(POWER_SAVE_ATTR) !== "true") {
-            document.documentElement.setAttribute(POWER_SAVE_ATTR, "true");
-          }
-        } else {
-          document.documentElement.removeAttribute(POWER_SAVE_ATTR);
-        }
-      }
-      if (changed) {
-        listeners.forEach((cb) => cb(next));
-      }
-    };
-    const notifyActivity = () => {
-      const now = Date.now();
-      const wasPaused = latestSnapshot.paused;
-      lastActivityAt = now;
-      blurStartedAt = null;
-      if (!wasPaused) {
-        lastActivityBumpAt = now;
-        return;
-      }
-      if (now - lastActivityBumpAt < 200) {
-        return;
-      }
-      lastActivityBumpAt = now;
-      sync();
-    };
-    const notifyActivityThrottled = () => {
-      const now = Date.now();
-      if (now - lastActivityBumpAt < 300) return;
-      lastActivityBumpAt = now;
-      lastActivityAt = now;
-      if (latestSnapshot.paused) {
-        sync();
-      }
-    };
-    const onVisibilityChange = () => {
-      if (typeof document !== "undefined" && !document.hidden) {
-        blurStartedAt = null;
-        lastActivityAt = Date.now();
-      }
-      sync();
-    };
-    const start = () => {
-      if (started || typeof window === "undefined" || typeof document === "undefined") return;
-      started = true;
-      document.addEventListener("visibilitychange", onVisibilityChange);
-      window.addEventListener("focus", () => {
-        blurStartedAt = null;
-        notifyActivity();
-      });
-      window.addEventListener("blur", () => {
-        if (blurStartedAt === null) {
-          blurStartedAt = Date.now();
-        }
-        sync();
-      });
-      window.addEventListener("pointerdown", notifyActivity, { passive: true });
-      window.addEventListener("pointermove", notifyActivityThrottled, { passive: true });
-      window.addEventListener("wheel", notifyActivityThrottled, { passive: true });
-      document.addEventListener("keydown", notifyActivity, { passive: true, capture: true });
-      if (typeof window.setInterval === "function") {
-        window.setInterval(sync, 1e3);
-      }
-      sync();
-    };
-    return {
-      start,
-      sync,
-      notifyActivity,
-      getSnapshot: () => latestSnapshot,
-      getFrameIntervalMs: () => {
-        if (typeof document === "undefined") return 15;
-        const hasFocus = typeof document.hasFocus === "function" ? document.hasFocus() : true;
-        return getAdaptiveFrameIntervalMs({
-          paused: latestSnapshot.paused,
-          hasFocus,
-          isStreaming: checkStreaming()
-        });
-      },
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      }
-    };
-  }
-
   // src/themes/presets.ts
   var THEMES = {
     woodfish: {
       id: "woodfish",
+      shortLabel: "彩云",
+      fullLabel: "彩云流光",
       name: "彩云流光 · Sunset Nebula",
       tag: "暖杏粉紫彩云",
       bg: "#110d1f",
@@ -1603,6 +1606,8 @@
     },
     "emerald-abyss": {
       id: "emerald-abyss",
+      shortLabel: "翡翠",
+      fullLabel: "翡翠极昼",
       name: "翡翠极昼 · Emerald Aurora",
       tag: "深海青翠极光",
       bg: "#041412",
@@ -1626,6 +1631,8 @@
     },
     "velvet-crimson": {
       id: "velvet-crimson",
+      shortLabel: "绯夜",
+      fullLabel: "绯夜魅影",
       name: "绯夜魅影 · Velvet Crimson",
       tag: "黑曜石与香槟金",
       bg: "#0c070a",
@@ -1649,6 +1656,8 @@
     },
     "sakura-twilight": {
       id: "sakura-twilight",
+      shortLabel: "樱夜",
+      fullLabel: "樱吹雪夜",
       name: "樱吹雪夜 · Sakura Twilight",
       tag: "靛蓝夜樱梦幻",
       bg: "#100e23",
@@ -1672,6 +1681,8 @@
     },
     "cyber-grid": {
       id: "cyber-grid",
+      shortLabel: "赛博",
+      fullLabel: "赛博霓虹",
       name: "赛博霓虹 · Cyberpunk",
       tag: "电光青粉微网格",
       bg: "#05060b",
@@ -2044,7 +2055,8 @@
   function estimateDataUrlBytes(dataUrl) {
     const commaIdx = dataUrl.indexOf(",");
     if (commaIdx === -1) return dataUrl.length;
-    return Math.max(0, Math.round((dataUrl.length - commaIdx - 1) * 3 / 4));
+    const padding = dataUrl.endsWith("==") ? 2 : dataUrl.endsWith("=") ? 1 : 0;
+    return Math.max(0, Math.floor((dataUrl.length - commaIdx - 1) * 3 / 4) - padding);
   }
   function cleanPresetName(rawName, fallback = "自定义壁纸") {
     if (typeof rawName !== "string") return fallback;
@@ -2329,13 +2341,18 @@
     const parts = [];
     const stopButton = `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
     const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
-    if (!cfg.performanceMode && (cfg.glowHalo || cfg.rainbowText)) {
+    const streamingTargets = ["model-response", "generative-ui-response", ".response-container"].map((origin) => `${origin}[${STREAMING_ATTR}="true"]`);
+    const rainbowTarget = `:is(${streamingTargets.join(", ")}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)`;
+    if (!cfg.performanceMode && cfg.glowHalo) {
       parts.push(`
-      @keyframes ga-halo-spin {
+      @keyframes ga-halo-breathe {
         0%, 100% { opacity: 0.68; }
         50% { opacity: 1; }
       }
-
+    `);
+    }
+    if (!cfg.performanceMode && cfg.rainbowText) {
+      parts.push(`
       @keyframes ga-rainbow-flow {
         0% { background-position: 0% 50%; }
         100% { background-position: 100% 50%; }
@@ -2346,7 +2363,7 @@
       const haloGradient = "conic-gradient(from 135deg, #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)";
       const outerBloom = "0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)";
       parts.push(`
-      /* 旋转七彩流光光环：悬浮输入坞 */
+      /* 流光呼吸光环：悬浮输入坞 */
       input-area-v2,
       input-area,
       .text-input-field:not(input-area-v2 *):not(input-area *) {
@@ -2369,7 +2386,7 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-spin 5s ease-in-out infinite;"}
+        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-breathe 5s ease-in-out infinite;"}
         opacity: 0.86;
       }
 
@@ -2380,8 +2397,8 @@
         padding: 2px;
       }
 
-      /* 旋转七彩流光光环：侧边栏当前选中会话 */
-      [data-ga-active-conv="true"],
+      /* 流光呼吸光环：侧边栏当前选中会话 */
+      [${ACTIVE_CONV_ATTR}="true"],
       bard-sidenav .conversation.selected,
       bard-sidenav [aria-current="page"],
       bard-sidenav [aria-selected="true"],
@@ -2393,7 +2410,7 @@
         box-shadow: 0 0 16px -4px rgba(251, 191, 36, 0.34), 0 0 24px -8px rgba(168, 85, 247, 0.28) !important;
       }
 
-      [data-ga-active-conv="true"]::after,
+      [${ACTIVE_CONV_ATTR}="true"]::after,
       bard-sidenav .conversation.selected::after,
       bard-sidenav [aria-current="page"]::after,
       bard-sidenav [aria-selected="true"]::after,
@@ -2410,7 +2427,7 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-spin 4.5s ease-in-out infinite;"}
+        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-breathe 4.5s ease-in-out infinite;"}
       }
     `);
     }
@@ -2431,7 +2448,7 @@
         }
 
         ${cfg.performanceMode ? "" : `
-        :is(model-response[${STREAMING_ATTR}="true"], generative-ui-response[${STREAMING_ATTR}="true"], .response-container[${STREAMING_ATTR}="true"]) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
+        ${rainbowTarget} {
           animation: ga-rainbow-flow 6s linear infinite;
         }`}
 
@@ -2544,22 +2561,14 @@
         }
       }
 
-      model-response[${STREAMING_ATTR}="true"],
-      generative-ui-response[${STREAMING_ATTR}="true"],
-      .response-container[${STREAMING_ATTR}="true"],
-      input-area-v2[${STREAMING_ATTR}="true"],
-      input-area[${STREAMING_ATTR}="true"] {
+      ${streamingTargets.join(",\n      ")} {
         position: relative !important;
         outline: 1.5px solid var(--ga-border-glow);
         outline-offset: 2px;
         animation: ga-streaming-outline 2.2s ease-in-out infinite;
       }
 
-      model-response[${STREAMING_ATTR}="true"]::before,
-      generative-ui-response[${STREAMING_ATTR}="true"]::before,
-      .response-container[${STREAMING_ATTR}="true"]::before,
-      input-area-v2[${STREAMING_ATTR}="true"]::before,
-      input-area[${STREAMING_ATTR}="true"]::before {
+      ${streamingTargets.map((selector) => `${selector}::before`).join(",\n      ")} {
         content: "";
         position: absolute;
         inset: -2px;
@@ -2604,12 +2613,12 @@
     }
   `);
     const animated = [];
-    if (cfg.glowHalo) {
+    if (!cfg.performanceMode && cfg.glowHalo) {
       animated.push(
         "input-area-v2::after",
         "input-area::after",
         ".text-input-field::after",
-        '[data-ga-active-conv="true"]::after',
+        `[${ACTIVE_CONV_ATTR}="true"]::after`,
         "bard-sidenav .conversation.selected::after",
         'bard-sidenav [aria-current="page"]::after',
         'bard-sidenav [aria-selected="true"]::after',
@@ -2618,23 +2627,11 @@
       );
     }
     if (streamingEnabled) {
-      const origins = [
-        "model-response",
-        "generative-ui-response",
-        ".response-container",
-        "input-area-v2",
-        "input-area"
-      ];
-      for (const origin of origins) {
-        const selector = `${origin}[${STREAMING_ATTR}="true"]`;
+      for (const selector of streamingTargets) {
         animated.push(selector, `${selector}::before`);
       }
     }
-    if (cfg.rainbowText) {
-      animated.push(
-        ":is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)"
-      );
-    }
+    if (!cfg.performanceMode && cfg.rainbowText) animated.push(rainbowTarget);
     const pausedRoot = `html[${POWER_SAVE_ATTR}="true"]`;
     const paused = animated.map((selector) => `${pausedRoot} ${selector}`);
     if (streamingEnabled) {
@@ -2662,10 +2659,10 @@
   var CLEAN_RULES = `
   /* 轻度精简：隐藏顶部「下载应用」「分享」、底部免责声明与推广提示，收紧底部留白 */
   :is(
-    html body [data-ga-hidden="download-app"],
-    :root [data-ga-hidden="download-app"],
-    html body [data-ga-hidden="share-button"],
-    :root [data-ga-hidden="share-button"],
+    html body [${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"],
+    :root [${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"],
+    html body [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"],
+    :root [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"],
     [data-test-id*="download-app"],
     [data-test-id*="get-app"],
     [data-testid*="download-app"],
@@ -2839,7 +2836,7 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/styles/builder.ts
-  function buildWallpaperBackdrop(safeWallpaperUrl, theme, dimAlpha, fixedAttachment = true) {
+  function buildWallpaperBackdrop(safeWallpaperUrl, theme, dimAlpha, fixedAttachment) {
     const baseLayer = fixedAttachment ? `url("${safeWallpaperUrl}") center / cover no-repeat fixed` : `url("${safeWallpaperUrl}") center / cover no-repeat`;
     if (dimAlpha <= 0) {
       return baseLayer;
@@ -2858,11 +2855,7 @@ ${CINEMA_EXTRA_RULES}`;
       baseLayer
     ].join(", ");
   }
-  function buildWallpaperCss(cfg, wallpaperDataUrl = "") {
-    if (!cfg.enabled) {
-      return `#${BG_LAYER_ID} { display: none !important; }`;
-    }
-    const t = getThemePreset(cfg.theme);
+  function buildBackdropRules(cfg, t, wallpaperDataUrl, fixedAttachment) {
     const dimAlpha = clamp(
       numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
       CONFIG_LIMITS.wallpaperDim.min,
@@ -2870,8 +2863,16 @@ ${CINEMA_EXTRA_RULES}`;
     ) / 100;
     const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
     const hasWallpaper = Boolean(safeWallpaperUrl);
-    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, false) : t.backdrop;
+    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, fixedAttachment) : t.backdrop;
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
+    return `background: ${backdropRule} !important;
+      ${backdropSizeRule}`;
+  }
+  function buildWallpaperCss(cfg, wallpaperDataUrl = "") {
+    if (!cfg.enabled) {
+      return `#${BG_LAYER_ID} { display: none !important; }`;
+    }
+    const t = getThemePreset(cfg.theme);
     return `
     #${BG_LAYER_ID} {
       display: block !important;
@@ -2881,8 +2882,7 @@ ${CINEMA_EXTRA_RULES}`;
       pointer-events: none !important;
       contain: layout paint style !important;
       transform: translateZ(0) !important;
-      background: ${backdropRule} !important;
-      ${backdropSizeRule}
+      ${buildBackdropRules(cfg, t, wallpaperDataUrl, false)}
       background-color: ${t.bg} !important;
     }
   `;
@@ -3229,27 +3229,23 @@ ${CINEMA_EXTRA_RULES}`;
       CONFIG_LIMITS.cardOpacity.min,
       CONFIG_LIMITS.cardOpacity.max
     );
-    const dimAlpha = clamp(
-      numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
-      CONFIG_LIMITS.wallpaperDim.min,
-      CONFIG_LIMITS.wallpaperDim.max
-    ) / 100;
     const surface = scaleCssAlpha(t.surface, cardOpacity);
     const surfaceElevated = scaleCssAlpha(t.surfaceElevated, cardOpacity);
     const userBubble = scaleCssAlpha(t.userBubble, cardOpacity);
     const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
     const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
-    const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
-    const hasWallpaper = Boolean(safeWallpaperUrl);
     const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
-    const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, true) : t.backdrop;
-    const effectiveBlur = cfg.performanceMode ? 0 : blur;
-    const glassFilter = (px) => px <= 0 ? "none" : `blur(${px}px)`;
-    const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)));
-    const topbarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, effectiveBlur));
-    const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, Math.max(4, effectiveBlur)));
-    const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(12, Math.max(6, effectiveBlur)));
-    const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
+    const { step, max } = CONFIG_LIMITS.blurPx;
+    const strength = Math.max(0, blur - step) / (max - step);
+    const glassFilter = (minPx, maxPx) => {
+      if (cfg.performanceMode || blur === 0) return "none";
+      const px = minPx + (maxPx - minPx) * strength;
+      return `blur(${Math.round(px * 100) / 100}px)`;
+    };
+    const sidebarGlass = glassFilter(4, 10);
+    const topbarGlass = glassFilter(2, 8);
+    const inputGlass = glassFilter(4, 8);
+    const popupGlass = glassFilter(5, 12);
     const cardSheen = "linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)";
     const bubbleShadow = "0 6px 20px rgba(0, 0, 0, 0.22)";
     const cardShadow = "0 8px 26px rgba(0, 0, 0, 0.18)";
@@ -3334,8 +3330,7 @@ ${CINEMA_EXTRA_RULES}`;
     }` : `
     html, body {
       color-scheme: dark !important;
-      background: ${backdropRule} !important;
-      ${backdropSizeRule}
+      ${buildBackdropRules(cfg, t, wallpaperDataUrl, true)}
       background-attachment: fixed !important;
       background-color: var(--ga-bg) !important;
       color: var(--ga-text) !important;
@@ -4387,12 +4382,6 @@ ${CINEMA_EXTRA_RULES}`;
       img.src = url;
     });
   }
-  function estimateDataUrlBytes2(dataUrl) {
-    const commaIdx = dataUrl.indexOf(",");
-    if (commaIdx === -1) return dataUrl.length;
-    const base64Len = dataUrl.length - commaIdx - 1;
-    return Math.round(base64Len * 3 / 4);
-  }
   async function processWallpaperFile(file) {
     if (!file.type.startsWith("image/")) {
       throw new Error("请选择有效的图片文件");
@@ -4406,7 +4395,7 @@ ${CINEMA_EXTRA_RULES}`;
       return {
         dataUrl: dataUrl2,
         originalBytes: file.size,
-        finalBytes: estimateDataUrlBytes2(dataUrl2),
+        finalBytes: estimateDataUrlBytes(dataUrl2),
         compressed: false
       };
     }
@@ -4418,7 +4407,7 @@ ${CINEMA_EXTRA_RULES}`;
       return {
         dataUrl: dataUrl2,
         originalBytes: file.size,
-        finalBytes: estimateDataUrlBytes2(dataUrl2),
+        finalBytes: estimateDataUrlBytes(dataUrl2),
         compressed: false
       };
     }
@@ -4439,7 +4428,7 @@ ${CINEMA_EXTRA_RULES}`;
     if (!dataUrl.startsWith("data:image/webp")) {
       dataUrl = canvas.toDataURL("image/jpeg", 0.86);
     }
-    const finalBytes = estimateDataUrlBytes2(dataUrl);
+    const finalBytes = estimateDataUrlBytes(dataUrl);
     return {
       dataUrl,
       originalBytes: file.size,
@@ -4454,42 +4443,33 @@ ${CINEMA_EXTRA_RULES}`;
     let uiStyleEl = null;
     let drawerEl = null;
     let galleryBusy = false;
-    let galleryWinRef = null;
-    let rotationWinRef = null;
-    let fontWinRef = null;
-    let spacingWinRef = null;
+    let subwindows = [];
+    let controlId = 0;
     let statusElRef = null;
     let refreshGalleryRef = null;
     let refreshRotationRef = null;
     let refreshTypoRef = null;
     let syncAllControlsRef = null;
     let globalListenersAttached = false;
+    function closeDrawer() {
+      for (const win of subwindows) win.classList.remove("open");
+      drawerEl?.classList.remove("open");
+    }
+    function bindSubwindow(win, openBtn, closeBtn, onOpen) {
+      openBtn.addEventListener("click", () => {
+        win.classList.add("open");
+        onOpen();
+      });
+      closeBtn.addEventListener("click", () => win.classList.remove("open"));
+    }
     function attachGlobalCloseListeners() {
       if (globalListenersAttached) return;
       globalListenersAttached = true;
       window.addEventListener("keydown", (e) => {
-        if (e.isComposing) return;
-        if (e.key === "Escape") {
-          if (rotationWinRef?.classList.contains("open")) {
-            rotationWinRef.classList.remove("open");
-            return;
-          }
-          if (galleryWinRef?.classList.contains("open")) {
-            galleryWinRef.classList.remove("open");
-            return;
-          }
-          if (fontWinRef?.classList.contains("open")) {
-            fontWinRef.classList.remove("open");
-            return;
-          }
-          if (spacingWinRef?.classList.contains("open")) {
-            spacingWinRef.classList.remove("open");
-            return;
-          }
-          if (drawerEl?.classList.contains("open")) {
-            drawerEl.classList.remove("open");
-          }
-        }
+        if (e.isComposing || e.key !== "Escape") return;
+        const top = subwindows.find((win) => win.classList.contains("open"));
+        if (top) top.classList.remove("open");
+        else closeDrawer();
       });
       window.addEventListener(
         "pointerdown",
@@ -4499,11 +4479,7 @@ ${CINEMA_EXTRA_RULES}`;
           if (path.includes(hostEl) || e.target instanceof Node && hostEl.contains(e.target)) {
             return;
           }
-          rotationWinRef?.classList.remove("open");
-          galleryWinRef?.classList.remove("open");
-          fontWinRef?.classList.remove("open");
-          spacingWinRef?.classList.remove("open");
-          drawerEl.classList.remove("open");
+          closeDrawer();
         },
         true
       );
@@ -4537,6 +4513,7 @@ ${CINEMA_EXTRA_RULES}`;
     function makeSlider(labelText, min, max, step, unit, getVal, onChange) {
       const valSpan = el("span", { class: "val" }, [`${getVal()}${unit}`]);
       const range = el("input", {
+        id: `slider-${++controlId}`,
         type: "range",
         min: String(min),
         max: String(max),
@@ -4572,7 +4549,7 @@ ${CINEMA_EXTRA_RULES}`;
         onChange(num, false);
       });
       const row = el("div", { class: "row" }, [
-        el("div", { class: "row-inline" }, [el("label", {}, [labelText]), valSpan]),
+        el("div", { class: "row-inline" }, [el("label", { for: range.id }, [labelText]), valSpan]),
         range
       ]);
       const sync = () => {
@@ -4583,12 +4560,15 @@ ${CINEMA_EXTRA_RULES}`;
       return { row, sync };
     }
     function makeCheckbox(labelText, getChecked, onChange) {
-      const checkbox = el("input", { type: "checkbox" });
+      const checkbox = el("input", { id: `toggle-${++controlId}`, type: "checkbox" });
       checkbox.checked = getChecked();
       checkbox.addEventListener("change", () => {
         onChange(checkbox.checked);
       });
-      const row = el("div", { class: "row-inline" }, [el("label", {}, [labelText]), checkbox]);
+      const row = el("div", { class: "row-inline" }, [
+        el("label", { for: checkbox.id }, [labelText]),
+        checkbox
+      ]);
       const sync = () => {
         checkbox.checked = getChecked();
       };
@@ -4674,7 +4654,7 @@ ${CINEMA_EXTRA_RULES}`;
         }
       );
       const glowHaloToggle = makeCheckbox(
-        "流光旋转光环（侧栏/输入坞）",
+        "流光呼吸光环（侧栏/输入坞）",
         () => deps.getConfig().glowHalo,
         (checked) => {
           deps.updateConfig({ glowHalo: checked });
@@ -4709,7 +4689,7 @@ ${CINEMA_EXTRA_RULES}`;
         }
       );
       const performanceModeToggle = makeCheckbox(
-        "流畅性能模式（关闭全部磨砂与流光动画）",
+        "流畅性能模式（关闭毛玻璃与 CSS 流光动画）",
         () => deps.getConfig().performanceMode,
         (checked) => {
           deps.updateConfig({ performanceMode: checked });
@@ -4743,21 +4723,23 @@ ${CINEMA_EXTRA_RULES}`;
       }
       const themeGrid = el("div", { class: "theme-grid" });
       const themeButtons = {};
+      const syncThemeButtonsUI = (activeTheme) => {
+        Object.entries(themeButtons).forEach(([k, b]) => {
+          b.className = `theme-btn${k === activeTheme ? " active" : ""}`;
+        });
+      };
+      const selectTheme = (theme) => {
+        if (galleryBusy || deps.getConfig().theme === theme) return;
+        deps.updateConfig({ theme });
+        syncThemeButtonsUI(theme);
+        refreshTheme();
+      };
       for (const [key, item] of Object.entries(THEMES)) {
         const btn = el(
           "button",
           {
             class: `theme-btn${cfg.theme === key ? " active" : ""}`,
-            onClick: () => {
-              if (galleryBusy) return;
-              deps.updateConfig({ theme: key });
-              Object.entries(themeButtons).forEach(
-                ([k, b]) => {
-                  b.className = `theme-btn${k === key ? " active" : ""}`;
-                }
-              );
-              refreshTheme();
-            }
+            onClick: () => selectTheme(key)
           },
           [
             el("span", {
@@ -4785,11 +4767,11 @@ ${CINEMA_EXTRA_RULES}`;
         (v, defer) => deps.updateConfig({ chatWidth: v }, { deferSave: defer })
       );
       const blurSlider = makeSlider(
-        "毛玻璃模糊度",
+        "毛玻璃模糊强度",
         CONFIG_LIMITS.blurPx.min,
         CONFIG_LIMITS.blurPx.max,
         CONFIG_LIMITS.blurPx.step,
-        "px",
+        "",
         () => deps.getConfig().blurPx,
         (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
       );
@@ -4874,26 +4856,6 @@ ${CINEMA_EXTRA_RULES}`;
         galleryGrid,
         galleryStatusEl
       ]);
-      galleryWinRef = galleryWin;
-      const THEME_SHORT_NAMES = {
-        woodfish: "彩云",
-        "emerald-abyss": "翡翠",
-        "velvet-crimson": "绯夜",
-        "sakura-twilight": "樱夜",
-        "cyber-grid": "赛博"
-      };
-      const THEME_FULL_NAMES = {
-        woodfish: "彩云流光",
-        "emerald-abyss": "翡翠极昼",
-        "velvet-crimson": "绯夜魅影",
-        "sakura-twilight": "樱吹雪夜",
-        "cyber-grid": "赛博霓虹"
-      };
-      const syncThemeButtonsUI = (activeTheme) => {
-        Object.entries(themeButtons).forEach(([k, b]) => {
-          b.className = `theme-btn${k === activeTheme ? " active" : ""}`;
-        });
-      };
       const syncGalleryControls = () => {
         galleryAddBtn.disabled = presetWallBtn.disabled = auroraBgBtn.disabled = galleryBusy;
         galleryGrid.inert = galleryThemeBar.inert = themeGrid.inert = galleryBusy;
@@ -4915,14 +4877,17 @@ ${CINEMA_EXTRA_RULES}`;
           refreshRotationRef?.();
         }
       };
-      const renderGallery = () => {
+      const refreshGallery = () => {
         syncGalleryControls();
         const lib = deps.getWallpaperLibrary();
-        const currentTheme = deps.getConfig().theme;
         const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
         presetWallBtn.textContent = lib.presets.length > 0 ? `预设壁纸 (${lib.presets.length})` : "预设壁纸";
         presetWallBtn.className = `btn${!isAuroraActive ? " btn-accent" : ""}`;
         auroraBgBtn.className = `btn${isAuroraActive ? " btn-accent" : ""}`;
+        if (galleryWin.classList.contains("open")) renderGallery(lib);
+      };
+      const renderGallery = (lib) => {
+        const currentTheme = deps.getConfig().theme;
         galleryTitle.textContent = `✦ 预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
         galleryThemeBar.textContent = "";
         for (const theme of Object.values(THEMES)) {
@@ -4934,23 +4899,19 @@ ${CINEMA_EXTRA_RULES}`;
             "button",
             {
               class: `gallery-theme-chip${isBound ? " bound" : ""}${isCurrent ? " active" : ""}`,
-              title: `${THEME_FULL_NAMES[theme.id]}${isBound ? "（已匹配壁纸）" : "（未匹配壁纸）"}`,
+              title: `${theme.fullLabel}${isBound ? "（已匹配壁纸）" : "（未匹配壁纸）"}`,
               onClick: () => {
                 if (galleryBusy) return;
-                deps.updateConfig({ theme: theme.id });
-                syncThemeButtonsUI(theme.id);
-                refreshTheme();
-                renderGallery();
-                setStatus(getActiveWallpaperLabel(), "neutral");
+                selectTheme(theme.id);
                 setGalleryStatus(
-                  isBound ? `已切换「${THEME_FULL_NAMES[theme.id]}」并自动应用匹配壁纸` : `已切换「${THEME_FULL_NAMES[theme.id]}」（尚未单独匹配壁纸）`,
+                  isBound ? `已切换「${theme.fullLabel}」并自动应用匹配壁纸` : `已切换「${theme.fullLabel}」（尚未单独匹配壁纸）`,
                   "neutral"
                 );
               }
             },
             [
               el("span", { class: "gallery-theme-dot", style: { background: theme.accent } }),
-              THEME_SHORT_NAMES[theme.id],
+              theme.shortLabel,
               isBound ? "✓" : ""
             ]
           );
@@ -5013,7 +4974,7 @@ ${CINEMA_EXTRA_RULES}`;
                   }
                   setStatus(getActiveWallpaperLabel(), "neutral");
                   setGalleryStatus(
-                    nextTheme ? `已为「${THEME_FULL_NAMES[nextTheme]}」匹配「${preset.name}」` : `已取消「${preset.name}」的主题绑定`,
+                    nextTheme ? `已为「${THEMES[nextTheme].fullLabel}」匹配「${preset.name}」` : `已取消「${preset.name}」的主题绑定`,
                     "ok"
                   );
                 });
@@ -5022,7 +4983,7 @@ ${CINEMA_EXTRA_RULES}`;
             [
               el("option", { value: "" }, ["未匹配主题"]),
               ...Object.values(THEMES).map(
-                (theme) => el("option", { value: theme.id }, [`匹配: ${THEME_FULL_NAMES[theme.id]}`])
+                (theme) => el("option", { value: theme.id }, [`匹配: ${theme.fullLabel}`])
               )
             ]
           );
@@ -5033,6 +4994,14 @@ ${CINEMA_EXTRA_RULES}`;
               class: `gallery-card${isActive ? " active" : ""}`,
               role: "button",
               tabindex: "0",
+              "aria-label": preset.name,
+              "aria-pressed": String(isActive),
+              onKeydown: (e) => {
+                if (e.target !== e.currentTarget || e.isComposing || e.repeat) return;
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                card.click();
+              },
               onClick: async () => {
                 await runGalleryMutation(async () => {
                   const res = await deps.selectWallpaperFromLibrary(preset.id);
@@ -5061,19 +5030,15 @@ ${CINEMA_EXTRA_RULES}`;
           galleryGrid.appendChild(card);
         }
       };
-      refreshGalleryRef = renderGallery;
-      renderGallery();
-      presetWallBtn.addEventListener("click", () => {
-        galleryWin.classList.add("open");
+      refreshGalleryRef = refreshGallery;
+      refreshGallery();
+      bindSubwindow(galleryWin, presetWallBtn, closeGalleryBtn, () => {
         void runGalleryMutation(async () => {
           const res = await deps.activatePresetWallpaperMode();
           const message = res.ok ? getActiveWallpaperLabel() : "启用预设壁纸保存失败";
           setStatus(message, res.ok ? "neutral" : "err");
           setGalleryStatus(message, res.ok ? "neutral" : "err");
         });
-      });
-      closeGalleryBtn.addEventListener("click", () => {
-        galleryWin.classList.remove("open");
       });
       auroraBgBtn.addEventListener("click", () => {
         void runGalleryMutation(async () => {
@@ -5155,7 +5120,6 @@ ${CINEMA_EXTRA_RULES}`;
         opacitySlider.sync();
         fontSlider.sync();
         dimSlider.sync();
-        refreshRotationRef?.();
         refreshTypoRef?.();
       };
       syncAllControlsRef = syncAllControls;
@@ -5207,7 +5171,6 @@ ${CINEMA_EXTRA_RULES}`;
         el("div", { class: "btn-row" }, [rotResetBtn, rotNextNowBtn]),
         rotStatusEl
       ]);
-      rotationWinRef = rotationWin;
       const INTERVAL_PRESETS = [
         { sec: 15, label: "15秒" },
         { sec: 30, label: "30秒" },
@@ -5239,13 +5202,13 @@ ${CINEMA_EXTRA_RULES}`;
         renderRotation();
       };
       const renderRotation = () => {
-        const cfgNow = deps.getConfig();
-        const auto = cfgNow.autoSwitch;
-        const lib = deps.getWallpaperLibrary();
+        const auto = deps.getConfig().autoSwitch;
         autoSwitchMainCheck.checked = auto.enabled;
         rotEnableCheck.checked = auto.enabled;
         const intervalLabel = formatIntervalLabel(auto.intervalSec);
         autoSwitchSummaryEl.textContent = auto.enabled ? `运行中 · 每 ${intervalLabel}切换 · ${auto.order.length} 套参与` : `未开启 · 间隔 ${intervalLabel} · ${auto.order.length} 套顺序`;
+        if (!rotationWin.classList.contains("open")) return;
+        const lib = deps.getWallpaperLibrary();
         rotIntervalGrid.textContent = "";
         for (const preset of INTERVAL_PRESETS) {
           const pill = el(
@@ -5254,7 +5217,6 @@ ${CINEMA_EXTRA_RULES}`;
               class: `zen-btn${auto.intervalSec === preset.sec ? " active" : ""}`,
               onClick: () => {
                 updateAutoSwitch({ intervalSec: preset.sec });
-                syncCustomIntervalInputs(preset.sec);
                 setRotStatus(`切换间隔已设为 ${preset.label}`, "ok");
               }
             },
@@ -5274,13 +5236,13 @@ ${CINEMA_EXTRA_RULES}`;
           const hasBoundWall = Boolean(
             Object.hasOwn(lib.themeBindings, themeId) && lib.presets.some((p) => p.id === lib.themeBindings[themeId])
           );
-          const includeCheck = el("input", { type: "checkbox" });
+          const includeCheck = el("input", { id: `rotate-${themeId}`, type: "checkbox" });
           includeCheck.checked = isIncluded;
           includeCheck.addEventListener("change", () => {
             if (includeCheck.checked) {
               if (!auto.order.includes(themeId)) {
                 updateAutoSwitch({ order: [...auto.order, themeId] });
-                setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」加入轮换`, "ok");
+                setRotStatus(`已将「${theme.fullLabel}」加入轮换`, "ok");
               }
             } else {
               if (auto.order.length <= 1) {
@@ -5289,7 +5251,7 @@ ${CINEMA_EXTRA_RULES}`;
                 return;
               }
               updateAutoSwitch({ order: auto.order.filter((id) => id !== themeId) });
-              setRotStatus(`已将「${THEME_FULL_NAMES[themeId]}」移出轮换`);
+              setRotStatus(`已将「${theme.fullLabel}」移出轮换`);
             }
           });
           const moveItem = (delta) => {
@@ -5300,7 +5262,7 @@ ${CINEMA_EXTRA_RULES}`;
             const [moved] = nextOrder.splice(enabledIdx, 1);
             nextOrder.splice(targetIdx, 0, moved);
             updateAutoSwitch({ order: nextOrder });
-            setRotStatus(`已调整「${THEME_FULL_NAMES[themeId]}」至第 ${targetIdx + 1} 位`, "ok");
+            setRotStatus(`已调整「${theme.fullLabel}」至第 ${targetIdx + 1} 位`, "ok");
           };
           const upBtn = el(
             "button",
@@ -5318,7 +5280,7 @@ ${CINEMA_EXTRA_RULES}`;
             includeCheck,
             el("span", { class: "rotation-rank" }, [isIncluded ? `#${enabledIdx + 1}` : "--"]),
             el("span", { class: "gallery-theme-dot", style: { background: theme.accent } }),
-            el("span", { class: "rotation-item-name" }, [THEME_FULL_NAMES[themeId]]),
+            el("label", { class: "rotation-item-name", for: includeCheck.id }, [theme.fullLabel]),
             el("span", { class: "rotation-item-tag" }, [hasBoundWall ? "已配壁纸" : "极光"]),
             upBtn,
             downBtn
@@ -5338,13 +5300,7 @@ ${CINEMA_EXTRA_RULES}`;
           rotEnableCheck.checked ? "ok" : "neutral"
         );
       });
-      autoSwitchOpenBtn.addEventListener("click", () => {
-        renderRotation();
-        rotationWin.classList.add("open");
-      });
-      closeRotationBtn.addEventListener("click", () => {
-        rotationWin.classList.remove("open");
-      });
+      bindSubwindow(rotationWin, autoSwitchOpenBtn, closeRotationBtn, renderRotation);
       rotCustomApplyBtn.addEventListener("click", () => {
         const val = Number(rotCustomNum.value);
         const unit = Number(rotCustomUnit.value) || 1;
@@ -5358,7 +5314,7 @@ ${CINEMA_EXTRA_RULES}`;
         );
         updateAutoSwitch({ intervalSec: clampedSec });
         setRotStatus(
-          `已应用自定义间隔：${formatIntervalLabel(clampedSec)}（最小 5 秒）`,
+          `已应用自定义间隔：${formatIntervalLabel(clampedSec)}（最小 ${CONFIG_LIMITS.autoSwitchIntervalSec.min} 秒）`,
           "ok"
         );
       });
@@ -5368,8 +5324,7 @@ ${CINEMA_EXTRA_RULES}`;
       });
       rotNextNowBtn.addEventListener("click", () => {
         deps.triggerNextThemeNow();
-        renderRotation();
-        setRotStatus(`已切换至「${THEME_FULL_NAMES[deps.getConfig().theme]}」`, "ok");
+        setRotStatus(`已切换至「${THEMES[deps.getConfig().theme].fullLabel}」`, "ok");
       });
       const fontOpenBtn = el("button", { class: "btn-compact" }, ["选择字体"]);
       const fontSummaryEl = el("div", { class: "status" });
@@ -5468,7 +5423,6 @@ ${CINEMA_EXTRA_RULES}`;
         ]),
         el("div", { class: "btn-row" }, [fontResetBtn])
       ]);
-      fontWinRef = fontWin;
       const spacingWin = el("div", { class: "spacing-win" }, [
         el("div", { class: "header" }, [
           el("span", { class: "title" }, ["✦ 间距与阅读排版"]),
@@ -5480,27 +5434,14 @@ ${CINEMA_EXTRA_RULES}`;
         ]),
         el("div", { class: "btn-row" }, [spacingResetBtn])
       ]);
-      spacingWinRef = spacingWin;
       refreshTypoRef = renderTypo;
       renderTypo();
-      fontOpenBtn.addEventListener("click", () => {
-        renderTypo();
-        fontWin.classList.add("open");
-      });
-      closeFontBtn.addEventListener("click", () => {
-        fontWin.classList.remove("open");
-      });
+      bindSubwindow(fontWin, fontOpenBtn, closeFontBtn, renderTypo);
       fontResetBtn.addEventListener("click", () => {
         deps.updateConfig({ fontPreset: DEFAULT_CONFIG.fontPreset });
         renderTypo();
       });
-      spacingOpenBtn.addEventListener("click", () => {
-        renderTypo();
-        spacingWin.classList.add("open");
-      });
-      closeSpacingBtn.addEventListener("click", () => {
-        spacingWin.classList.remove("open");
-      });
+      bindSubwindow(spacingWin, spacingOpenBtn, closeSpacingBtn, renderTypo);
       spacingResetBtn.addEventListener("click", () => {
         deps.updateConfig({
           lineHeight: DEFAULT_CONFIG.lineHeight,
@@ -5514,7 +5455,7 @@ ${CINEMA_EXTRA_RULES}`;
           class: "btn",
           onClick: () => {
             deps.updateConfig({ ...DEFAULT_CONFIG });
-            syncAllControls(deps.getConfig());
+            refreshConfig();
             refreshTheme();
             setStatus("已恢复默认美化配置（保留当前壁纸）", "ok");
           }
@@ -5552,7 +5493,10 @@ ${CINEMA_EXTRA_RULES}`;
           codeMathToggle.row,
           streamingGlowToggle.row,
           miniTocToggle.row,
-          performanceModeToggle.row,
+          el("div", { class: "row" }, [
+            performanceModeToggle.row,
+            el("div", { class: "hint" }, ["同时停用呼吸动画，降低 Canvas 绘制频率并减少粒子与拖尾。"])
+          ]),
           rainbowTextToggle.row,
           glowHaloToggle.row,
           typingFxToggle.row,
@@ -5652,29 +5596,17 @@ ${CINEMA_EXTRA_RULES}`;
           suppressNextClick = false;
           return;
         }
-        drawer.classList.toggle("open");
+        toggleDrawer();
       });
-      closeBtn.addEventListener("click", () => {
-        rotationWin.classList.remove("open");
-        galleryWin.classList.remove("open");
-        fontWin.classList.remove("open");
-        spacingWin.classList.remove("open");
-        drawer.classList.remove("open");
-      });
+      closeBtn.addEventListener("click", closeDrawer);
+      subwindows = [rotationWin, galleryWin, fontWin, spacingWin];
       shadow.append(uiStyleEl, fab, drawer);
       (document.body || document.documentElement).appendChild(host);
       attachGlobalCloseListeners();
     }
     function toggleDrawer() {
-      if (drawerEl) {
-        drawerEl.classList.toggle("open");
-        return;
-      }
-      const host = document.getElementById(UI_HOST_ID);
-      const drawer = host?.shadowRoot?.querySelector(".drawer");
-      if (drawer) {
-        drawer.classList.toggle("open");
-      }
+      if (drawerEl?.classList.contains("open")) closeDrawer();
+      else drawerEl?.classList.add("open");
     }
     return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus, refreshConfig };
   }
@@ -6191,13 +6123,14 @@ ${CINEMA_EXTRA_RULES}`;
     let libraryHydrated = false;
     const shouldHideTopDistractions = () => config.enabled && config.zenPreset !== "off";
     const shouldGlowActiveConv = () => config.enabled && config.glowHalo;
-    const shouldStreamGlow = () => config.enabled && config.streamingGlow;
+    const shouldTrackStreaming = () => config.enabled && (config.streamingGlow || config.rainbowText);
     const shouldShowToc = () => config.enabled && config.miniToc;
     const toc = createTocController({
       isEnabled: shouldShowToc,
       getConfig: () => config
     });
-    const power = createPowerSaveController();
+    const isPerformanceMode = () => config.performanceMode;
+    const power = createPowerSaveController({ isPerformanceMode });
     const applyWallpaperLayer = () => {
       ensureBackgroundLayer(config.enabled);
       injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl));
@@ -6208,7 +6141,7 @@ ${CINEMA_EXTRA_RULES}`;
     const applyDomState = () => {
       syncCleanUiVisibility(shouldHideTopDistractions());
       syncActiveConversationTag(shouldGlowActiveConv());
-      syncStreamingTag(shouldStreamGlow(), document, true);
+      syncStreamingTag(shouldTrackStreaming(), document, true);
       power.sync();
       toc.refreshTheme();
       toc.refresh();
@@ -6223,38 +6156,32 @@ ${CINEMA_EXTRA_RULES}`;
       }
     };
     let saveConfigTimer = null;
-    let pendingConfigToSave = false;
-    const flushPendingSave = () => {
-      if (saveConfigTimer !== null && typeof window !== "undefined") {
+    const saveCurrentConfig = (defer = false) => {
+      if (saveConfigTimer !== null) {
         window.clearTimeout(saveConfigTimer);
         saveConfigTimer = null;
       }
-      if (pendingConfigToSave) {
-        pendingConfigToSave = false;
+      if (defer && typeof window !== "undefined" && typeof window.setTimeout === "function") {
+        saveConfigTimer = window.setTimeout(flushPendingConfigSave, 180);
+      } else {
         saveConfig(config);
       }
     };
-    const scheduleDeferredSave = () => {
-      pendingConfigToSave = true;
-      if (typeof window === "undefined" || typeof window.setTimeout !== "function") {
-        flushPendingSave();
-        return;
-      }
-      if (saveConfigTimer !== null) {
-        window.clearTimeout(saveConfigTimer);
-      }
-      saveConfigTimer = window.setTimeout(flushPendingSave, 180);
+    const flushPendingConfigSave = () => {
+      if (saveConfigTimer !== null) saveCurrentConfig();
     };
-    let libraryReady = Promise.resolve();
     let autoSwitchTimer = null;
     let lastAutoSwitchAt = Date.now();
+    let hiddenSince = document.hidden ? lastAutoSwitchAt : null;
+    const restartAutoSwitch = () => {
+      lastAutoSwitchAt = hiddenSince ?? Date.now();
+      resetAutoSwitchTimer();
+    };
     const clearAutoSwitchTimer = () => {
       if (autoSwitchTimer !== null && typeof window !== "undefined") {
         window.clearTimeout(autoSwitchTimer);
         autoSwitchTimer = null;
       }
-    };
-    let resetAutoSwitchTimer = () => {
     };
     const persistLibraryChange = async (nextLib, nextUrl) => {
       galleryState = nextLib;
@@ -6280,16 +6207,10 @@ ${CINEMA_EXTRA_RULES}`;
         }
       }
       const wallpaperDirty = config.enabled !== prev.enabled || themeChanged || config.wallpaperDim !== prev.wallpaperDim;
-      const domDirty = config.enabled !== prev.enabled || themeChanged || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo || config.streamingGlow !== prev.streamingGlow || config.miniToc !== prev.miniToc || config.fabTopPct !== prev.fabTopPct || config.performanceMode !== prev.performanceMode;
-      if (deferSave) {
-        scheduleDeferredSave();
-      } else {
-        pendingConfigToSave = false;
-        if (saveConfigTimer !== null && typeof window !== "undefined") {
-          window.clearTimeout(saveConfigTimer);
-          saveConfigTimer = null;
-        }
-        saveConfig(config);
+      const domDirty = config.enabled !== prev.enabled || themeChanged || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo || config.streamingGlow !== prev.streamingGlow || config.rainbowText !== prev.rainbowText || config.miniToc !== prev.miniToc || config.fabTopPct !== prev.fabTopPct || config.performanceMode !== prev.performanceMode;
+      saveCurrentConfig(deferSave);
+      if (config.enabled !== prev.enabled || config.typingFx !== prev.typingFx || config.mouseTrail !== prev.mouseTrail || config.streamingGlow !== prev.streamingGlow) {
+        syncEnabledEffects?.();
       }
       applyTheme({ wallpaperDirty, domDirty });
       if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
@@ -6301,36 +6222,32 @@ ${CINEMA_EXTRA_RULES}`;
         panel.refreshWallpaperStatus();
       }
       const autoChanged = config.enabled !== prev.enabled || config.autoSwitch.enabled !== prev.autoSwitch.enabled || config.autoSwitch.intervalSec !== prev.autoSwitch.intervalSec || config.autoSwitch.order.join(",") !== prev.autoSwitch.order.join(",");
-      if (themeChanged || autoChanged) {
-        lastAutoSwitchAt = Date.now();
-        resetAutoSwitchTimer();
-      }
+      if (themeChanged || autoChanged) restartAutoSwitch();
     };
     const stepAutoSwitch = () => {
-      lastAutoSwitchAt = Date.now();
       const nextTheme = getNextAutoSwitchTheme(config.theme, config.autoSwitch.order);
       if (nextTheme) {
         commitConfigUpdate({ theme: nextTheme }, true);
       } else {
-        resetAutoSwitchTimer();
+        restartAutoSwitch();
       }
     };
-    resetAutoSwitchTimer = () => {
+    function resetAutoSwitchTimer() {
       clearAutoSwitchTimer();
       if (typeof window === "undefined" || typeof document === "undefined") return;
       if (!config.enabled || !config.autoSwitch.enabled || document.hidden) return;
       const canCycle = config.autoSwitch.order.length > 1 || config.autoSwitch.order.length === 1 && config.autoSwitch.order[0] !== config.theme;
       if (!canCycle) return;
-      const intervalMs = Math.max(5e3, config.autoSwitch.intervalSec * 1e3);
+      const intervalMs = Math.max(CONFIG_LIMITS.autoSwitchIntervalSec.min, config.autoSwitch.intervalSec) * 1e3;
       const elapsed = Math.max(0, Date.now() - lastAutoSwitchAt);
-      const delayMs = Math.max(200, intervalMs - elapsed);
+      const delayMs = Math.max(0, intervalMs - elapsed);
       autoSwitchTimer = window.setTimeout(() => {
         autoSwitchTimer = null;
         if (typeof document !== "undefined" && document.hidden) return;
         if (!config.enabled || !config.autoSwitch.enabled) return;
         stepAutoSwitch();
       }, delayMs);
-    };
+    }
     const panel = createPanelController({
       getConfig: () => config,
       updateConfig: (patch, opts) => commitConfigUpdate(patch, false, Boolean(opts?.deferSave)),
@@ -6396,7 +6313,7 @@ ${CINEMA_EXTRA_RULES}`;
       }
       panel.refreshWallpaperStatus();
     };
-    libraryReady = hydrateLibrary();
+    const libraryReady = hydrateLibrary();
     applyTheme();
     observeDomIntegrity(
       () => {
@@ -6410,33 +6327,32 @@ ${CINEMA_EXTRA_RULES}`;
       }
     );
     observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-    observeStreamingState(shouldStreamGlow);
+    observeStreamingState(shouldTrackStreaming);
     power.start();
     resetAutoSwitchTimer();
     if (typeof window !== "undefined") {
-      window.addEventListener("pagehide", flushPendingSave);
+      window.addEventListener("pagehide", flushPendingConfigSave);
     }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
-          flushPendingSave();
+          hiddenSince ??= Date.now();
+          flushPendingConfigSave();
           clearAutoSwitchTimer();
           return;
         }
-        if (config.enabled && config.autoSwitch.enabled) {
-          const intervalMs = Math.max(5e3, config.autoSwitch.intervalSec * 1e3);
-          if (Date.now() - lastAutoSwitchAt >= intervalMs) {
-            stepAutoSwitch();
-          } else {
-            resetAutoSwitchTimer();
-          }
+        if (hiddenSince !== null) {
+          lastAutoSwitchAt += Date.now() - hiddenSince;
+          hiddenSince = null;
         }
+        resetAutoSwitchTimer();
       });
     }
-    startTypingFxEngine({
+    const syncEnabledEffects = startTypingFxEngine({
       isEnabled: () => config.enabled && config.typingFx,
       isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
-      isPerformanceMode: () => config.performanceMode,
+      isStreamingGlowEnabled: () => config.streamingGlow,
+      isPerformanceMode,
       getPalette: () => config.fxPalette,
       shouldPause: () => power.getSnapshot().paused,
       getFrameIntervalMs: () => power.getFrameIntervalMs(),

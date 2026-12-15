@@ -1,5 +1,9 @@
 import { UI_HOST_ID } from '../constants';
 import type { FxPalette } from '../types';
+import { getFrameFloorMs } from './power';
+
+const DEFAULT_TRAIL_DECAY = 0.025;
+const MIN_TRAIL_ALPHA = 0.02;
 
 const FX_CANVAS_ID = 'gemini-aurora-fx-canvas';
 
@@ -8,13 +12,13 @@ const PALETTES: Record<FxPalette, string[]> = {
   gold: ['#ffd700', '#fde68a', '#fbbf24', '#f59e0b', '#fffbeb'],
 };
 
-export interface CaretPoint {
+interface CaretPoint {
   x: number;
   y: number;
   height: number;
 }
 
-export interface TrailNode {
+interface TrailNode {
   x: number;
   y: number;
   height: number;
@@ -38,9 +42,10 @@ interface Particle {
   decay: number;
 }
 
-export interface TypingFxOptions {
+interface TypingFxOptions {
   isEnabled: () => boolean;
   isMouseTrailEnabled: () => boolean;
+  isStreamingGlowEnabled?: () => boolean;
   isPerformanceMode?: () => boolean;
   getPalette: () => FxPalette;
   shouldPause?: () => boolean;
@@ -170,14 +175,9 @@ export function resolveCaretFromSelection(
   return null;
 }
 
-export function stepTrailNodes(nodes: TrailNode[], decay = 0.026): TrailNode[] {
-  const next: TrailNode[] = [];
-  for (const n of nodes) {
-    const alpha = n.alpha - decay;
-    if (alpha > 0.02) {
-      next.push({ ...n, alpha });
-    }
-  }
+export function stepTrailNodes(nodes: TrailNode[], decay = DEFAULT_TRAIL_DECAY): TrailNode[] {
+  const next = nodes.map(node => ({ ...node }));
+  fadeNodes(next, decay);
   return next;
 }
 
@@ -186,12 +186,12 @@ function distanceSquared(dx: number, dy: number): number {
 }
 
 // Engine-owned nodes can be compacted in place. The exported stepTrailNodes stays pure.
-function fadeNodes(nodes: MouseNode[], decay: number): void {
+function fadeNodes(nodes: MouseNode[], decay = DEFAULT_TRAIL_DECAY): void {
   let live = 0;
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
     node.alpha -= decay;
-    if (node.alpha > 0.02) nodes[live++] = node;
+    if (node.alpha > MIN_TRAIL_ALPHA) nodes[live++] = node;
   }
   nodes.length = live;
 }
@@ -276,7 +276,7 @@ function findLastTextEndPoint(container: Element): CaretPoint | null {
   }
 }
 
-export function startTypingFxEngine(options: TypingFxOptions): void {
+export function startTypingFxEngine(options: TypingFxOptions): (() => void) | undefined {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   const particles: Particle[] = [];
@@ -300,18 +300,17 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   let colorCycleIdx = 0;
   let latestMutatedMarkdown: Element | null = null;
 
-  let currentDpr = 1;
+  let caretUpdateRaf = 0;
+  let pendingCaretTarget: HTMLElement | null = null;
+  let pendingBurstCount = 0;
+
+  const streamEnabled = () => options.isEnabled() && (options.isStreamingGlowEnabled?.() ?? true);
+
   const resizeCanvas = () => {
     if (!canvas) return;
-    const dpr = 1;
-    currentDpr = dpr;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    canvas.width = Math.max(1, Math.floor(w * dpr));
-    canvas.height = Math.max(1, Math.floor(h * dpr));
-    if (ctx) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
+    // One backing pixel per CSS pixel keeps the full-window canvas inexpensive.
+    canvas.width = Math.max(1, window.innerWidth);
+    canvas.height = Math.max(1, window.innerHeight);
   };
 
   const ensureCanvas = (): CanvasRenderingContext2D | null => {
@@ -423,7 +422,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     colors: string[],
     idxOffset: number
   ) => {
-    if (!head || alpha <= 0.02) return;
+    if (!head || alpha <= MIN_TRAIL_ALPHA) return;
     const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
     const halfH = Math.max(7, head.height * 0.48);
 
@@ -494,30 +493,51 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
 
     if (nodes.length > 28) nodes.splice(0, nodes.length - 28);
-    fadeNodes(nodes, 0.025);
+    fadeNodes(nodes);
+  };
+
+  const clearTyping = () => {
+    if (caretUpdateRaf) window.cancelAnimationFrame(caretUpdateRaf);
+    caretUpdateRaf = 0;
+    pendingCaretTarget = null;
+    pendingBurstCount = 0;
+    particles.length = 0;
+    caretNodes.length = 0;
+    targetCaret = null;
+    visualHead = null;
+    headGlowAlpha = 0;
+  };
+
+  const clearStreaming = () => {
+    latestMutatedMarkdown = null;
+    streamNodes.length = 0;
+    targetStream = null;
+    streamHead = null;
+    streamGlowAlpha = 0;
   };
 
   const clearFxAndStop = () => {
-    if (rafId) {
-      window.cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
+    if (rafId) window.cancelAnimationFrame(rafId);
+    rafId = 0;
     lastFrameAt = 0;
-    latestMutatedMarkdown = null;
-    particles.length = 0;
-    caretNodes = [];
-    streamNodes = [];
+    clearTyping();
+    clearStreaming();
     mouseNodes.length = 0;
-    targetCaret = null;
-    visualHead = null;
-    targetStream = null;
-    streamHead = null;
-    headGlowAlpha = 0;
-    streamGlowAlpha = 0;
     if (ctx && canvas) {
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
       canvas.style.display = 'none';
     }
+  };
+
+  // Called synchronously on config changes, even before a scheduled caret read.
+  const syncEnabledEffects = () => {
+    if (options.shouldPause?.() || (!options.isEnabled() && !options.isMouseTrailEnabled())) {
+      clearFxAndStop();
+      return;
+    }
+    if (!options.isEnabled()) clearTyping();
+    if (!streamEnabled()) clearStreaming();
+    if (!options.isMouseTrailEnabled()) mouseNodes.length = 0;
   };
 
   const tick = (now = performance.now()) => {
@@ -528,11 +548,8 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
 
     const perfMode = Boolean(options.isPerformanceMode?.());
-    const minInterval = Math.max(perfMode ? 34 : 24, options.getFrameIntervalMs?.() ?? 24);
-    if (minInterval <= 0) {
-      clearFxAndStop();
-      return;
-    }
+    const floor = getFrameFloorMs(perfMode);
+    const minInterval = Math.max(floor, options.getFrameIntervalMs?.() ?? floor);
     if (lastFrameAt > 0 && now - lastFrameAt < minInterval) {
       rafId = window.requestAnimationFrame(tick);
       return;
@@ -545,28 +562,16 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
 
     const context = ensureCanvas();
     if (!context || !canvas) return;
-    if (currentDpr !== 1) {
-      resizeCanvas();
-    }
 
     const w = window.innerWidth;
     const h = window.innerHeight;
     context.clearRect(0, 0, w, h);
 
     const colors = pickFxColors(options.getPalette());
-    const fxEnabled = options.isEnabled();
-    if (!fxEnabled) {
-      targetCaret = null;
-      visualHead = null;
-      targetStream = null;
-      streamHead = null;
-      headGlowAlpha = 0;
-      streamGlowAlpha = 0;
-    }
 
     // 1. Composer caret trail
     stepChaser(targetCaret, visualHead, caretNodes);
-    headGlowAlpha = Math.max(0, headGlowAlpha - 0.025);
+    headGlowAlpha = Math.max(0, headGlowAlpha - DEFAULT_TRAIL_DECAY);
     drawCometRibbon(context, caretNodes, colors, 0);
     drawGlowingHead(context, visualHead, headGlowAlpha, colors, 0);
 
@@ -591,7 +596,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
         p.vy += 0.035;
         p.vx *= 0.98;
         p.alpha -= p.decay;
-        if (p.alpha <= 0.02) {
+        if (p.alpha <= MIN_TRAIL_ALPHA) {
           particles.splice(i, 1);
           continue;
         }
@@ -615,8 +620,8 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
       caretNodes.length > 0 ||
       streamNodes.length > 0 ||
       mouseNodes.length > 0 ||
-      headGlowAlpha > 0.02 ||
-      streamGlowAlpha > 0.02;
+      headGlowAlpha > MIN_TRAIL_ALPHA ||
+      streamGlowAlpha > MIN_TRAIL_ALPHA;
 
     if (active) {
       rafId = window.requestAnimationFrame(tick);
@@ -694,7 +699,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   };
 
   const updateStreamCaret = (markdownEl: Element) => {
-    if (options.shouldPause?.() || !options.isEnabled()) return;
+    if (options.shouldPause?.() || !streamEnabled()) return;
     const pos = findLastTextEndPoint(markdownEl);
     if (!pos) return;
 
@@ -714,10 +719,6 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     targetStream = pos;
     streamGlowAlpha = 0.85;
   };
-
-  let caretUpdateRaf = 0;
-  let pendingCaretTarget: HTMLElement | null = null;
-  let pendingBurstCount = 0;
 
   const flushCaretUpdate = () => {
     caretUpdateRaf = 0;
@@ -837,7 +838,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   const attachStreamObserver = () => {
     if (!document.body) return;
     const observer = new MutationObserver((mutations) => {
-      if (latestMutatedMarkdown || !options.isEnabled() || options.shouldPause?.()) return;
+      if (latestMutatedMarkdown || !streamEnabled() || options.shouldPause?.()) return;
       for (let i = mutations.length - 1; i >= 0; i -= 1) {
         const m = mutations[i];
         const target = m.target instanceof Element ? m.target : m.target.parentElement;
@@ -858,4 +859,5 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   }
 
   window.addEventListener('resize', resizeCanvas);
+  return syncEnabledEffects;
 }

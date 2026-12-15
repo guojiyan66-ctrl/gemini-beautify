@@ -84,7 +84,7 @@ describe('buildThemeCss', () => {
     assert.match(cinemaCss, /\[data-ga-hidden="share-button"\]/);
   });
 
-  it('generates rotating halo and pastel rainbow text rules when FX options are enabled', () => {
+  it('generates breathing halo and pastel rainbow text rules when FX options are enabled', () => {
     const fxOn = buildThemeCss({
       ...DEFAULT_CONFIG,
       theme: 'woodfish',
@@ -98,10 +98,11 @@ describe('buildThemeCss', () => {
       rainbowText: false,
     });
 
-    assert.match(fxOn, /@keyframes ga-halo-spin/);
+    assert.match(fxOn, /@keyframes ga-halo-breathe/);
+    assert.match(fxOn, /@keyframes ga-halo-breathe\s*\{\s*0%, 100% \{ opacity: 0\.68; \}\s*50% \{ opacity: 1; \}/);
     assert.match(fxOn, /data-ga-active-conv="true"/);
     assert.match(fxOn, /-webkit-background-clip:\s*text/);
-    assert.doesNotMatch(fxOff, /@keyframes ga-halo-spin/);
+    assert.doesNotMatch(fxOff, /@keyframes ga-halo-breathe/);
     assert.doesNotMatch(fxOff, /-webkit-background-clip:\s*text/);
   });
 
@@ -182,6 +183,8 @@ describe('buildThemeCss', () => {
     const onCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: true });
     const offCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: false });
     assert.match(onCss, /@keyframes ga-streaming-breathe/);
+    assert.doesNotMatch(onCss, /input-area(?:-v2)?\[data-ga-streaming/);
+    assert.match(onCss, /html\[data-ga-streaming="true"\] :is\(input-area-v2, input-area\)/);
     assert.match(onCss, /model-response\[data-ga-streaming="true"\]::before/);
     assert.match(onCss, /html\[data-ga-paused="true"\][\s\S]*animation-play-state:\s*paused !important/);
     assert.doesNotMatch(offCss, /@keyframes ga-streaming-breathe/);
@@ -239,6 +242,36 @@ describe('buildThemeCss', () => {
     assert.equal(css.match(/(^|\s)backdrop-filter: blur\(/g)?.length, 4);
   });
 
+  it('maps positive blur steps proportionally across sidebar, topbar, composer and popup', () => {
+    const radii = (blurPx: number) => {
+      const css = buildThemeCss({ ...DEFAULT_CONFIG, blurPx });
+      return Array.from(css.matchAll(/\sbackdrop-filter: blur\(([\d.]+)px\)/g), m => Number(m[1]));
+    };
+    assert.deepEqual(radii(0), []);
+    assert.deepEqual(radii(1), [4, 2, 4, 5]);
+    assert.deepEqual(radii(10), [6, 4, 5.33, 7.33]);
+    let previous = radii(12);
+    for (let step = 13; step <= 28; step++) {
+      const next = radii(step);
+      assert.equal(next.length, 4);
+      assert.ok(next.every((px, i) => px > previous[i]), `all surfaces increase at step ${step}`);
+      previous = next;
+    }
+    assert.deepEqual(previous, [10, 8, 8, 12]);
+  });
+
+  it('uses the same micro-grid and wallpaper sizing in both backdrop paths', () => {
+    const cfg = { ...DEFAULT_CONFIG, theme: 'cyber-grid' } as const;
+    const url = 'data:image/webp;base64,AAAA';
+    for (const build of [buildThemeCss, buildWallpaperCss]) {
+      assert.match(build(cfg), /background-size: 48px 48px, 48px 48px/);
+      assert.doesNotMatch(build(cfg, url), /background-size: 48px 48px/);
+      assert.match(build(cfg, url), /radial-gradient\(ellipse 58% 54%/);
+    }
+    assert.doesNotMatch(buildWallpaperCss(cfg, url), /no-repeat fixed/);
+    assert.doesNotMatch(buildThemeCss(cfg, url, { externalWallpaperLayer: true }), /data:image/);
+  });
+
   it('decouples GPU wallpaper layer and supports performanceMode disabling glass blur and flow animations', () => {
     const wallCss = buildWallpaperCss(
       { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 20 },
@@ -256,7 +289,7 @@ describe('buildThemeCss', () => {
     );
     assert.doesNotMatch(extThemeCss, /background-attachment:\s*fixed/);
     assert.doesNotMatch(extThemeCss, /backdrop-filter:\s*blur\(/);
-    assert.doesNotMatch(extThemeCss, /animation:\s*ga-(rainbow-flow|halo-spin|streaming-|stop-pulse)/);
+    assert.doesNotMatch(extThemeCss, /animation:\s*ga-(rainbow-flow|halo-breathe|streaming-|stop-pulse)/);
     assert.doesNotMatch(buildPanelCss({ ...DEFAULT_CONFIG, performanceMode: true }), /backdrop-filter: blur/);
   });
 });

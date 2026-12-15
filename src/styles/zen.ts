@@ -1,12 +1,13 @@
+import { DOWNLOAD_APP_HIDDEN_VALUE, HIDDEN_ATTR, SHARE_HIDDEN_VALUE } from '../constants';
 import type { ZenPreset } from '../types';
 
 const CLEAN_RULES = `
   /* 轻度精简：隐藏顶部「下载应用」「分享」、底部免责声明与推广提示，收紧底部留白 */
   :is(
-    html body [data-ga-hidden="download-app"],
-    :root [data-ga-hidden="download-app"],
-    html body [data-ga-hidden="share-button"],
-    :root [data-ga-hidden="share-button"],
+    html body [${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"],
+    :root [${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"],
+    html body [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"],
+    :root [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"],
     [data-test-id*="download-app"],
     [data-test-id*="get-app"],
     [data-testid*="download-app"],

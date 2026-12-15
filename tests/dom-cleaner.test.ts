@@ -23,7 +23,6 @@ interface MockNode {
   childNodes: MockNode[];
   children?: MockNode[];
   parentElement?: MockNode | null;
-  closestSelectorMatch?: string | null;
   getAttribute?(name: string): string | null;
   setAttribute?(name: string, value: string): void;
   removeAttribute?(name: string): void;
@@ -52,7 +51,6 @@ function makeEl(
     childNodes,
     children: childNodes.filter((c) => c.nodeType === 1),
     parentElement: null,
-    closestSelectorMatch: options.inProtected ? '#protected' : null,
     getAttribute(name: string) {
       return attrs.get(name) ?? null;
     },

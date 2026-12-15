@@ -1,84 +1,12 @@
 import assert from 'node:assert/strict';
-import { it, type TestContext } from 'node:test';
+import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import {
   DEFAULT_CONFIG, GALLERY_STORAGE_KEY, TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID, WALLPAPER_STORAGE_KEY,
 } from '../src/constants';
 import { createTocController, extractConversationOutline } from '../src/ui/toc';
+import { setup, TestElement } from './ui-fixture';
 import { stubGlobal } from './test-globals';
-
-// Small DOM fixture for exercising real controller callbacks and shadow remounts.
-class TestElement {
-  id = '';
-  className = '';
-  style = {};
-  attrs = new Map<string, string>();
-  children: TestElement[] = [];
-  parentElement?: TestElement;
-  shadowRoot?: TestElement;
-  isConnected = true;
-  scrolls = 0;
-  inert = false;
-  value = '';
-  files: File[] = [];
-  listeners = new Map<string, (event: unknown) => unknown>();
-  classList = { add: (name: string) => { this.className += ' ' + name; } };
-
-  constructor(public tag: string, private text = '') {}
-  get textContent(): string { return this.text + this.children.map(c => c.textContent).join(''); }
-  set textContent(value: string) { this.children = []; this.text = value; }
-  setAttribute(key: string, value: string) {
-    if (key === 'class') this.className = value;
-    if (key === 'id') this.id = value;
-    this.attrs.set(key, value);
-  }
-  getAttribute(key: string) { return this.attrs.get(key) ?? null; }
-  removeAttribute(key: string) { this.attrs.delete(key); }
-  attachShadow() { return this.shadowRoot = new TestElement('shadow'); }
-  appendChild(el: TestElement) { this.children.push(el); el.parentElement = this; }
-  append(...els: TestElement[]) { els.forEach(el => this.appendChild(el)); }
-  matches(selector: string): boolean {
-    return selector.split(',').some(part => {
-      const key = part.trim();
-      return key === this.tag || (key.startsWith('.') && this.className.split(' ').includes(key.slice(1)));
-    });
-  }
-  closest(selector: string): TestElement | null {
-    return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null;
-  }
-  querySelectorAll(selector: string): TestElement[] {
-    return this.children.flatMap(c => [
-      ...(c.matches(selector) ? [c] : []), ...c.querySelectorAll(selector),
-    ]);
-  }
-  querySelector(selector: string) { return this.querySelectorAll(selector)[0]; }
-  addEventListener(name: string, cb: (event: unknown) => unknown) { this.listeners.set(name, cb); }
-  fire(name = 'click') { return this.listeners.get(name)!({ target: this, stopPropagation() {} }); }
-  getBoundingClientRect() { return { top: 20 }; }
-  scrollIntoView() { this.scrolls++; }
-}
-
-function setup(t: TestContext) {
-  const timers = new Map<number, () => void>();
-  const body = new TestElement('body');
-  const doc = Object.assign(new TestElement('document'), {
-    body,
-    head: new TestElement('head'),
-    documentElement: new TestElement('html'),
-    createElement: (tag: string) => new TestElement(tag),
-    createTextNode: (text: string) => new TestElement('#text', text),
-    getElementById: (id: string) => [...body.children, ...doc.head.children].find(c => c.id === id),
-  });
-  doc.append(body);
-  stubGlobal(t, 'document', doc);
-  stubGlobal(t, 'window', {
-    location: { href: '', pathname: '' }, addEventListener() {},
-    setTimeout(cb: () => void, ms: number) { timers.set(ms, cb); return ms; },
-    clearTimeout(id: number) { timers.delete(id); },
-  });
-  stubGlobal(t, 'MutationObserver', class { observe() {} disconnect() {} });
-  return { body, timers, shadow: (id: string) => doc.getElementById(id)!.shadowRoot! };
-}
 
 function makeTurn() {
   const query = new TestElement('user-query', 'Question');
@@ -144,7 +72,7 @@ it('resolves live turns and headings across identical replacements, remounts and
 });
 
 it('defers theme sync until hydration, reports failed gallery saves and refreshes partial uploads', async (t) => {
-  const { shadow } = setup(t);
+  const { shadow, win } = setup(t);
   stubGlobal(t, 'setTimeout', () => 0);
   const a = 'data:image/gif;base64,AAAA';
   const b = 'data:image/gif;base64,BBBB';
@@ -174,17 +102,69 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), b);
   assert.equal((gm.get(GALLERY_STORAGE_KEY) as typeof gallery).activeId, 'b');
 
+  const openGallery = () => ui.querySelectorAll('button').find(btn => btn.textContent.startsWith('预设壁纸'))!.fire();
+  assert.equal(ui.querySelectorAll('.gallery-card').length, 0);
+  assert.match(ui.textContent, /预设壁纸 \(2\)/);
+  ui.querySelector('.fab').fire();
+  openGallery();
+  await setImmediate();
+  assert.equal(ui.querySelectorAll('.gallery-card').length, 2);
+
+  await t.test('activates cards with Enter or Space and leaves nested controls alone', async () => {
+    for (const [index, key, url] of [[0, 'Enter', a], [1, ' ', b]] as const) {
+      const card = ui.querySelectorAll('.gallery-card')[index];
+      let prevented = false;
+      const preventDefault = () => { prevented = true; };
+      card.fire('keydown', { key, target: card.querySelector('select'), preventDefault });
+      card.fire('keydown', { key, target: card.querySelector('button'), preventDefault });
+      card.fire('keydown', { key: 'Tab', preventDefault });
+      assert.equal(prevented, false);
+      card.fire('keydown', { key, preventDefault });
+      await setImmediate();
+      assert.equal(prevented, true);
+      assert.equal(gm.get(WALLPAPER_STORAGE_KEY), url);
+    }
+  });
+
+  await t.test('labels all sliders and toggles and closes nested windows in order', () => {
+    ui.querySelectorAll('button').find(btn => btn.textContent === '顺序与时间')!.fire();
+    const labels = ui.querySelectorAll('label');
+    assert.ok(labels.some(l => l.textContent === '流光呼吸光环（侧栏/输入坞）'));
+    assert.ok(labels.some(l => l.textContent === '流畅性能模式（关闭毛玻璃与 CSS 流光动画）'));
+    assert.match(ui.textContent, /停用呼吸动画，降低 Canvas 绘制频率/);
+    assert.equal(ui.querySelectorAll('.rotation-item').length, themes.length);
+    for (const input of ui.querySelectorAll('input')) {
+      if (!['range', 'checkbox'].includes(input.getAttribute('type') ?? '')) continue;
+      assert.ok(input.closest('label') || (input.id && labels.some(l => l.getAttribute('for') === input.id)));
+    }
+    win.fire('keydown', { key: 'Escape' });
+    assert.equal(ui.querySelector('.rotation-win').classList.contains('open'), false);
+    assert.equal(ui.querySelector('.gallery-win').classList.contains('open'), true);
+    win.fire('keydown', { key: 'Escape' });
+    assert.equal(ui.querySelector('.gallery-win').classList.contains('open'), false);
+    assert.equal(ui.querySelector('.drawer').classList.contains('open'), true);
+  });
+
+  const previousCard = ui.querySelector('.gallery-card');
+  themes[1].fire();
+  themes.find(btn => btn.textContent.includes('Cyberpunk'))!.fire();
+  assert.equal(ui.querySelector('.gallery-card'), previousCard);
+  openGallery();
+  await setImmediate();
+  assert.notEqual(ui.querySelector('.gallery-card'), previousCard);
+
   failGallery = true;
   const status = () => ui.querySelector('.gallery-win').querySelector('.err');
   const unbind = ui.querySelector('.matched');
   unbind.value = '';
   await unbind.fire('change');
   assert.match(status().textContent, /取消绑定保存失败/);
+  ui.querySelector('.gallery-win').querySelector('.close-btn').fire();
   ui.querySelectorAll('button').find(btn => btn.textContent === '极光背景')!.fire();
   await setImmediate();
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), '');
   assert.match(status().textContent, /保存失败/);
-  ui.querySelectorAll('button').find(btn => btn.textContent.startsWith('预设壁纸'))!.fire();
+  openGallery();
   await setImmediate();
   assert.match(status().textContent, /启用预设壁纸保存失败/);
 
@@ -206,4 +186,7 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   assert.equal(ui.querySelector('.gallery-grid').inert, false);
   assert.equal(ui.querySelectorAll('.gallery-card').length, 3);
   assert.match(status().textContent, /有效的图片/);
+  win.fire('pointerdown', { target: new TestElement('div') });
+  assert.equal(ui.querySelector('.drawer').classList.contains('open'), false);
+  assert.equal(ui.querySelector('.gallery-win').classList.contains('open'), false);
 });

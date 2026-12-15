@@ -3,6 +3,10 @@ import { POWER_SAVE_ATTR, STREAMING_ATTR } from '../constants';
 export const IDLE_PAUSE_MS = 25_000;
 export const BLUR_GRACE_MS = 3_500;
 
+export function getFrameFloorMs(performanceMode = false): number {
+  return performanceMode ? 34 : 24;
+}
+
 export type PowerSaveReason = 'active' | 'tab-hidden' | 'window-blur' | 'user-idle';
 
 export interface PowerSaveInput {
@@ -40,21 +44,12 @@ export function evaluatePowerSave(input: PowerSaveInput): PowerSaveDecision {
 export function getAdaptiveFrameIntervalMs(params: {
   paused: boolean;
   hasFocus: boolean;
+  performanceMode?: boolean;
   isStreaming: boolean;
 }): number {
   if (params.paused) return 0;
-  if (!params.hasFocus && params.isStreaming) return 42; // ~24fps split-screen streaming
-  return 15; // ~60fps cap on high-refresh displays
-}
-
-let latestSnapshot: PowerSaveSnapshot = {
-  paused: false,
-  reason: 'active',
-  targetFps: 60,
-};
-
-export function getPowerSaveSnapshot(): PowerSaveSnapshot {
-  return latestSnapshot;
+  if (!params.hasFocus && params.isStreaming) return 42; // ~24 fps during split-screen streaming
+  return getFrameFloorMs(params.performanceMode);
 }
 
 export interface PowerSaveController {
@@ -68,7 +63,14 @@ export interface PowerSaveController {
 
 export function createPowerSaveController(opts?: {
   isStreaming?: () => boolean;
+  isPerformanceMode?: () => boolean;
 }): PowerSaveController {
+  const activeSnapshot = (): PowerSaveSnapshot => ({
+    paused: false,
+    reason: 'active',
+    targetFps: Math.round(1000 / getFrameFloorMs(opts?.isPerformanceMode?.())),
+  });
+  let snapshot = activeSnapshot();
   let started = false;
   let lastActivityAt = Date.now();
   let blurStartedAt: number | null = null;
@@ -81,13 +83,16 @@ export function createPowerSaveController(opts?: {
 
   const checkStreaming = (): boolean => (opts?.isStreaming ? opts.isStreaming() : defaultStreamingCheck());
 
+  const windowHasFocus = () =>
+    typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus();
+
   const computeSnapshot = (): PowerSaveSnapshot => {
     if (typeof document === 'undefined') {
-      return { paused: false, reason: 'active', targetFps: 60 };
+      return activeSnapshot();
     }
     const now = Date.now();
     const hidden = Boolean(document.hidden);
-    const hasFocus = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+    const hasFocus = windowHasFocus();
     if (hasFocus) {
       blurStartedAt = null;
     } else if (blurStartedAt === null) {
@@ -106,10 +111,11 @@ export function createPowerSaveController(opts?: {
     });
     const interval = getAdaptiveFrameIntervalMs({
       paused: decision.paused,
+      performanceMode: opts?.isPerformanceMode?.(),
       hasFocus,
       isStreaming,
     });
-    const targetFps = interval === 0 ? 0 : interval >= 40 ? 24 : 60;
+    const targetFps = interval === 0 ? 0 : Math.round(1000 / interval);
     return {
       paused: decision.paused,
       reason: decision.reason,
@@ -120,11 +126,11 @@ export function createPowerSaveController(opts?: {
   const sync = (): void => {
     const next = computeSnapshot();
     const changed =
-      next.paused !== latestSnapshot.paused ||
-      next.reason !== latestSnapshot.reason ||
-      next.targetFps !== latestSnapshot.targetFps;
+      next.paused !== snapshot.paused ||
+      next.reason !== snapshot.reason ||
+      next.targetFps !== snapshot.targetFps;
 
-    latestSnapshot = next;
+    snapshot = next;
 
     if (typeof document !== 'undefined' && document.documentElement) {
       if (next.paused) {
@@ -143,7 +149,7 @@ export function createPowerSaveController(opts?: {
 
   const notifyActivity = (): void => {
     const now = Date.now();
-    const wasPaused = latestSnapshot.paused;
+    const wasPaused = snapshot.paused;
     lastActivityAt = now;
     blurStartedAt = null;
     if (!wasPaused) {
@@ -162,7 +168,7 @@ export function createPowerSaveController(opts?: {
     if (now - lastActivityBumpAt < 300) return;
     lastActivityBumpAt = now;
     lastActivityAt = now;
-    if (latestSnapshot.paused) {
+    if (snapshot.paused) {
       sync();
     }
   };
@@ -207,16 +213,13 @@ export function createPowerSaveController(opts?: {
     start,
     sync,
     notifyActivity,
-    getSnapshot: () => latestSnapshot,
-    getFrameIntervalMs: () => {
-      if (typeof document === 'undefined') return 15;
-      const hasFocus = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
-      return getAdaptiveFrameIntervalMs({
-        paused: latestSnapshot.paused,
-        hasFocus,
-        isStreaming: checkStreaming(),
-      });
-    },
+    getSnapshot: () => snapshot,
+    getFrameIntervalMs: () => getAdaptiveFrameIntervalMs({
+      paused: snapshot.paused,
+      performanceMode: opts?.isPerformanceMode?.(),
+      hasFocus: windowHasFocus(),
+      isStreaming: checkStreaming(),
+    }),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {

@@ -1,3 +1,5 @@
+import { estimateDataUrlBytes } from '../storage';
+
 const MAX_EDGE_PX = 2560;
 const DIRECT_THRESHOLD_BYTES = 1.2 * 1024 * 1024;
 const VECTOR_MAX_BYTES = 4 * 1024 * 1024;
@@ -45,13 +47,6 @@ function loadImage(file: File): Promise<HTMLImageElement> {
     };
     img.src = url;
   });
-}
-
-function estimateDataUrlBytes(dataUrl: string): number {
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx === -1) return dataUrl.length;
-  const base64Len = dataUrl.length - commaIdx - 1;
-  return Math.round((base64Len * 3) / 4);
 }
 
 /**

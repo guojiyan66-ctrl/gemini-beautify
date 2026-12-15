@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, MAX_WALLPAPER_PRESETS } from '../src/constants';
 import {
   bindWallpaperToTheme,
+  estimateDataUrlBytes,
   formatIntervalLabel,
   getActiveWallpaperUrl,
   getNextAutoSwitchTheme,
@@ -31,6 +32,15 @@ function createMemoryBackend(initial: Record<string, unknown> = {}): StorageBack
     },
   };
 }
+
+it('counts decoded wallpaper bytes with zero, one or two Base64 padding characters', () => {
+  const prefix = 'data:image/png;base64,';
+  for (const [payload, bytes] of [['', 0], ['YQ==', 1], ['YWI=', 2], ['YWJj', 3], ['YWJjZA==', 4]] as const) {
+    assert.equal(estimateDataUrlBytes(prefix + payload), bytes);
+  }
+  const lib = sanitizeWallpaperLibrary({ presets: [{ id: 'a', dataUrl: prefix + 'YQ==' }] });
+  assert.equal(lib.presets[0].bytes, 1);
+});
 
 describe('sanitizeConfig', () => {
   it('rejects prototype keys for themes, bindings and fonts', () => {

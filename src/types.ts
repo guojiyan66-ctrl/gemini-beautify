@@ -28,6 +28,8 @@ export interface ZenSchemeMeta {
 export interface ThemePreset {
   id: ThemeId;
   name: string;
+  shortLabel: string;
+  fullLabel: string;
   tag: string;
   bg: string;
   backdrop: string;

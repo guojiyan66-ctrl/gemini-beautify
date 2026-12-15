@@ -1,3 +1,4 @@
+import { CONFIG_LIMITS } from './constants';
 import {
   createPowerSaveController,
   ensureBackgroundLayer,
@@ -44,14 +45,16 @@ function bootstrap(): void {
 
   const shouldHideTopDistractions = (): boolean => config.enabled && config.zenPreset !== 'off';
   const shouldGlowActiveConv = (): boolean => config.enabled && config.glowHalo;
-  const shouldStreamGlow = (): boolean => config.enabled && config.streamingGlow;
+  const shouldTrackStreaming = (): boolean =>
+    config.enabled && (config.streamingGlow || config.rainbowText);
   const shouldShowToc = (): boolean => config.enabled && config.miniToc;
 
   const toc = createTocController({
     isEnabled: shouldShowToc,
     getConfig: () => config,
   });
-  const power = createPowerSaveController();
+  const isPerformanceMode = () => config.performanceMode;
+  const power = createPowerSaveController({ isPerformanceMode });
 
   const applyWallpaperLayer = (): void => {
     ensureBackgroundLayer(config.enabled);
@@ -65,7 +68,7 @@ function bootstrap(): void {
   const applyDomState = (): void => {
     syncCleanUiVisibility(shouldHideTopDistractions());
     syncActiveConversationTag(shouldGlowActiveConv());
-    syncStreamingTag(shouldStreamGlow(), document, true);
+    syncStreamingTag(shouldTrackStreaming(), document, true);
     power.sync();
     toc.refreshTheme();
     toc.refresh();
@@ -82,34 +85,31 @@ function bootstrap(): void {
   };
 
   let saveConfigTimer: number | null = null;
-  let pendingConfigToSave = false;
 
-  const flushPendingSave = (): void => {
-    if (saveConfigTimer !== null && typeof window !== 'undefined') {
+  const saveCurrentConfig = (defer = false): void => {
+    if (saveConfigTimer !== null) {
       window.clearTimeout(saveConfigTimer);
       saveConfigTimer = null;
     }
-    if (pendingConfigToSave) {
-      pendingConfigToSave = false;
+    if (defer && typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      saveConfigTimer = window.setTimeout(flushPendingConfigSave, 180);
+    } else {
       saveConfig(config);
     }
   };
 
-  const scheduleDeferredSave = (): void => {
-    pendingConfigToSave = true;
-    if (typeof window === 'undefined' || typeof window.setTimeout !== 'function') {
-      flushPendingSave();
-      return;
-    }
-    if (saveConfigTimer !== null) {
-      window.clearTimeout(saveConfigTimer);
-    }
-    saveConfigTimer = window.setTimeout(flushPendingSave, 180);
+  const flushPendingConfigSave = (): void => {
+    if (saveConfigTimer !== null) saveCurrentConfig();
   };
 
-  let libraryReady: Promise<void> = Promise.resolve();
   let autoSwitchTimer: number | null = null;
   let lastAutoSwitchAt = Date.now();
+  let hiddenSince: number | null = document.hidden ? lastAutoSwitchAt : null;
+
+  const restartAutoSwitch = (): void => {
+    lastAutoSwitchAt = hiddenSince ?? Date.now();
+    resetAutoSwitchTimer();
+  };
 
   const clearAutoSwitchTimer = (): void => {
     if (autoSwitchTimer !== null && typeof window !== 'undefined') {
@@ -117,8 +117,6 @@ function bootstrap(): void {
       autoSwitchTimer = null;
     }
   };
-
-  let resetAutoSwitchTimer = (): void => {};
 
   const persistLibraryChange = async (
     nextLib: WallpaperLibraryState,
@@ -164,19 +162,19 @@ function bootstrap(): void {
       config.zenPreset !== prev.zenPreset ||
       config.glowHalo !== prev.glowHalo ||
       config.streamingGlow !== prev.streamingGlow ||
+      config.rainbowText !== prev.rainbowText ||
       config.miniToc !== prev.miniToc ||
       config.fabTopPct !== prev.fabTopPct ||
       config.performanceMode !== prev.performanceMode;
 
-    if (deferSave) {
-      scheduleDeferredSave();
-    } else {
-      pendingConfigToSave = false;
-      if (saveConfigTimer !== null && typeof window !== 'undefined') {
-        window.clearTimeout(saveConfigTimer);
-        saveConfigTimer = null;
-      }
-      saveConfig(config);
+    saveCurrentConfig(deferSave);
+    if (
+      config.enabled !== prev.enabled ||
+      config.typingFx !== prev.typingFx ||
+      config.mouseTrail !== prev.mouseTrail ||
+      config.streamingGlow !== prev.streamingGlow
+    ) {
+      syncEnabledEffects?.();
     }
 
     applyTheme({ wallpaperDirty, domDirty });
@@ -194,23 +192,19 @@ function bootstrap(): void {
       config.autoSwitch.enabled !== prev.autoSwitch.enabled ||
       config.autoSwitch.intervalSec !== prev.autoSwitch.intervalSec ||
       config.autoSwitch.order.join(',') !== prev.autoSwitch.order.join(',');
-    if (themeChanged || autoChanged) {
-      lastAutoSwitchAt = Date.now();
-      resetAutoSwitchTimer();
-    }
+    if (themeChanged || autoChanged) restartAutoSwitch();
   };
 
   const stepAutoSwitch = (): void => {
-    lastAutoSwitchAt = Date.now();
     const nextTheme = getNextAutoSwitchTheme(config.theme, config.autoSwitch.order);
     if (nextTheme) {
       commitConfigUpdate({ theme: nextTheme }, true);
     } else {
-      resetAutoSwitchTimer();
+      restartAutoSwitch();
     }
   };
 
-  resetAutoSwitchTimer = (): void => {
+  function resetAutoSwitchTimer(): void {
     clearAutoSwitchTimer();
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     if (!config.enabled || !config.autoSwitch.enabled || document.hidden) return;
@@ -219,16 +213,17 @@ function bootstrap(): void {
       (config.autoSwitch.order.length === 1 && config.autoSwitch.order[0] !== config.theme);
     if (!canCycle) return;
 
-    const intervalMs = Math.max(5000, config.autoSwitch.intervalSec * 1000);
+    const intervalMs =
+      Math.max(CONFIG_LIMITS.autoSwitchIntervalSec.min, config.autoSwitch.intervalSec) * 1000;
     const elapsed = Math.max(0, Date.now() - lastAutoSwitchAt);
-    const delayMs = Math.max(200, intervalMs - elapsed);
+    const delayMs = Math.max(0, intervalMs - elapsed);
     autoSwitchTimer = window.setTimeout(() => {
       autoSwitchTimer = null;
       if (typeof document !== 'undefined' && document.hidden) return;
       if (!config.enabled || !config.autoSwitch.enabled) return;
       stepAutoSwitch();
     }, delayMs);
-  };
+  }
 
   const panel = createPanelController({
     getConfig: () => config,
@@ -297,7 +292,7 @@ function bootstrap(): void {
     }
     panel.refreshWallpaperStatus();
   };
-  libraryReady = hydrateLibrary();
+  const libraryReady = hydrateLibrary();
 
   applyTheme();
   observeDomIntegrity(
@@ -312,33 +307,32 @@ function bootstrap(): void {
     }
   );
   observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-  observeStreamingState(shouldStreamGlow);
+  observeStreamingState(shouldTrackStreaming);
   power.start();
   resetAutoSwitchTimer();
   if (typeof window !== 'undefined') {
-    window.addEventListener('pagehide', flushPendingSave);
+    window.addEventListener('pagehide', flushPendingConfigSave);
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        flushPendingSave();
+        hiddenSince ??= Date.now();
+        flushPendingConfigSave();
         clearAutoSwitchTimer();
         return;
       }
-      if (config.enabled && config.autoSwitch.enabled) {
-        const intervalMs = Math.max(5000, config.autoSwitch.intervalSec * 1000);
-        if (Date.now() - lastAutoSwitchAt >= intervalMs) {
-          stepAutoSwitch();
-        } else {
-          resetAutoSwitchTimer();
-        }
+      if (hiddenSince !== null) {
+        lastAutoSwitchAt += Date.now() - hiddenSince;
+        hiddenSince = null;
       }
+      resetAutoSwitchTimer();
     });
   }
-  startTypingFxEngine({
+  const syncEnabledEffects = startTypingFxEngine({
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
-    isPerformanceMode: () => config.performanceMode,
+    isStreamingGlowEnabled: () => config.streamingGlow,
+    isPerformanceMode,
     getPalette: () => config.fxPalette,
     shouldPause: () => power.getSnapshot().paused,
     getFrameIntervalMs: () => power.getFrameIntervalMs(),

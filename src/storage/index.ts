@@ -1,5 +1,6 @@
 export {
   clamp,
+  estimateDataUrlBytes,
   numOr,
   sanitizeConfig,
   sanitizeAutoSwitchConfig,

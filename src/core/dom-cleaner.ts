@@ -1,11 +1,14 @@
-import { TOC_HOST_ID, UI_HOST_ID } from '../constants';
+import {
+  ACTIVE_CONV_ATTR,
+  DOWNLOAD_APP_HIDDEN_VALUE,
+  HIDDEN_ATTR,
+  SHARE_HIDDEN_VALUE,
+  TOC_HOST_ID,
+  UI_HOST_ID,
+} from '../constants';
 
-export const HIDDEN_ATTR = 'data-ga-hidden';
 const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
 const PREV_PRIORITY_ATTR = 'data-ga-prev-display-priority';
-export const DOWNLOAD_APP_HIDDEN_VALUE = 'download-app';
-export const SHARE_HIDDEN_VALUE = 'share-button';
-export const ACTIVE_CONV_ATTR = 'data-ga-active-conv';
 
 const DOWNLOAD_APP_EXACT_LABELS = new Set([
   '下载应用',

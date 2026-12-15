@@ -358,10 +358,11 @@ export async function saveWallpaper(dataUrl: string): Promise<{ ok: boolean; via
   return { ok: false, via: 'none' };
 }
 
-function estimateDataUrlBytes(dataUrl: string): number {
+export function estimateDataUrlBytes(dataUrl: string): number {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx === -1) return dataUrl.length;
-  return Math.max(0, Math.round(((dataUrl.length - commaIdx - 1) * 3) / 4));
+  const padding = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor(((dataUrl.length - commaIdx - 1) * 3) / 4) - padding);
 }
 
 function cleanPresetName(rawName: unknown, fallback = '自定义壁纸'): string {

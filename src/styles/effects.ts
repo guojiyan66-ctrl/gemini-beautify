@@ -1,4 +1,5 @@
 import {
+  ACTIVE_CONV_ATTR,
   POWER_SAVE_ATTR,
   STREAMING_ATTR,
   TOC_FLASH_ATTR,
@@ -10,14 +11,22 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   const stopButton =
     `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
   const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
+  const streamingTargets = ['model-response', 'generative-ui-response', '.response-container']
+    .map(origin => `${origin}[${STREAMING_ATTR}="true"]`);
+  const rainbowTarget =
+    `:is(${streamingTargets.join(', ')}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)`;
 
-  if (!cfg.performanceMode && (cfg.glowHalo || cfg.rainbowText)) {
+  if (!cfg.performanceMode && cfg.glowHalo) {
     parts.push(`
-      @keyframes ga-halo-spin {
+      @keyframes ga-halo-breathe {
         0%, 100% { opacity: 0.68; }
         50% { opacity: 1; }
       }
+    `);
+  }
 
+  if (!cfg.performanceMode && cfg.rainbowText) {
+    parts.push(`
       @keyframes ga-rainbow-flow {
         0% { background-position: 0% 50%; }
         100% { background-position: 100% 50%; }
@@ -32,7 +41,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
       '0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)';
 
     parts.push(`
-      /* 旋转七彩流光光环：悬浮输入坞 */
+      /* 流光呼吸光环：悬浮输入坞 */
       input-area-v2,
       input-area,
       .text-input-field:not(input-area-v2 *):not(input-area *) {
@@ -55,7 +64,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-spin 5s ease-in-out infinite;'}
+        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-breathe 5s ease-in-out infinite;'}
         opacity: 0.86;
       }
 
@@ -66,8 +75,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         padding: 2px;
       }
 
-      /* 旋转七彩流光光环：侧边栏当前选中会话 */
-      [data-ga-active-conv="true"],
+      /* 流光呼吸光环：侧边栏当前选中会话 */
+      [${ACTIVE_CONV_ATTR}="true"],
       bard-sidenav .conversation.selected,
       bard-sidenav [aria-current="page"],
       bard-sidenav [aria-selected="true"],
@@ -79,7 +88,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         box-shadow: 0 0 16px -4px rgba(251, 191, 36, 0.34), 0 0 24px -8px rgba(168, 85, 247, 0.28) !important;
       }
 
-      [data-ga-active-conv="true"]::after,
+      [${ACTIVE_CONV_ATTR}="true"]::after,
       bard-sidenav .conversation.selected::after,
       bard-sidenav [aria-current="page"]::after,
       bard-sidenav [aria-selected="true"]::after,
@@ -96,7 +105,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-spin 4.5s ease-in-out infinite;'}
+        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-breathe 4.5s ease-in-out infinite;'}
       }
     `);
   }
@@ -126,7 +135,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           cfg.performanceMode
             ? ''
             : `
-        :is(model-response[${STREAMING_ATTR}="true"], generative-ui-response[${STREAMING_ATTR}="true"], .response-container[${STREAMING_ATTR}="true"]) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
+        ${rainbowTarget} {
           animation: ga-rainbow-flow 6s linear infinite;
         }`
         }
@@ -241,22 +250,14 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         }
       }
 
-      model-response[${STREAMING_ATTR}="true"],
-      generative-ui-response[${STREAMING_ATTR}="true"],
-      .response-container[${STREAMING_ATTR}="true"],
-      input-area-v2[${STREAMING_ATTR}="true"],
-      input-area[${STREAMING_ATTR}="true"] {
+      ${streamingTargets.join(',\n      ')} {
         position: relative !important;
         outline: 1.5px solid var(--ga-border-glow);
         outline-offset: 2px;
         animation: ga-streaming-outline 2.2s ease-in-out infinite;
       }
 
-      model-response[${STREAMING_ATTR}="true"]::before,
-      generative-ui-response[${STREAMING_ATTR}="true"]::before,
-      .response-container[${STREAMING_ATTR}="true"]::before,
-      input-area-v2[${STREAMING_ATTR}="true"]::before,
-      input-area[${STREAMING_ATTR}="true"]::before {
+      ${streamingTargets.map(selector => `${selector}::before`).join(',\n      ')} {
         content: "";
         position: absolute;
         inset: -2px;
@@ -303,12 +304,12 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   `);
 
   const animated: string[] = [];
-  if (cfg.glowHalo) {
+  if (!cfg.performanceMode && cfg.glowHalo) {
     animated.push(
       'input-area-v2::after',
       'input-area::after',
       '.text-input-field::after',
-      '[data-ga-active-conv="true"]::after',
+      `[${ACTIVE_CONV_ATTR}="true"]::after`,
       'bard-sidenav .conversation.selected::after',
       'bard-sidenav [aria-current="page"]::after',
       'bard-sidenav [aria-selected="true"]::after',
@@ -317,19 +318,11 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
     );
   }
   if (streamingEnabled) {
-    const origins = [
-      'model-response', 'generative-ui-response', '.response-container', 'input-area-v2', 'input-area',
-    ];
-    for (const origin of origins) {
-      const selector = `${origin}[${STREAMING_ATTR}="true"]`;
+    for (const selector of streamingTargets) {
       animated.push(selector, `${selector}::before`);
     }
   }
-  if (cfg.rainbowText) {
-    animated.push(
-      ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)'
-    );
-  }
+  if (!cfg.performanceMode && cfg.rainbowText) animated.push(rainbowTarget);
 
   // Pseudo-elements must stay outside :is(). Both state attributes belong on html.
   const pausedRoot = `html[${POWER_SAVE_ATTR}="true"]`;

@@ -5,7 +5,7 @@ export type DomAttrs = Record<string, unknown> & {
 };
 
 /**
- * 安全的 DOM 创建工具（零 innerHTML，完全兼容 Google Trusted Types）
+ * 安全的 DOM 创建工具（仅使用节点与纯文本，完全兼容 Google Trusted Types）
  */
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,

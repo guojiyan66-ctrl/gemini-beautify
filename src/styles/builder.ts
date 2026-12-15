@@ -18,7 +18,7 @@ function buildWallpaperBackdrop(
   safeWallpaperUrl: string,
   theme: ThemePreset,
   dimAlpha: number,
-  fixedAttachment = true
+  fixedAttachment: boolean
 ): string {
   const baseLayer = fixedAttachment
     ? `url("${safeWallpaperUrl}") center / cover no-repeat fixed`
@@ -44,11 +44,12 @@ function buildWallpaperBackdrop(
   ].join(', ');
 }
 
-export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
-  if (!cfg.enabled) {
-    return `#${BG_LAYER_ID} { display: none !important; }`;
-  }
-  const t = getThemePreset(cfg.theme);
+function buildBackdropRules(
+  cfg: BeautifyConfig,
+  t: ThemePreset,
+  wallpaperDataUrl: string,
+  fixedAttachment: boolean
+): string {
   const dimAlpha =
     clamp(
       numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
@@ -58,13 +59,22 @@ export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): s
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
   const backdropRule = hasWallpaper
-    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, false)
+    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, fixedAttachment)
     : t.backdrop;
   const backdropSizeRule =
     !hasWallpaper && t.id === 'cyber-grid'
       ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
       : 'background-size: cover !important;';
 
+  return `background: ${backdropRule} !important;
+      ${backdropSizeRule}`;
+}
+
+export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): string {
+  if (!cfg.enabled) {
+    return `#${BG_LAYER_ID} { display: none !important; }`;
+  }
+  const t = getThemePreset(cfg.theme);
   return `
     #${BG_LAYER_ID} {
       display: block !important;
@@ -74,8 +84,7 @@ export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): s
       pointer-events: none !important;
       contain: layout paint style !important;
       transform: translateZ(0) !important;
-      background: ${backdropRule} !important;
-      ${backdropSizeRule}
+      ${buildBackdropRules(cfg, t, wallpaperDataUrl, false)}
       background-color: ${t.bg} !important;
     }
   `;
@@ -444,37 +453,26 @@ export function buildThemeCss(
     CONFIG_LIMITS.cardOpacity.min,
     CONFIG_LIMITS.cardOpacity.max
   );
-  const dimAlpha =
-    clamp(
-      numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
-      CONFIG_LIMITS.wallpaperDim.min,
-      CONFIG_LIMITS.wallpaperDim.max
-    ) / 100;
-
   const surface = scaleCssAlpha(t.surface, cardOpacity);
   const surfaceElevated = scaleCssAlpha(t.surfaceElevated, cardOpacity);
   const userBubble = scaleCssAlpha(t.userBubble, cardOpacity);
   const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
   const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
 
-  const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
-  const hasWallpaper = Boolean(safeWallpaperUrl);
   const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
-  const backdropRule = hasWallpaper
-    ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, true)
-    : t.backdrop;
+  // Zero disables blur. Map the first positive step through the maximum onto each surface.
+  const { step, max } = CONFIG_LIMITS.blurPx;
+  const strength = Math.max(0, blur - step) / (max - step);
+  const glassFilter = (minPx: number, maxPx: number): string => {
+    if (cfg.performanceMode || blur === 0) return 'none';
+    const px = minPx + (maxPx - minPx) * strength;
+    return `blur(${Math.round(px * 100) / 100}px)`;
+  };
+  const sidebarGlass = glassFilter(4, 10);
+  const topbarGlass = glassFilter(2, 8);
+  const inputGlass = glassFilter(4, 8);
+  const popupGlass = glassFilter(5, 12);
 
-  const effectiveBlur = cfg.performanceMode ? 0 : blur;
-  const glassFilter = (px: number): string => (px <= 0 ? 'none' : `blur(${px}px)`);
-  const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)));
-  const topbarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, effectiveBlur));
-  const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, Math.max(4, effectiveBlur)));
-  const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(12, Math.max(6, effectiveBlur)));
-
-  const backdropSizeRule =
-    !hasWallpaper && t.id === 'cyber-grid'
-      ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
-      : 'background-size: cover !important;';
   const cardSheen = 'linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)';
   const bubbleShadow = '0 6px 20px rgba(0, 0, 0, 0.22)';
   const cardShadow = '0 8px 26px rgba(0, 0, 0, 0.18)';
@@ -565,8 +563,7 @@ export function buildThemeCss(
         : `
     html, body {
       color-scheme: dark !important;
-      background: ${backdropRule} !important;
-      ${backdropSizeRule}
+      ${buildBackdropRules(cfg, t, wallpaperDataUrl, true)}
       background-attachment: fixed !important;
       background-color: var(--ga-bg) !important;
       color: var(--ga-text) !important;

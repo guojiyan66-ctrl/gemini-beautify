@@ -8,6 +8,8 @@ import type { ThemeId, ThemePreset } from '../types';
 export const THEMES: Record<ThemeId, ThemePreset> = {
   woodfish: {
     id: 'woodfish',
+    shortLabel: '彩云',
+    fullLabel: '彩云流光',
     name: '彩云流光 · Sunset Nebula',
     tag: '暖杏粉紫彩云',
     bg: '#110d1f',
@@ -36,6 +38,8 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
   },
   'emerald-abyss': {
     id: 'emerald-abyss',
+    shortLabel: '翡翠',
+    fullLabel: '翡翠极昼',
     name: '翡翠极昼 · Emerald Aurora',
     tag: '深海青翠极光',
     bg: '#041412',
@@ -63,6 +67,8 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
   },
   'velvet-crimson': {
     id: 'velvet-crimson',
+    shortLabel: '绯夜',
+    fullLabel: '绯夜魅影',
     name: '绯夜魅影 · Velvet Crimson',
     tag: '黑曜石与香槟金',
     bg: '#0c070a',
@@ -90,6 +96,8 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
   },
   'sakura-twilight': {
     id: 'sakura-twilight',
+    shortLabel: '樱夜',
+    fullLabel: '樱吹雪夜',
     name: '樱吹雪夜 · Sakura Twilight',
     tag: '靛蓝夜樱梦幻',
     bg: '#100e23',
@@ -117,6 +125,8 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
   },
   'cyber-grid': {
     id: 'cyber-grid',
+    shortLabel: '赛博',
+    fullLabel: '赛博霓虹',
     name: '赛博霓虹 · Cyberpunk',
     tag: '电光青粉微网格',
     bg: '#05060b',

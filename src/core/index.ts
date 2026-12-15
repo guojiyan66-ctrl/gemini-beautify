@@ -9,6 +9,8 @@ export {
   DOWNLOAD_APP_HIDDEN_VALUE,
   HIDDEN_ATTR,
   SHARE_HIDDEN_VALUE,
+} from '../constants';
+export {
   getVisibleLabel,
   isDownloadAppElement,
   isTopShareElement,
@@ -34,7 +36,6 @@ export {
   createPowerSaveController,
   evaluatePowerSave,
   getAdaptiveFrameIntervalMs,
-  getPowerSaveSnapshot,
   type PowerSaveController,
   type PowerSaveReason,
   type PowerSaveSnapshot,
