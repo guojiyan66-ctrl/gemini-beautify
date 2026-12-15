@@ -7,6 +7,8 @@ import type { BeautifyConfig } from '../types';
 
 export function buildEffectsCss(cfg: BeautifyConfig): string {
   const parts: string[] = [];
+  const stopButton =
+    `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
   const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
 
   if (!cfg.performanceMode && (cfg.glowHalo || cfg.rainbowText)) {
@@ -271,7 +273,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         animation: ga-streaming-breathe 2.2s ease-in-out infinite;
       }
 
-      html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])) {
+      html${stopButton} {
         border-radius: 999px !important;
         outline: 2px solid var(--ga-border-glow);
         outline-offset: 2px;
@@ -300,59 +302,52 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
     }
   `);
 
-  if (cfg.glowHalo || cfg.rainbowText || streamingEnabled) {
-    parts.push(`
-      @media (prefers-reduced-motion: reduce) {
-        input-area-v2::after,
-        input-area::after,
-        .text-input-field::after,
-        [data-ga-active-conv="true"]::after,
-        bard-sidenav .conversation.selected::after,
-        bard-sidenav [aria-current="page"]::after,
-        bard-sidenav [aria-selected="true"]::after,
-        mat-sidenav [aria-current="page"]::after,
-        mat-sidenav .mdc-list-item--activated::after,
-        model-response[${STREAMING_ATTR}="true"],
-        model-response[${STREAMING_ATTR}="true"]::before,
-        generative-ui-response[${STREAMING_ATTR}="true"],
-        generative-ui-response[${STREAMING_ATTR}="true"]::before,
-        .response-container[${STREAMING_ATTR}="true"],
-        .response-container[${STREAMING_ATTR}="true"]::before,
-        input-area-v2[${STREAMING_ATTR}="true"],
-        input-area-v2[${STREAMING_ATTR}="true"]::before,
-        input-area[${STREAMING_ATTR}="true"],
-        input-area[${STREAMING_ATTR}="true"]::before,
-        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])),
-        [${TOC_FLASH_ATTR}="true"],
-        :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
-          animation: none !important;
-        }
-      }
+  const animated: string[] = [];
+  if (cfg.glowHalo) {
+    animated.push(
+      'input-area-v2::after',
+      'input-area::after',
+      '.text-input-field::after',
+      '[data-ga-active-conv="true"]::after',
+      'bard-sidenav .conversation.selected::after',
+      'bard-sidenav [aria-current="page"]::after',
+      'bard-sidenav [aria-selected="true"]::after',
+      'mat-sidenav [aria-current="page"]::after',
+      'mat-sidenav .mdc-list-item--activated::after'
+    );
+  }
+  if (streamingEnabled) {
+    const origins = [
+      'model-response', 'generative-ui-response', '.response-container', 'input-area-v2', 'input-area',
+    ];
+    for (const origin of origins) {
+      const selector = `${origin}[${STREAMING_ATTR}="true"]`;
+      animated.push(selector, `${selector}::before`);
+    }
+  }
+  if (cfg.rainbowText) {
+    animated.push(
+      ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)'
+    );
+  }
 
+  // Pseudo-elements must stay outside :is(). Both state attributes belong on html.
+  const pausedRoot = `html[${POWER_SAVE_ATTR}="true"]`;
+  const paused = animated.map((selector) => `${pausedRoot} ${selector}`);
+  if (streamingEnabled) {
+    animated.push(`html${stopButton}`);
+    paused.push(`${pausedRoot}${stopButton}`);
+  }
+  parts.push(`
+    @media (prefers-reduced-motion: reduce) {
+      [${TOC_FLASH_ATTR}="true"] { animation: none !important; }
+      ${animated.length ? `${animated.join(',\n      ')} { animation: none !important; }` : ''}
+    }
+  `);
+  if (paused.length) {
+    parts.push(`
       /* 后台/失焦/无操作时自动暂停连续 CSS 动画，恢复即无缝继续 */
-      html[${POWER_SAVE_ATTR}="true"] :is(
-        input-area-v2::after,
-        input-area::after,
-        .text-input-field::after,
-        [data-ga-active-conv="true"]::after,
-        bard-sidenav .conversation.selected::after,
-        bard-sidenav [aria-current="page"]::after,
-        bard-sidenav [aria-selected="true"]::after,
-        mat-sidenav [aria-current="page"]::after,
-        mat-sidenav .mdc-list-item--activated::after,
-        model-response[${STREAMING_ATTR}="true"],
-        model-response[${STREAMING_ATTR}="true"]::before,
-        generative-ui-response[${STREAMING_ATTR}="true"],
-        generative-ui-response[${STREAMING_ATTR}="true"]::before,
-        .response-container[${STREAMING_ATTR}="true"],
-        .response-container[${STREAMING_ATTR}="true"]::before,
-        input-area-v2[${STREAMING_ATTR}="true"],
-        input-area-v2[${STREAMING_ATTR}="true"]::before,
-        input-area[${STREAMING_ATTR}="true"],
-        input-area[${STREAMING_ATTR}="true"]::before,
-        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])),
-        :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)
-      ) {
+      ${paused.join(',\n      ')} {
         animation-play-state: paused !important;
       }
     `);

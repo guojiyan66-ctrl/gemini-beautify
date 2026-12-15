@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildEffectsCss } from '../src/styles/effects';
+import { buildZenCss } from '../src/styles/zen';
 import { DEFAULT_CONFIG } from '../src/constants';
 import { buildThemeCss, buildWallpaperCss, hexToRgba, scaleCssAlpha } from '../src/styles';
 import { buildPanelCss } from '../src/ui/panel-styles';
@@ -276,4 +278,34 @@ describe('buildPanelCss', () => {
     assert.doesNotMatch(darkPanel, /\.typo-preview/);
     assert.doesNotMatch(darkPanel, /\.monitor-card/);
   });
+});
+
+it('uses safe numeric and font fallbacks in both CSS builders', () => {
+  for (const bad of [{ toString: null }, true, null, [2], ' ']) {
+    const cfg = { ...DEFAULT_CONFIG, fontPreset: 'constructor', blurPx: bad, wallpaperDim: bad } as unknown as typeof DEFAULT_CONFIG;
+    const url = 'data:image/png;base64,AAAA';
+    assert.equal(buildThemeCss(cfg, url), buildThemeCss(DEFAULT_CONFIG, url));
+    assert.equal(buildWallpaperCss(cfg, url), buildWallpaperCss(DEFAULT_CONFIG, url));
+  }
+});
+
+it('pauses pseudo-elements directly and always honors reduced motion for TOC flashes', () => {
+  const css = buildEffectsCss(DEFAULT_CONFIG);
+  assert.doesNotMatch(css, /:is\([^)]*::(?:before|after)/);
+  for (const target of ['input-area-v2::after', 'model-response[data-ga-streaming="true"]::before',
+    'mat-sidenav .mdc-list-item--activated::after']) {
+    assert.ok(css.includes(`html[data-ga-paused="true"] ${target}`));
+  }
+  assert.ok(css.includes('html[data-ga-paused="true"][data-ga-streaming="true"]'));
+  const off = buildEffectsCss({ ...DEFAULT_CONFIG, glowHalo: false, streamingGlow: false, rainbowText: false });
+  assert.match(off, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\[data-ga-toc-flash="true"\]\s*\{\s*animation: none !important;/);
+});
+
+it('excludes answers and prompts from the entire Zen hide rule', () => {
+  const selectors = buildZenCss('clean').split('{')[0];
+  assert.match(selectors, /:is\([\s\S]*apps\.apple\.com[\s\S]*promo[\s\S]*\):not\(/);
+  for (const scope of ['model-response', 'user-query', '.markdown', '.query-text']) {
+    assert.ok(selectors.split('):not(')[1].includes(`${scope} *`));
+  }
+  assert.doesNotMatch(selectors, /aria-label\*="Get app"/);
 });

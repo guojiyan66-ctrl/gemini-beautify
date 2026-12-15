@@ -1,5 +1,6 @@
 export {
   clamp,
+  numOr,
   sanitizeConfig,
   sanitizeAutoSwitchConfig,
   getNextAutoSwitchTheme,

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.6
+// @version      1.9.7
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.6" : "1.9.6";
+  var APP_VERSION = true ? "1.9.7" : "1.9.7";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -212,6 +212,7 @@
   // src/core/dom-cleaner.ts
   var HIDDEN_ATTR = "data-ga-hidden";
   var PREV_DISPLAY_ATTR = "data-ga-prev-display";
+  var PREV_PRIORITY_ATTR = "data-ga-prev-display-priority";
   var DOWNLOAD_APP_HIDDEN_VALUE = "download-app";
   var SHARE_HIDDEN_VALUE = "share-button";
   var ACTIVE_CONV_ATTR = "data-ga-active-conv";
@@ -222,23 +223,9 @@
     "下載應用",
     "获取应用",
     "獲取應用",
-    "下载 gemini 应用",
-    "get app",
-    "download app",
-    "get gemini app",
-    "download gemini app"
+    "下载 gemini 应用"
   ]);
-  var DOWNLOAD_APP_PHRASES = [
-    "下载应用",
-    "下載應用",
-    "下载应用程序",
-    "下載應用程式",
-    "下载 gemini 应用",
-    "get gemini app",
-    "download gemini app",
-    "get app",
-    "download app"
-  ];
+  var DOWNLOAD_APP_PHRASE = /下载应用|下載應用|下载 gemini 应用|\b(?:get|download) (?:gemini )?app\b/i;
   var SHARE_EXACT_LABELS = /* @__PURE__ */ new Set([
     "分享",
     "分享对话",
@@ -250,9 +237,9 @@
     "share conversation",
     "share this conversation"
   ]);
-  var PROTECTED_ANCESTORS = `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
+  var PROTECTED_ANCESTORS = `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .user-query-container, .query-text, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
   var TOP_BAR_ANCESTORS = 'header, [role="banner"], top-bar-actions, .top-bar-container';
-  var ICON_LIGATURE_PREFIX = /^(?:download|file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new|share|ios_share)\s+/i;
+  var ICON_LIGATURE_PREFIX = /^(?:file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new|ios_share|(?:download|share)(?=\s+(?:download\b|get\b|share\b|[\u3400-\u9fff])))\s+/i;
   var SKIP_ICON_TAGS = /* @__PURE__ */ new Set(["MAT-ICON", "SVG", "I"]);
   var SKIP_CLASS_FRAGMENTS = [
     "google-symbols",
@@ -307,11 +294,7 @@
   function matchesDownloadAppLabel(raw) {
     const label = normalizeLabel(raw).replace(ICON_LIGATURE_PREFIX, "");
     if (!label || label.length > MAX_LABEL_LENGTH) return false;
-    if (DOWNLOAD_APP_EXACT_LABELS.has(label)) return true;
-    for (const phrase of DOWNLOAD_APP_PHRASES) {
-      if (label.includes(phrase)) return true;
-    }
-    return false;
+    return DOWNLOAD_APP_EXACT_LABELS.has(label) || DOWNLOAD_APP_PHRASE.test(label);
   }
   function matchesElementLabel(elem, matcher) {
     const aria = elem.getAttribute("aria-label");
@@ -374,7 +357,7 @@
         if (!allElems) continue;
         allElems.forEach((el2) => {
           const sr = el2.shadowRoot;
-          if (sr && el2.id !== UI_HOST_ID && !visited.has(sr)) {
+          if (sr && el2.id !== UI_HOST_ID && el2.id !== TOC_HOST_ID && !visited.has(sr)) {
             visited.add(sr);
             roots2.push(sr);
             queue.push(sr);
@@ -406,9 +389,10 @@
     const styled = target;
     if (styled.style && typeof styled.style.setProperty === "function") {
       if (!target.hasAttribute(PREV_DISPLAY_ATTR)) {
-        target.setAttribute(PREV_DISPLAY_ATTR, styled.style.display || "");
+        target.setAttribute(PREV_DISPLAY_ATTR, styled.style.display);
+        target.setAttribute(PREV_PRIORITY_ATTR, styled.style.getPropertyPriority("display"));
       }
-      if (styled.style.display !== "none") {
+      if (styled.style.display !== "none" || styled.style.getPropertyPriority("display") !== "important") {
         styled.style.setProperty("display", "none", "important");
       }
     }
@@ -419,45 +403,39 @@
     if (styled.style && typeof styled.style.removeProperty === "function") {
       const prev = target.getAttribute(PREV_DISPLAY_ATTR);
       if (prev) {
-        styled.style.display = prev;
+        styled.style.setProperty("display", prev, target.getAttribute(PREV_PRIORITY_ATTR) ?? "");
       } else {
         styled.style.removeProperty("display");
       }
     }
     target.removeAttribute(PREV_DISPLAY_ATTR);
+    target.removeAttribute(PREV_PRIORITY_ATTR);
   }
   function syncCleanUiVisibility(shouldHide, root = typeof document !== "undefined" ? document : null) {
     if (!root) return;
-    if (!shouldHide) {
-      for (const r of collectRoots(root, false)) {
-        const hiddenNodes = r.querySelectorAll(
-          `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`
-        );
-        hiddenNodes.forEach((node) => restoreHide(node));
-      }
-      return;
-    }
-    const scanCandidates = (scope) => {
-      const candidates = scope.querySelectorAll(CANDIDATE_SELECTOR);
-      candidates.forEach((candidate) => {
-        if (isDownloadAppElement(candidate)) {
-          applyHide(resolveHideTarget(candidate), DOWNLOAD_APP_HIDDEN_VALUE);
-        } else if (isTopShareElement(candidate)) {
-          applyHide(resolveHideTarget(candidate), SHARE_HIDDEN_VALUE);
-        }
-      });
-    };
-    for (const scope of collectRoots(root, true)) {
-      if (typeof document !== "undefined" && scope === document) {
-        const bars = scope.querySelectorAll(TOP_BAR_ANCESTORS);
-        if (bars.length) {
+    const hiddenSelector = `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`;
+    for (const scope of collectRoots(root, shouldHide)) {
+      const stale = new Set(scope.querySelectorAll(hiddenSelector));
+      const scanCandidates = (region) => {
+        region.querySelectorAll(CANDIDATE_SELECTOR).forEach((candidate) => {
+          const reason = isDownloadAppElement(candidate) ? DOWNLOAD_APP_HIDDEN_VALUE : isTopShareElement(candidate) ? SHARE_HIDDEN_VALUE : null;
+          if (!reason) return;
+          const target = resolveHideTarget(candidate);
+          stale.delete(target);
+          applyHide(target, reason);
+        });
+      };
+      if (shouldHide) {
+        const bars = typeof document !== "undefined" && scope === document ? scope.querySelectorAll(TOP_BAR_ANCESTORS) : null;
+        if (bars?.length) {
           bars.forEach((bar) => {
             if (!bar.parentElement?.closest(TOP_BAR_ANCESTORS)) scanCandidates(bar);
           });
-          continue;
+        } else {
+          scanCandidates(scope);
         }
       }
-      scanCandidates(scope);
+      stale.forEach(restoreHide);
     }
   }
   function syncActiveConversationTag(enabled, root = typeof document !== "undefined" ? document : null, currentPathname = typeof window !== "undefined" ? window.location.pathname : "") {
@@ -495,6 +473,7 @@
   }
   function observeDomCleanup(shouldHide, shouldGlowConv = () => true) {
     let syncTimer = null;
+    let shadowTimer = null;
     let lastPathname = typeof window !== "undefined" ? window.location.pathname : "";
     let convTagDirty = true;
     const runAllSync = (forceConv = false) => {
@@ -540,8 +519,17 @@
           if (m.target instanceof Element && m.target.closest("bard-sidenav, mat-sidenav")) {
             convTagDirty = true;
           }
-          if (m.type === "childList" && m.addedNodes.length > 0 && Date.now() - lastShadowScanAt >= 2500) {
-            shadowScanDirty = true;
+          if (m.type === "childList" && !shadowScanDirty && shadowTimer === null) {
+            const remaining = 2500 - (Date.now() - lastShadowScanAt);
+            if (remaining <= 0) {
+              shadowScanDirty = true;
+            } else {
+              shadowTimer = window.setTimeout(() => {
+                shadowTimer = null;
+                shadowScanDirty = true;
+                if (shouldHide()) syncCleanUiVisibility(true);
+              }, remaining);
+            }
           }
           shouldSchedule = true;
         }
@@ -1707,7 +1695,7 @@
     }
   };
   function getThemePreset(id) {
-    if (id in THEMES) {
+    if (typeof id === "string" && Object.hasOwn(THEMES, id)) {
       return THEMES[id];
     }
     return THEMES.woodfish;
@@ -1727,47 +1715,48 @@
           db.createObjectStore(IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
       req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
     });
   }
-  async function idbGetValue(key) {
+  async function runTransaction(mode, start) {
+    let db;
     try {
-      const db = await openDb();
+      db = await openDb();
+      const tx = db.transaction(IDB_STORE, mode);
       return await new Promise((resolve) => {
-        const tx = db.transaction(IDB_STORE, "readonly");
-        const req = tx.objectStore(IDB_STORE).get(key);
-        req.onsuccess = () => resolve(req.result ?? null);
-        req.onerror = () => resolve(null);
-        tx.oncomplete = () => db.close();
-      });
-    } catch {
-      return null;
-    }
-  }
-  async function idbSetValue(key, value) {
-    try {
-      const db = await openDb();
-      return await new Promise((resolve) => {
-        const tx = db.transaction(IDB_STORE, "readwrite");
-        const store = tx.objectStore(IDB_STORE);
-        if (value === null || value === void 0 || value === "") {
-          store.delete(key);
-        } else {
-          store.put(value, key);
-        }
-        tx.oncomplete = () => {
-          db.close();
-          resolve(true);
-        };
-        tx.onerror = () => {
-          db.close();
-          resolve(false);
-        };
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = tx.onerror = () => resolve(false);
+        start(tx.objectStore(IDB_STORE));
       });
     } catch {
       return false;
+    } finally {
+      db?.close();
     }
+  }
+  async function idbGetValue(key) {
+    let value = null;
+    const committed = await runTransaction("readonly", (store) => {
+      const req = store.get(key);
+      req.onsuccess = () => {
+        value = req.result ?? null;
+      };
+    });
+    return committed ? value : null;
+  }
+  function idbSetValue(key, value) {
+    return runTransaction("readwrite", (store) => {
+      if (value === null || value === void 0 || value === "") {
+        store.delete(key);
+      } else {
+        store.put(value, key);
+      }
+    });
   }
   async function idbGetWallpaper() {
     const val = await idbGetValue(IDB_WALLPAPER_KEY);
@@ -1780,8 +1769,7 @@
     return idbGetValue(IDB_GALLERY_KEY);
   }
   async function idbSetGallery(lib) {
-    const isEmpty = lib.presets.length === 0 && lib.activeId === null;
-    return idbSetValue(IDB_GALLERY_KEY, isEmpty ? null : lib);
+    return idbSetValue(IDB_GALLERY_KEY, lib);
   }
 
   // src/storage/config.ts
@@ -1805,17 +1793,21 @@
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
   }
+  function numOr(value, fallback) {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
   function resolveThemeId(raw) {
     if (typeof raw !== "string") return null;
-    if (raw in THEMES) return raw;
-    if (raw in LEGACY_THEME_MAP) return LEGACY_THEME_MAP[raw];
+    if (Object.hasOwn(THEMES, raw)) return raw;
+    if (Object.hasOwn(LEGACY_THEME_MAP, raw)) return LEGACY_THEME_MAP[raw];
     return null;
   }
   function sanitizeAutoSwitchConfig(raw) {
     const input = raw && typeof raw === "object" ? raw : {};
-    const rawNum = Number(input.intervalSec);
     const intervalSec = clamp(
-      Math.round(Number.isFinite(rawNum) ? rawNum : DEFAULT_CONFIG.autoSwitch.intervalSec),
+      Math.round(numOr(input.intervalSec, DEFAULT_CONFIG.autoSwitch.intervalSec)),
       CONFIG_LIMITS.autoSwitchIntervalSec.min,
       CONFIG_LIMITS.autoSwitchIntervalSec.max
     );
@@ -1857,10 +1849,6 @@
   function sanitizeConfig(raw) {
     const input = raw && typeof raw === "object" ? raw : {};
     const theme = resolveThemeId(input.theme) ?? DEFAULT_CONFIG.theme;
-    const numOr = (v, fallback) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : fallback;
-    };
     const validZenIds = new Set(ZEN_SCHEMES.map((s) => s.id));
     let zenPreset = DEFAULT_CONFIG.zenPreset;
     if (typeof input.zenPreset === "string" && validZenIds.has(input.zenPreset)) {
@@ -1869,7 +1857,7 @@
       zenPreset = input.zenMode ? "clean" : "off";
     }
     const fxPalette = input.fxPalette === "gold" || input.fxPalette === "rainbow" ? input.fxPalette : DEFAULT_CONFIG.fxPalette;
-    const fontPreset = typeof input.fontPreset === "string" && input.fontPreset in FONT_PRESETS ? input.fontPreset : DEFAULT_CONFIG.fontPreset;
+    const fontPreset = typeof input.fontPreset === "string" && Object.hasOwn(FONT_PRESETS, input.fontPreset) ? input.fontPreset : DEFAULT_CONFIG.fontPreset;
     const rawLineHeight = clamp(
       numOr(input.lineHeight, DEFAULT_CONFIG.lineHeight),
       CONFIG_LIMITS.lineHeight.min,
@@ -1979,27 +1967,44 @@
     } catch {
     }
     let migratedFromConfig = false;
-    if (raw && typeof raw.wallpaperDataUrl === "string" && raw.wallpaperDataUrl) {
-      const legacyWall = sanitizeWallpaperDataUrl(raw.wallpaperDataUrl);
+    const embedded = raw?.wallpaperDataUrl;
+    if (typeof embedded === "string" && embedded) {
+      const legacyWall = sanitizeWallpaperDataUrl(embedded);
       if (!syncWallpaper && legacyWall) {
         syncWallpaper = legacyWall;
       }
       migratedFromConfig = true;
-      saveConfig(config, backend);
       if (syncWallpaper) {
+        const stripLegacy = () => {
+          const latest = backend.get(CONFIG_STORAGE_KEY);
+          if (!latest || latest.wallpaperDataUrl !== embedded) return;
+          const next = { ...latest };
+          delete next.wallpaperDataUrl;
+          backend.set(CONFIG_STORAGE_KEY, next);
+        };
+        let gmSaved = false;
         try {
           if (typeof GM_setValue === "function") {
             GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
+            gmSaved = true;
           }
         } catch {
         }
-        void idbSetWallpaper(syncWallpaper);
+        if (gmSaved) stripLegacy();
+        void idbSetWallpaper(syncWallpaper).then((saved) => {
+          if (saved && !gmSaved) stripLegacy();
+        });
       }
     }
     return { config, syncWallpaper, migratedFromConfig };
   }
   function saveConfig(config, backend = createDefaultBackend()) {
-    backend.set(CONFIG_STORAGE_KEY, sanitizeConfig(config));
+    const legacy = backend.get(CONFIG_STORAGE_KEY)?.wallpaperDataUrl;
+    const clean = sanitizeConfig(config);
+    backend.set(
+      CONFIG_STORAGE_KEY,
+      sanitizeWallpaperDataUrl(legacy) ? { ...clean, wallpaperDataUrl: legacy } : clean
+    );
   }
   async function loadWallpaperAsync() {
     try {
@@ -2075,13 +2080,18 @@
     const themeBindings = {};
     if (input.themeBindings && typeof input.themeBindings === "object") {
       for (const [k, v] of Object.entries(input.themeBindings)) {
-        if (k in THEMES && typeof v === "string" && presets.some((p) => p.id === v)) {
+        if (Object.hasOwn(THEMES, k) && typeof v === "string" && presets.some((p) => p.id === v)) {
           themeBindings[k] = v;
         }
       }
     }
     const auroraMode = typeof input.auroraMode === "boolean" ? input.auroraMode : activeId === null && presets.length > 0;
-    return { presets, activeId, themeBindings, auroraMode };
+    const lib = { presets, activeId, themeBindings, auroraMode };
+    const { updatedAt } = input;
+    if (typeof updatedAt === "number" && Number.isSafeInteger(updatedAt) && updatedAt >= 0) {
+      lib.updatedAt = updatedAt;
+    }
+    return lib;
   }
   function getActiveWallpaperUrl(lib) {
     if (lib.auroraMode || !lib.activeId) return "";
@@ -2148,17 +2158,18 @@
     const nextPresets = lib.presets.filter((p) => p.id !== id);
     const nextBindings = {};
     for (const [k, v] of Object.entries(lib.themeBindings)) {
-      if (v && v !== id) {
+      if (Object.hasOwn(THEMES, k) && v && v !== id) {
         nextBindings[k] = v;
       }
     }
     const removedActive = lib.activeId === id;
     const nextActiveId = removedActive ? null : lib.activeId;
     const nextLib = {
+      ...lib,
       presets: nextPresets,
       activeId: nextActiveId,
       themeBindings: nextBindings,
-      auroraMode: removedActive ? nextPresets.length > 0 : lib.auroraMode
+      auroraMode: removedActive || lib.auroraMode
     };
     return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
   }
@@ -2169,14 +2180,16 @@
     }
     const nextBindings = {};
     for (const [k, v] of Object.entries(lib.themeBindings)) {
-      if (v && v !== presetId && k !== themeId) {
+      if (Object.hasOwn(THEMES, k) && v && v !== presetId && k !== themeId) {
         nextBindings[k] = v;
       }
     }
-    if (themeId !== null) {
+    if (themeId !== null && Object.hasOwn(THEMES, themeId)) {
       nextBindings[themeId] = presetId;
     }
-    const shouldActivateNow = Boolean(currentTheme && nextBindings[currentTheme] === presetId);
+    const shouldActivateNow = Boolean(
+      currentTheme && Object.hasOwn(nextBindings, currentTheme) && nextBindings[currentTheme] === presetId
+    );
     const nextLib = {
       ...lib,
       themeBindings: nextBindings,
@@ -2195,7 +2208,7 @@
         changed: nextAurora !== lib.auroraMode
       };
     }
-    const boundId = lib.themeBindings[themeId];
+    const boundId = Object.hasOwn(lib.themeBindings, themeId) ? lib.themeBindings[themeId] : void 0;
     if (boundId && lib.presets.some((p) => p.id === boundId)) {
       const nextLib2 = {
         ...lib,
@@ -2220,13 +2233,19 @@
       changed: nextLib.activeId !== lib.activeId || nextLib.auroraMode !== lib.auroraMode
     };
   }
+  var lastGalleryUpdate = 0;
   async function saveWallpaperLibrary(lib) {
     const clean = sanitizeWallpaperLibrary(lib);
+    lastGalleryUpdate = Math.max(Date.now(), lastGalleryUpdate + 1, (clean.updatedAt ?? 0) + 1);
+    clean.updatedAt = lastGalleryUpdate;
     const idbOk = await idbSetGallery(clean);
     if (idbOk) {
       try {
-        if (typeof GM_deleteValue === "function") {
-          GM_deleteValue(GALLERY_STORAGE_KEY);
+        if (typeof GM_deleteValue === "function" && typeof GM_getValue === "function") {
+          const fallback = readGalleryRecord(GM_getValue(GALLERY_STORAGE_KEY, null));
+          if (fallback && (fallback.updatedAt ?? 0) <= clean.updatedAt) {
+            GM_deleteValue(GALLERY_STORAGE_KEY);
+          }
         }
       } catch {
       }
@@ -2241,30 +2260,31 @@
     }
     return { ok: false, via: "none" };
   }
+  function readGalleryRecord(raw) {
+    if (!raw || typeof raw !== "object" || !Object.hasOwn(raw, "presets")) return null;
+    const { presets } = raw;
+    if (!Array.isArray(presets)) return null;
+    const lib = sanitizeWallpaperLibrary(raw);
+    return presets.length > 0 && !lib.presets.length ? null : lib;
+  }
   async function loadWallpaperLibrary(currentActiveUrl = "") {
-    let raw = await idbGetGallery();
-    if (!raw) {
-      try {
-        if (typeof GM_getValue === "function") {
-          raw = GM_getValue(GALLERY_STORAGE_KEY, null);
-        }
-      } catch {
-        raw = null;
+    const idb = readGalleryRecord(await idbGetGallery());
+    let gm = null;
+    try {
+      if (typeof GM_getValue === "function") {
+        gm = readGalleryRecord(GM_getValue(GALLERY_STORAGE_KEY, null));
       }
+    } catch {
     }
-    let lib = sanitizeWallpaperLibrary(raw);
+    const latest = gm && (!idb || (gm.updatedAt ?? 0) > (idb.updatedAt ?? 0)) ? gm : idb;
+    const lib = latest ?? sanitizeWallpaperLibrary(null);
+    if (lib.presets.length || lib.auroraMode || lib.updatedAt) return lib;
     const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
     if (safeCurrent) {
-      const existing = lib.presets.find((p) => p.dataUrl === safeCurrent);
-      if (existing && (lib.activeId !== existing.id || lib.auroraMode)) {
-        lib = { ...lib, activeId: existing.id, auroraMode: false };
-        void saveWallpaperLibrary(lib);
-      } else if (!existing && lib.presets.length < MAX_WALLPAPER_PRESETS) {
-        const added = upsertWallpaperPreset(lib, { name: "当前壁纸", dataUrl: safeCurrent });
-        if (added.ok) {
-          lib = added.library;
-          void saveWallpaperLibrary(lib);
-        }
+      const added = upsertWallpaperPreset(lib, { name: "当前壁纸", dataUrl: safeCurrent });
+      if (added.ok) {
+        await saveWallpaperLibrary(added.library);
+        return added.library;
       }
     }
     return lib;
@@ -2307,6 +2327,7 @@
   // src/styles/effects.ts
   function buildEffectsCss(cfg) {
     const parts = [];
+    const stopButton = `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
     const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
     if (!cfg.performanceMode && (cfg.glowHalo || cfg.rainbowText)) {
       parts.push(`
@@ -2555,7 +2576,7 @@
         animation: ga-streaming-breathe 2.2s ease-in-out infinite;
       }
 
-      html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])) {
+      html${stopButton} {
         border-radius: 999px !important;
         outline: 2px solid var(--ga-border-glow);
         outline-offset: 2px;
@@ -2582,59 +2603,54 @@
       animation: ga-toc-target-flash 1.15s ease-out forwards;
     }
   `);
-    if (cfg.glowHalo || cfg.rainbowText || streamingEnabled) {
-      parts.push(`
-      @media (prefers-reduced-motion: reduce) {
-        input-area-v2::after,
-        input-area::after,
-        .text-input-field::after,
-        [data-ga-active-conv="true"]::after,
-        bard-sidenav .conversation.selected::after,
-        bard-sidenav [aria-current="page"]::after,
-        bard-sidenav [aria-selected="true"]::after,
-        mat-sidenav [aria-current="page"]::after,
-        mat-sidenav .mdc-list-item--activated::after,
-        model-response[${STREAMING_ATTR}="true"],
-        model-response[${STREAMING_ATTR}="true"]::before,
-        generative-ui-response[${STREAMING_ATTR}="true"],
-        generative-ui-response[${STREAMING_ATTR}="true"]::before,
-        .response-container[${STREAMING_ATTR}="true"],
-        .response-container[${STREAMING_ATTR}="true"]::before,
-        input-area-v2[${STREAMING_ATTR}="true"],
-        input-area-v2[${STREAMING_ATTR}="true"]::before,
-        input-area[${STREAMING_ATTR}="true"],
-        input-area[${STREAMING_ATTR}="true"]::before,
-        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])),
-        [${TOC_FLASH_ATTR}="true"],
-        :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
-          animation: none !important;
-        }
+    const animated = [];
+    if (cfg.glowHalo) {
+      animated.push(
+        "input-area-v2::after",
+        "input-area::after",
+        ".text-input-field::after",
+        '[data-ga-active-conv="true"]::after',
+        "bard-sidenav .conversation.selected::after",
+        'bard-sidenav [aria-current="page"]::after',
+        'bard-sidenav [aria-selected="true"]::after',
+        'mat-sidenav [aria-current="page"]::after',
+        "mat-sidenav .mdc-list-item--activated::after"
+      );
+    }
+    if (streamingEnabled) {
+      const origins = [
+        "model-response",
+        "generative-ui-response",
+        ".response-container",
+        "input-area-v2",
+        "input-area"
+      ];
+      for (const origin of origins) {
+        const selector = `${origin}[${STREAMING_ATTR}="true"]`;
+        animated.push(selector, `${selector}::before`);
       }
-
+    }
+    if (cfg.rainbowText) {
+      animated.push(
+        ":is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)"
+      );
+    }
+    const pausedRoot = `html[${POWER_SAVE_ATTR}="true"]`;
+    const paused = animated.map((selector) => `${pausedRoot} ${selector}`);
+    if (streamingEnabled) {
+      animated.push(`html${stopButton}`);
+      paused.push(`${pausedRoot}${stopButton}`);
+    }
+    parts.push(`
+    @media (prefers-reduced-motion: reduce) {
+      [${TOC_FLASH_ATTR}="true"] { animation: none !important; }
+      ${animated.length ? `${animated.join(",\n      ")} { animation: none !important; }` : ""}
+    }
+  `);
+    if (paused.length) {
+      parts.push(`
       /* 后台/失焦/无操作时自动暂停连续 CSS 动画，恢复即无缝继续 */
-      html[${POWER_SAVE_ATTR}="true"] :is(
-        input-area-v2::after,
-        input-area::after,
-        .text-input-field::after,
-        [data-ga-active-conv="true"]::after,
-        bard-sidenav .conversation.selected::after,
-        bard-sidenav [aria-current="page"]::after,
-        bard-sidenav [aria-selected="true"]::after,
-        mat-sidenav [aria-current="page"]::after,
-        mat-sidenav .mdc-list-item--activated::after,
-        model-response[${STREAMING_ATTR}="true"],
-        model-response[${STREAMING_ATTR}="true"]::before,
-        generative-ui-response[${STREAMING_ATTR}="true"],
-        generative-ui-response[${STREAMING_ATTR}="true"]::before,
-        .response-container[${STREAMING_ATTR}="true"],
-        .response-container[${STREAMING_ATTR}="true"]::before,
-        input-area-v2[${STREAMING_ATTR}="true"],
-        input-area-v2[${STREAMING_ATTR}="true"]::before,
-        input-area[${STREAMING_ATTR}="true"],
-        input-area[${STREAMING_ATTR}="true"]::before,
-        html[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i])),
-        :is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown :is(p, li, h1, h2, h3, h4, blockquote)
-      ) {
+      ${paused.join(",\n      ")} {
         animation-play-state: paused !important;
       }
     `);
@@ -2645,37 +2661,42 @@
   // src/styles/zen.ts
   var CLEAN_RULES = `
   /* 轻度精简：隐藏顶部「下载应用」「分享」、底部免责声明与推广提示，收紧底部留白 */
-  html body [data-ga-hidden="download-app"],
-  :root [data-ga-hidden="download-app"],
-  html body [data-ga-hidden="share-button"],
-  :root [data-ga-hidden="share-button"],
-  [data-test-id*="download-app"],
-  [data-test-id*="get-app"],
-  [data-testid*="download-app"],
-  [data-testid*="get-app"],
-  a[href*="gemini.google/download"],
-  a[href*="play.google.com/store/apps/details?id=com.google.android.apps.bard"],
-  a[href*="apps.apple.com"],
-  button[aria-label*="下载应用"],
-  a[aria-label*="下载应用"],
-  button[aria-label*="Get app" i],
-  a[aria-label*="Get app" i],
-  button[aria-label*="Download app" i],
-  a[aria-label*="Download app" i],
-  top-bar-actions [data-test-id*="share"],
-  top-bar-actions [data-testid*="share"],
-  header [data-test-id*="share"],
-  [role="banner"] [data-test-id*="share"],
-  top-bar-actions button[aria-label*="分享"],
-  top-bar-actions button[aria-label*="Share" i],
-  .bottom-container .disclaimer-container,
-  .bottom-container [class*="disclaimer"],
-  hallucination-disclaimer,
-  .hallucination-disclaimer,
-  .upsell-container,
-  [data-test-id*="upsell"],
-  [data-testid*="upsell"],
-  [data-test-id*="promo"] {
+  :is(
+    html body [data-ga-hidden="download-app"],
+    :root [data-ga-hidden="download-app"],
+    html body [data-ga-hidden="share-button"],
+    :root [data-ga-hidden="share-button"],
+    [data-test-id*="download-app"],
+    [data-test-id*="get-app"],
+    [data-testid*="download-app"],
+    [data-testid*="get-app"],
+    a[href*="gemini.google/download"],
+    a[href*="play.google.com/store/apps/details?id=com.google.android.apps.bard"],
+    a[href*="apps.apple.com"],
+    button[aria-label*="下载应用"],
+    a[aria-label*="下载应用"],
+    button[aria-label="Get app" i],
+    a[aria-label="Get app" i],
+    button[aria-label="Download app" i],
+    a[aria-label="Download app" i],
+    top-bar-actions [data-test-id*="share"],
+    top-bar-actions [data-testid*="share"],
+    header [data-test-id*="share"],
+    [role="banner"] [data-test-id*="share"],
+    top-bar-actions button[aria-label*="分享"],
+    top-bar-actions button[aria-label*="Share" i],
+    .bottom-container .disclaimer-container,
+    .bottom-container [class*="disclaimer"],
+    hallucination-disclaimer,
+    .hallucination-disclaimer,
+    .upsell-container,
+    [data-test-id*="upsell"],
+    [data-testid*="upsell"],
+    [data-test-id*="promo"]
+  ):not(
+    model-response, user-query, .markdown, .query-text, .user-query-container, generative-ui-response, .response-container,
+    model-response *, user-query *, .markdown *, .query-text *, .user-query-container *, generative-ui-response *, .response-container *
+  ) {
     display: none !important;
   }
 
@@ -2841,10 +2862,6 @@ ${CINEMA_EXTRA_RULES}`;
     if (!cfg.enabled) {
       return `#${BG_LAYER_ID} { display: none !important; }`;
     }
-    const numOr = (v, fallback) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : fallback;
-    };
     const t = getThemePreset(cfg.theme);
     const dimAlpha = clamp(
       numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
@@ -3175,10 +3192,6 @@ ${CINEMA_EXTRA_RULES}`;
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
     `;
     }
-    const numOr = (v, fallback) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : fallback;
-    };
     const t = getThemePreset(cfg.theme);
     const blur = clamp(
       numOr(cfg.blurPx, DEFAULT_CONFIG.blurPx),
@@ -3195,7 +3208,8 @@ ${CINEMA_EXTRA_RULES}`;
       CONFIG_LIMITS.fontSize.min,
       CONFIG_LIMITS.fontSize.max
     );
-    const readingFont = FONT_PRESETS[cfg.fontPreset in FONT_PRESETS ? cfg.fontPreset : DEFAULT_CONFIG.fontPreset].stack;
+    const fontPreset = typeof cfg.fontPreset === "string" && Object.hasOwn(FONT_PRESETS, cfg.fontPreset) ? cfg.fontPreset : DEFAULT_CONFIG.fontPreset;
+    const readingFont = FONT_PRESETS[fontPreset].stack;
     const lineHeight = Math.round(
       clamp(
         numOr(cfg.lineHeight, DEFAULT_CONFIG.lineHeight),
@@ -4439,6 +4453,7 @@ ${CINEMA_EXTRA_RULES}`;
     let hostEl = null;
     let uiStyleEl = null;
     let drawerEl = null;
+    let galleryBusy = false;
     let galleryWinRef = null;
     let rotationWinRef = null;
     let fontWinRef = null;
@@ -4734,6 +4749,7 @@ ${CINEMA_EXTRA_RULES}`;
           {
             class: `theme-btn${cfg.theme === key ? " active" : ""}`,
             onClick: () => {
+              if (galleryBusy) return;
               deps.updateConfig({ theme: key });
               Object.entries(themeButtons).forEach(
                 ([k, b]) => {
@@ -4878,7 +4894,29 @@ ${CINEMA_EXTRA_RULES}`;
           b.className = `theme-btn${k === activeTheme ? " active" : ""}`;
         });
       };
+      const syncGalleryControls = () => {
+        galleryAddBtn.disabled = presetWallBtn.disabled = auroraBgBtn.disabled = galleryBusy;
+        galleryGrid.inert = galleryThemeBar.inert = themeGrid.inert = galleryBusy;
+      };
+      const runGalleryMutation = async (action) => {
+        if (galleryBusy) return;
+        galleryBusy = true;
+        syncGalleryControls();
+        try {
+          await action();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "壁纸处理失败";
+          setStatus(message, "err");
+          setGalleryStatus(message, "err");
+        } finally {
+          galleryBusy = false;
+          fileInput.value = "";
+          refreshGalleryRef?.();
+          refreshRotationRef?.();
+        }
+      };
       const renderGallery = () => {
+        syncGalleryControls();
         const lib = deps.getWallpaperLibrary();
         const currentTheme = deps.getConfig().theme;
         const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
@@ -4890,7 +4928,7 @@ ${CINEMA_EXTRA_RULES}`;
         for (const theme of Object.values(THEMES)) {
           const isCurrent = theme.id === currentTheme;
           const isBound = Boolean(
-            lib.themeBindings[theme.id] && lib.presets.some((p) => p.id === lib.themeBindings[theme.id])
+            Object.hasOwn(lib.themeBindings, theme.id) && lib.presets.some((p) => p.id === lib.themeBindings[theme.id])
           );
           const chip = el(
             "button",
@@ -4898,6 +4936,7 @@ ${CINEMA_EXTRA_RULES}`;
               class: `gallery-theme-chip${isBound ? " bound" : ""}${isCurrent ? " active" : ""}`,
               title: `${THEME_FULL_NAMES[theme.id]}${isBound ? "（已匹配壁纸）" : "（未匹配壁纸）"}`,
               onClick: () => {
+                if (galleryBusy) return;
                 deps.updateConfig({ theme: theme.id });
                 syncThemeButtonsUI(theme.id);
                 refreshTheme();
@@ -4941,13 +4980,14 @@ ${CINEMA_EXTRA_RULES}`;
               title: "从预设库删除",
               onClick: async (e) => {
                 e.stopPropagation();
-                const res = await deps.removeWallpaperFromLibrary(preset.id);
-                renderGallery();
-                setStatus(getActiveWallpaperLabel(), "neutral");
-                setGalleryStatus(
-                  res.ok ? `已移除「${preset.name}」` : "移除失败，请重试",
-                  res.ok ? "ok" : "err"
-                );
+                await runGalleryMutation(async () => {
+                  const res = await deps.removeWallpaperFromLibrary(preset.id);
+                  setStatus(getActiveWallpaperLabel(), "neutral");
+                  setGalleryStatus(
+                    res.ok ? `已移除「${preset.name}」` : "移除失败，请重试",
+                    res.ok ? "ok" : "err"
+                  );
+                });
               }
             },
             ["✕"]
@@ -4961,15 +5001,22 @@ ${CINEMA_EXTRA_RULES}`;
               onClick: (e) => e.stopPropagation(),
               onChange: async (e) => {
                 e.stopPropagation();
-                const rawVal = e.target.value;
-                const nextTheme = rawVal && rawVal in THEMES ? rawVal : null;
-                const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
-                renderGallery();
-                setStatus(getActiveWallpaperLabel(), "neutral");
-                setGalleryStatus(
-                  nextTheme ? res.ok ? `已为「${THEME_FULL_NAMES[nextTheme]}」匹配「${preset.name}」` : "匹配保存失败" : `已取消「${preset.name}」的主题绑定`,
-                  res.ok ? "ok" : "err"
-                );
+                await runGalleryMutation(async () => {
+                  const rawVal = e.target.value;
+                  const nextTheme = Object.hasOwn(THEMES, rawVal) ? rawVal : null;
+                  const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
+                  if (!res.ok) {
+                    const message = nextTheme ? "匹配保存失败" : "取消绑定保存失败";
+                    setStatus(message, "err");
+                    setGalleryStatus(message, "err");
+                    return;
+                  }
+                  setStatus(getActiveWallpaperLabel(), "neutral");
+                  setGalleryStatus(
+                    nextTheme ? `已为「${THEME_FULL_NAMES[nextTheme]}」匹配「${preset.name}」` : `已取消「${preset.name}」的主题绑定`,
+                    "ok"
+                  );
+                });
               }
             },
             [
@@ -4987,16 +5034,17 @@ ${CINEMA_EXTRA_RULES}`;
               role: "button",
               tabindex: "0",
               onClick: async () => {
-                const res = await deps.selectWallpaperFromLibrary(preset.id);
-                renderGallery();
-                setStatus(
-                  res.ok ? `已切换为「${preset.name}」` : "切换壁纸失败",
-                  res.ok ? "ok" : "err"
-                );
-                setGalleryStatus(
-                  res.ok ? `正在使用「${preset.name}」` : "持久化失败，已临时应用",
-                  res.ok ? "ok" : "err"
-                );
+                await runGalleryMutation(async () => {
+                  const res = await deps.selectWallpaperFromLibrary(preset.id);
+                  setStatus(
+                    res.ok ? `已切换为「${preset.name}」` : "切换壁纸失败",
+                    res.ok ? "ok" : "err"
+                  );
+                  setGalleryStatus(
+                    res.ok ? `正在使用「${preset.name}」` : "持久化失败，已临时应用",
+                    res.ok ? "ok" : "err"
+                  );
+                });
               }
             },
             [
@@ -5016,38 +5064,35 @@ ${CINEMA_EXTRA_RULES}`;
       refreshGalleryRef = renderGallery;
       renderGallery();
       presetWallBtn.addEventListener("click", () => {
-        void deps.activatePresetWallpaperMode().then(() => {
-          renderGallery();
-          setStatus(getActiveWallpaperLabel(), "neutral");
-        });
-        renderGallery();
         galleryWin.classList.add("open");
+        void runGalleryMutation(async () => {
+          const res = await deps.activatePresetWallpaperMode();
+          const message = res.ok ? getActiveWallpaperLabel() : "启用预设壁纸保存失败";
+          setStatus(message, res.ok ? "neutral" : "err");
+          setGalleryStatus(message, res.ok ? "neutral" : "err");
+        });
       });
       closeGalleryBtn.addEventListener("click", () => {
         galleryWin.classList.remove("open");
       });
       auroraBgBtn.addEventListener("click", () => {
-        void (async () => {
-          fileInput.value = "";
+        void runGalleryMutation(async () => {
           const res = await deps.selectWallpaperFromLibrary(null);
-          renderGallery();
-          setStatus(
-            res.ok ? "已切回主题极光渐变背景（预设壁纸已保留）" : "已切换背景（持久化同步失败）",
-            res.ok ? "ok" : "err"
-          );
-        })();
+          const message = res.ok ? "已切回主题极光渐变背景（预设壁纸已保留）" : "极光背景仅临时应用，保存失败";
+          setStatus(message, res.ok ? "ok" : "err");
+          setGalleryStatus(message, res.ok ? "ok" : "err");
+        });
       });
       fileInput.addEventListener("change", async () => {
         const files = fileInput.files ? Array.from(fileInput.files) : [];
         if (files.length === 0) return;
-        galleryAddBtn.disabled = true;
-        setStatus(`正在优化并存入 ${files.length} 张壁纸…`);
-        setGalleryStatus(`正在处理 ${files.length} 张图片…`);
-        let addedCount = 0;
-        let lastDetail = "";
-        let lastVia = "";
-        let hitFull = false;
-        try {
+        await runGalleryMutation(async () => {
+          setStatus(`正在优化并存入 ${files.length} 张壁纸…`);
+          setGalleryStatus(`正在处理 ${files.length} 张图片…`);
+          let addedCount = 0;
+          let lastDetail = "";
+          let lastVia = "";
+          let hitFull = false;
           for (const file of files) {
             const processed = await processWallpaperFile(file);
             const saveRes = await deps.addWallpaperToLibrary({
@@ -5068,7 +5113,6 @@ ${CINEMA_EXTRA_RULES}`;
             lastVia = saveRes.via ?? "";
             lastDetail = processed.compressed ? `${formatBytes(processed.originalBytes)} → ${formatBytes(processed.finalBytes)}` : formatBytes(processed.finalBytes);
           }
-          renderGallery();
           if (hitFull) {
             const fullMsg = addedCount > 0 ? `已存入 ${addedCount} 张，预设库已达上限 (${MAX_WALLPAPER_PRESETS} 张)` : `预设库已满（最多 ${MAX_WALLPAPER_PRESETS} 张），请先删除旧壁纸`;
             setStatus(fullMsg, "err");
@@ -5082,14 +5126,7 @@ ${CINEMA_EXTRA_RULES}`;
             setStatus(multiMsg, "ok");
             setGalleryStatus(multiMsg, "ok");
           }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : "壁纸处理失败";
-          setStatus(message, "err");
-          setGalleryStatus(message, "err");
-        } finally {
-          galleryAddBtn.disabled = false;
-          fileInput.value = "";
-        }
+        });
       });
       const syncAllControls = (nextCfg) => {
         enabledToggle.sync();
@@ -5235,7 +5272,7 @@ ${CINEMA_EXTRA_RULES}`;
           const enabledIdx = auto.order.indexOf(themeId);
           const isIncluded = enabledIdx !== -1;
           const hasBoundWall = Boolean(
-            lib.themeBindings[themeId] && lib.presets.some((p) => p.id === lib.themeBindings[themeId])
+            Object.hasOwn(lib.themeBindings, themeId) && lib.presets.some((p) => p.id === lib.themeBindings[themeId])
           );
           const includeCheck = el("input", { type: "checkbox" });
           includeCheck.checked = isIncluded;
@@ -5384,7 +5421,7 @@ ${CINEMA_EXTRA_RULES}`;
       );
       const renderTypo = () => {
         const cfgNow = deps.getConfig();
-        const activeFontMeta = FONT_PRESETS[cfgNow.fontPreset] ?? FONT_PRESETS.sans;
+        const activeFontMeta = Object.hasOwn(FONT_PRESETS, cfgNow.fontPreset) ? FONT_PRESETS[cfgNow.fontPreset] : FONT_PRESETS.sans;
         fontSummaryEl.textContent = `${activeFontMeta.label} · ${activeFontMeta.description}`;
         spacingSummaryEl.textContent = `行高 ${cfgNow.lineHeight}× · 段落间距 ${cfgNow.paragraphGap}px`;
         Object.entries(typoFontBtns).forEach(
@@ -5648,38 +5685,20 @@ ${CINEMA_EXTRA_RULES}`;
     if (!normalized) return "";
     return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 1)}…` : normalized;
   }
-  function findPairedResponse(queryEl) {
-    let cursor = queryEl.nextElementSibling;
-    while (cursor) {
-      if (cursor.matches("user-query, .user-query-container")) {
-        return null;
-      }
-      if (cursor.matches("model-response")) {
-        return cursor;
-      }
-      const nested = cursor.querySelector("model-response");
-      if (nested) return nested;
-      cursor = cursor.nextElementSibling;
-    }
-    const parentTurn = queryEl.closest(".conversation-container, .turn-container");
-    if (parentTurn) {
-      return parentTurn.querySelector("model-response");
-    }
-    return null;
-  }
+  var QUERY_SELECTOR = "user-query, .user-query-container";
   function extractConversationOutline(root = typeof document !== "undefined" ? document : null) {
     if (!root) return [];
-    const queryNodes = Array.from(
-      root.querySelectorAll("user-query, .user-query-container:not(user-query *)")
-    );
-    if (queryNodes.length === 0) return [];
+    const nodes = Array.from(root.querySelectorAll(`${QUERY_SELECTOR}, model-response`)).filter((node) => node.matches("model-response") || !node.parentElement?.closest(QUERY_SELECTOR));
     const turns = [];
-    queryNodes.forEach((queryEl, idx) => {
+    nodes.forEach((queryEl, position) => {
+      if (queryEl.matches("model-response")) return;
+      const idx = turns.length;
       const textSource = queryEl.querySelector(".query-text, .user-query-bubble-with-background, p") ?? queryEl;
       const label = truncateText(textSource.textContent ?? "", 30) || `提问 #${idx + 1}`;
       const headings = [];
-      const responseEl = findPairedResponse(queryEl);
-      if (responseEl) {
+      const responseEl = nodes[position + 1];
+      const turnSelector = ".turn-container, .conversation-container";
+      if (responseEl?.matches("model-response") && responseEl.closest(turnSelector) === queryEl.closest(turnSelector)) {
         const hNodes = Array.from(
           responseEl.querySelectorAll(
             ".markdown h1, .markdown h2, .markdown h3, message-content h1, message-content h2, message-content h3"
@@ -5899,7 +5918,8 @@ ${CINEMA_EXTRA_RULES}`;
     let dotEls = [];
     let itemEls = [];
     let lastSignature = "";
-    let activeIndex = 0;
+    let activeIndex = -1;
+    let lastFlashEl = null;
     let flashTimer = null;
     let windowListenersAttached = false;
     let observedBody = null;
@@ -5954,39 +5974,41 @@ ${CINEMA_EXTRA_RULES}`;
       if (dotEls[activeIndex]) dotEls[activeIndex].className = "toc-dot active";
       if (itemEls[activeIndex]) itemEls[activeIndex].className = "toc-item active";
     }
-    function scrollToElement(target) {
-      if (!target.isConnected) return;
+    function clearFlash() {
+      if (flashTimer !== null) window.clearTimeout(flashTimer);
+      flashTimer = null;
+      lastFlashEl?.removeAttribute(TOC_FLASH_ATTR);
+      lastFlashEl = null;
+    }
+    function resetOutline() {
+      clearFlash();
+      lastSignature = "";
+      currentTurns = [];
+      dotEls = [];
+      itemEls = [];
+      activeIndex = -1;
+      pinned = false;
+      syncWrapClasses();
+      if (railEl) railEl.textContent = "";
+      if (popoverEl) popoverEl.textContent = "";
+    }
+    function scrollToTarget(turnIndex, headingIndex) {
+      const turn = currentTurns[turnIndex];
+      const target = headingIndex === void 0 ? turn?.target : turn?.headings[headingIndex]?.target;
+      if (!target?.isConnected) return;
+      clearFlash();
       target.scrollIntoView({ behavior: "smooth", block: "start" });
-      document.querySelectorAll(`[${TOC_FLASH_ATTR}="true"]`).forEach((node) => {
-        node.removeAttribute(TOC_FLASH_ATTR);
-      });
       target.setAttribute(TOC_FLASH_ATTR, "true");
-      if (flashTimer !== null) {
-        window.clearTimeout(flashTimer);
-      }
-      flashTimer = window.setTimeout(() => {
-        target.removeAttribute(TOC_FLASH_ATTR);
-        flashTimer = null;
-      }, 1150);
+      lastFlashEl = target;
+      flashTimer = window.setTimeout(clearFlash, 1150);
     }
     function renderOutline() {
       if (!hostEl || !railEl || !popoverEl) return;
       applyAnchorPosition();
-      if (!deps.isEnabled()) {
-        hostEl.style.display = "none";
-        currentTurns = [];
-        dotEls = [];
-        itemEls = [];
-        lastSignature = "";
-        return;
-      }
-      const turns = extractConversationOutline(document);
+      const turns = deps.isEnabled() ? extractConversationOutline(document) : [];
       if (turns.length === 0) {
         hostEl.style.display = "none";
-        currentTurns = [];
-        dotEls = [];
-        itemEls = [];
-        lastSignature = "";
+        resetOutline();
         return;
       }
       hostEl.style.display = "block";
@@ -6022,7 +6044,7 @@ ${CINEMA_EXTRA_RULES}`;
         const dot = el("button", {
           class: `toc-dot${idx === activeIndex ? " active" : ""}`,
           title: `${turn.index}. ${turn.label}`,
-          onClick: () => scrollToElement(turn.target)
+          onClick: () => scrollToTarget(idx)
         });
         dotEls.push(dot);
         railEl?.appendChild(dot);
@@ -6031,19 +6053,19 @@ ${CINEMA_EXTRA_RULES}`;
           "button",
           {
             class: `toc-item${idx === activeIndex ? " active" : ""}`,
-            onClick: () => scrollToElement(turn.target)
+            onClick: () => scrollToTarget(idx)
           },
           [el("span", { class: "toc-num" }, [numStr]), el("span", { class: "toc-text" }, [turn.label])]
         );
         itemEls.push(itemBtn);
         popoverEl?.appendChild(itemBtn);
-        for (const h of turn.headings) {
+        for (const [headingIndex, h] of turn.headings.entries()) {
           const subBtn = el(
             "button",
             {
               class: "toc-sub",
               title: h.label,
-              onClick: () => scrollToElement(h.target)
+              onClick: () => scrollToTarget(idx, headingIndex)
             },
             [`↳ ${h.label}`]
           );
@@ -6114,6 +6136,7 @@ ${CINEMA_EXTRA_RULES}`;
         attachListeners();
         return;
       }
+      resetOutline();
       const host = el("div", {
         id: TOC_HOST_ID,
         style: {
@@ -6165,7 +6188,7 @@ ${CINEMA_EXTRA_RULES}`;
       themeBindings: {},
       auroraMode: false
     };
-    let wallpaperModified = false;
+    let libraryHydrated = false;
     const shouldHideTopDistractions = () => config.enabled && config.zenPreset !== "off";
     const shouldGlowActiveConv = () => config.enabled && config.glowHalo;
     const shouldStreamGlow = () => config.enabled && config.streamingGlow;
@@ -6234,24 +6257,20 @@ ${CINEMA_EXTRA_RULES}`;
     let resetAutoSwitchTimer = () => {
     };
     const persistLibraryChange = async (nextLib, nextUrl) => {
-      wallpaperModified = true;
       galleryState = nextLib;
       wallpaperDataUrl = nextUrl;
       applyTheme({ wallpaperDirty: true, domDirty: false });
-      const [wallRes, libRes] = await Promise.all([
+      const [, libRes] = await Promise.all([
         saveWallpaper(nextUrl),
         saveWallpaperLibrary(nextLib)
       ]);
-      return {
-        ok: wallRes.ok || libRes.ok,
-        via: libRes.ok ? libRes.via : wallRes.via
-      };
+      return { ok: libRes.ok, via: libRes.via };
     };
     const commitConfigUpdate = (patch, syncPanelUi = false, deferSave = false) => {
       const prev = config;
       config = sanitizeConfig({ ...config, ...patch });
       const themeChanged = config.theme !== prev.theme;
-      if (themeChanged) {
+      if (themeChanged && libraryHydrated) {
         const synced = syncLibraryForTheme(galleryState, config.theme);
         if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
           galleryState = synced.library;
@@ -6357,21 +6376,23 @@ ${CINEMA_EXTRA_RULES}`;
       let seedUrl = wallpaperDataUrl;
       if (!seedUrl) {
         const legacyUrl = await loadWallpaperAsync();
-        if (legacyUrl && !wallpaperDataUrl && !wallpaperModified) {
+        if (legacyUrl) {
           seedUrl = legacyUrl;
           wallpaperDataUrl = legacyUrl;
           applyTheme({ wallpaperDirty: true, domDirty: false });
         }
       }
       const loadedLib = await loadWallpaperLibrary(seedUrl);
-      if (!wallpaperModified) {
-        const synced = syncLibraryForTheme(loadedLib, config.theme);
-        galleryState = synced.library;
-        const libActiveUrl = getActiveWallpaperUrl(synced.library);
-        if (libActiveUrl !== wallpaperDataUrl) {
-          wallpaperDataUrl = libActiveUrl;
-          applyTheme({ wallpaperDirty: true, domDirty: false });
-        }
+      const synced = syncLibraryForTheme(loadedLib, config.theme);
+      galleryState = synced.library;
+      libraryHydrated = true;
+      if (synced.changed) {
+        void saveWallpaperLibrary(synced.library);
+      }
+      if (synced.activeUrl !== wallpaperDataUrl) {
+        wallpaperDataUrl = synced.activeUrl;
+        void saveWallpaper(synced.activeUrl);
+        applyTheme({ wallpaperDirty: true, domDirty: false });
       }
       panel.refreshWallpaperStatus();
     };

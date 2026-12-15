@@ -7,7 +7,7 @@ import {
   MONO_FONT_STACK,
   UI_HOST_ID,
 } from '../constants';
-import { clamp, sanitizeWallpaperDataUrl } from '../storage';
+import { clamp, numOr, sanitizeWallpaperDataUrl } from '../storage';
 import { getThemePreset } from '../themes';
 import type { BeautifyConfig, ThemePreset } from '../types';
 import { hexToRgba, scaleCssAlpha } from './color';
@@ -48,10 +48,6 @@ export function buildWallpaperCss(cfg: BeautifyConfig, wallpaperDataUrl = ''): s
   if (!cfg.enabled) {
     return `#${BG_LAYER_ID} { display: none !important; }`;
   }
-  const numOr = (v: unknown, fallback: number): number => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : fallback;
-  };
   const t = getThemePreset(cfg.theme);
   const dimAlpha =
     clamp(
@@ -407,11 +403,6 @@ export function buildThemeCss(
     `;
   }
 
-  const numOr = (v: unknown, fallback: number): number => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : fallback;
-  };
-
   const t = getThemePreset(cfg.theme);
   const blur = clamp(
     numOr(cfg.blurPx, DEFAULT_CONFIG.blurPx),
@@ -428,9 +419,11 @@ export function buildThemeCss(
     CONFIG_LIMITS.fontSize.min,
     CONFIG_LIMITS.fontSize.max
   );
-  const readingFont =
-    FONT_PRESETS[cfg.fontPreset in FONT_PRESETS ? cfg.fontPreset : DEFAULT_CONFIG.fontPreset]
-      .stack;
+  const fontPreset =
+    typeof cfg.fontPreset === 'string' && Object.hasOwn(FONT_PRESETS, cfg.fontPreset)
+      ? cfg.fontPreset
+      : DEFAULT_CONFIG.fontPreset;
+  const readingFont = FONT_PRESETS[fontPreset].stack;
   const lineHeight =
     Math.round(
       clamp(

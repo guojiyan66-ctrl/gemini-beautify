@@ -14,49 +14,55 @@ function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
   });
 }
 
-async function idbGetValue<T>(key: string): Promise<T | null> {
+async function runTransaction(
+  mode: IDBTransactionMode,
+  start: (store: IDBObjectStore) => void
+): Promise<boolean> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDb();
-    return await new Promise<T | null>((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(key);
-      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
-      req.onerror = () => resolve(null);
-      tx.oncomplete = () => db.close();
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function idbSetValue(key: string, value: unknown): Promise<boolean> {
-  try {
-    const db = await openDb();
+    db = await openDb();
+    const tx = db.transaction(IDB_STORE, mode);
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
-      if (value === null || value === undefined || value === '') {
-        store.delete(key);
-      } else {
-        store.put(value, key);
-      }
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(false);
-      };
+      // The first terminal event settles the promise, even if error is followed by abort.
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = tx.onerror = () => resolve(false);
+      start(tx.objectStore(IDB_STORE));
     });
   } catch {
     return false;
+  } finally {
+    db?.close();
   }
+}
+
+async function idbGetValue<T>(key: string): Promise<T | null> {
+  let value: T | null = null;
+  const committed = await runTransaction('readonly', (store) => {
+    const req = store.get(key);
+    req.onsuccess = () => {
+      value = (req.result as T | undefined) ?? null;
+    };
+  });
+  return committed ? value : null;
+}
+
+function idbSetValue(key: string, value: unknown): Promise<boolean> {
+  return runTransaction('readwrite', (store) => {
+    if (value === null || value === undefined || value === '') {
+      store.delete(key);
+    } else {
+      store.put(value, key);
+    }
+  });
 }
 
 export async function idbGetWallpaper(): Promise<string> {
@@ -73,6 +79,6 @@ export async function idbGetGallery(): Promise<unknown> {
 }
 
 export async function idbSetGallery(lib: WallpaperLibraryState): Promise<boolean> {
-  const isEmpty = lib.presets.length === 0 && lib.activeId === null;
-  return idbSetValue(IDB_GALLERY_KEY, isEmpty ? null : lib);
+  // An empty gallery still records a deliberate reset and its freshness.
+  return idbSetValue(IDB_GALLERY_KEY, lib);
 }

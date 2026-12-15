@@ -16,6 +16,8 @@ import {
   syncLibraryForTheme,
   upsertWallpaperPreset,
 } from '../src/storage';
+import { getThemePreset } from '../src/themes';
+import { stubGlobal } from './test-globals';
 import type { StorageBackend } from '../src/types';
 
 function createMemoryBackend(initial: Record<string, unknown> = {}): StorageBackend {
@@ -31,6 +33,31 @@ function createMemoryBackend(initial: Record<string, unknown> = {}): StorageBack
 }
 
 describe('sanitizeConfig', () => {
+  it('rejects prototype keys for themes, bindings and fonts', () => {
+    for (const key of ['constructor', 'toString', '__proto__']) {
+      const cfg = sanitizeConfig({ theme: key, fontPreset: key, autoSwitch: { order: [key, 'cyber'] } });
+      assert.equal(cfg.theme, DEFAULT_CONFIG.theme);
+      assert.equal(cfg.fontPreset, DEFAULT_CONFIG.fontPreset);
+      assert.deepEqual(cfg.autoSwitch.order, ['cyber-grid']);
+      assert.equal(getThemePreset(key).id, 'woodfish');
+      const lib = sanitizeWallpaperLibrary({
+        presets: [{ id: 'p', dataUrl: 'data:image/png;base64,AAAA' }],
+        themeBindings: { [key]: 'p', woodfish: 'p' },
+      });
+      assert.deepEqual(lib.themeBindings, { woodfish: 'p' });
+    }
+  });
+
+  it('only coerces nonblank numeric strings and preserves zero', () => {
+    for (const bad of [null, true, false, '', '  ', [12], [], { toString: 0 }, Infinity, NaN, Symbol()]) {
+      const cfg = sanitizeConfig({ blurPx: bad, autoSwitch: { intervalSec: bad } });
+      assert.equal(cfg.blurPx, DEFAULT_CONFIG.blurPx);
+      assert.equal(cfg.autoSwitch.intervalSec, DEFAULT_CONFIG.autoSwitch.intervalSec);
+    }
+    assert.equal(sanitizeConfig({ blurPx: ' 0 ' }).blurPx, 0);
+    assert.equal(sanitizeAutoSwitchConfig({ intervalSec: ' 22.6 ' }).intervalSec, 23);
+  });
+
   it('clamps out-of-range numeric values and falls back on invalid theme', () => {
     const clean = sanitizeConfig({
       theme: 'unknown_theme',
@@ -104,7 +131,9 @@ describe('sanitizeConfig', () => {
 });
 
 describe('loadConfigAndMigrateWallpaper', () => {
-  it('extracts legacy wallpaperDataUrl and strips it from config storage', () => {
+  it('strips the embedded wallpaper immediately after a successful GM write', (t) => {
+    let saved: unknown;
+    stubGlobal(t, 'GM_setValue', (_key: string, value: unknown) => { saved = value; });
     const backend = createMemoryBackend({
       [CONFIG_STORAGE_KEY]: {
         enabled: true,
@@ -115,6 +144,7 @@ describe('loadConfigAndMigrateWallpaper', () => {
     });
 
     const result = loadConfigAndMigrateWallpaper(backend);
+    assert.equal(saved, result.syncWallpaper);
     assert.equal(result.migratedFromConfig, true);
     assert.equal(result.syncWallpaper, 'data:image/png;base64,LEGACY');
     assert.equal(result.config.theme, 'sakura-twilight');

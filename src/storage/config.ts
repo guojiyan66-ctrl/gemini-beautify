@@ -47,18 +47,23 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export function numOr(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function resolveThemeId(raw: unknown): ThemeId | null {
   if (typeof raw !== 'string') return null;
-  if (raw in THEMES) return raw as ThemeId;
-  if (raw in LEGACY_THEME_MAP) return LEGACY_THEME_MAP[raw];
+  if (Object.hasOwn(THEMES, raw)) return raw as ThemeId;
+  if (Object.hasOwn(LEGACY_THEME_MAP, raw)) return LEGACY_THEME_MAP[raw];
   return null;
 }
 
 export function sanitizeAutoSwitchConfig(raw: unknown): AutoSwitchConfig {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const rawNum = Number(input.intervalSec);
   const intervalSec = clamp(
-    Math.round(Number.isFinite(rawNum) ? rawNum : DEFAULT_CONFIG.autoSwitch.intervalSec),
+    Math.round(numOr(input.intervalSec, DEFAULT_CONFIG.autoSwitch.intervalSec)),
     CONFIG_LIMITS.autoSwitchIntervalSec.min,
     CONFIG_LIMITS.autoSwitchIntervalSec.max
   );
@@ -107,11 +112,6 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const theme: ThemeId = resolveThemeId(input.theme) ?? DEFAULT_CONFIG.theme;
 
-  const numOr = (v: unknown, fallback: number): number => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : fallback;
-  };
-
   const validZenIds = new Set<string>(ZEN_SCHEMES.map((s) => s.id));
   let zenPreset: ZenPreset = DEFAULT_CONFIG.zenPreset;
   if (typeof input.zenPreset === 'string' && validZenIds.has(input.zenPreset)) {
@@ -126,7 +126,7 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
       : DEFAULT_CONFIG.fxPalette;
 
   const fontPreset: FontPreset =
-    typeof input.fontPreset === 'string' && input.fontPreset in FONT_PRESETS
+    typeof input.fontPreset === 'string' && Object.hasOwn(FONT_PRESETS, input.fontPreset)
       ? (input.fontPreset as FontPreset)
       : DEFAULT_CONFIG.fontPreset;
 
@@ -268,22 +268,34 @@ export function loadConfigAndMigrateWallpaper(
   }
 
   let migratedFromConfig = false;
-  if (raw && typeof raw.wallpaperDataUrl === 'string' && raw.wallpaperDataUrl) {
-    const legacyWall = sanitizeWallpaperDataUrl(raw.wallpaperDataUrl);
+  const embedded = raw?.wallpaperDataUrl;
+  if (typeof embedded === 'string' && embedded) {
+    const legacyWall = sanitizeWallpaperDataUrl(embedded);
     if (!syncWallpaper && legacyWall) {
       syncWallpaper = legacyWall;
     }
     migratedFromConfig = true;
-    saveConfig(config, backend);
     if (syncWallpaper) {
+      const stripLegacy = () => {
+        const latest = backend.get<Record<string, unknown>>(CONFIG_STORAGE_KEY);
+        if (!latest || latest.wallpaperDataUrl !== embedded) return;
+        const next = { ...latest };
+        delete next.wallpaperDataUrl;
+        backend.set(CONFIG_STORAGE_KEY, next);
+      };
+      let gmSaved = false;
       try {
         if (typeof GM_setValue === 'function') {
           GM_setValue(WALLPAPER_STORAGE_KEY, syncWallpaper);
+          gmSaved = true;
         }
       } catch {
-        // ignore
+        // Keep the embedded copy until IndexedDB commits.
       }
-      void idbSetWallpaper(syncWallpaper);
+      if (gmSaved) stripLegacy();
+      void idbSetWallpaper(syncWallpaper).then((saved) => {
+        if (saved && !gmSaved) stripLegacy();
+      });
     }
   }
 
@@ -294,7 +306,13 @@ export function saveConfig(
   config: BeautifyConfig,
   backend: StorageBackend = createDefaultBackend()
 ): void {
-  backend.set(CONFIG_STORAGE_KEY, sanitizeConfig(config));
+  // A settings edit can race migration, or follow a failed migration.
+  const legacy = backend.get<Record<string, unknown>>(CONFIG_STORAGE_KEY)?.wallpaperDataUrl;
+  const clean = sanitizeConfig(config);
+  backend.set(
+    CONFIG_STORAGE_KEY,
+    sanitizeWallpaperDataUrl(legacy) ? { ...clean, wallpaperDataUrl: legacy } : clean
+  );
 }
 
 export async function loadWallpaperAsync(): Promise<string> {
@@ -396,7 +414,7 @@ export function sanitizeWallpaperLibrary(raw: unknown): WallpaperLibraryState {
   const themeBindings: Partial<Record<ThemeId, string>> = {};
   if (input.themeBindings && typeof input.themeBindings === 'object') {
     for (const [k, v] of Object.entries(input.themeBindings as Record<string, unknown>)) {
-      if (k in THEMES && typeof v === 'string' && presets.some((p) => p.id === v)) {
+      if (Object.hasOwn(THEMES, k) && typeof v === 'string' && presets.some((p) => p.id === v)) {
         themeBindings[k as ThemeId] = v;
       }
     }
@@ -407,7 +425,12 @@ export function sanitizeWallpaperLibrary(raw: unknown): WallpaperLibraryState {
       ? input.auroraMode
       : activeId === null && presets.length > 0;
 
-  return { presets, activeId, themeBindings, auroraMode };
+  const lib: WallpaperLibraryState = { presets, activeId, themeBindings, auroraMode };
+  const { updatedAt } = input;
+  if (typeof updatedAt === 'number' && Number.isSafeInteger(updatedAt) && updatedAt >= 0) {
+    lib.updatedAt = updatedAt;
+  }
+  return lib;
 }
 
 export function getActiveWallpaperUrl(lib: WallpaperLibraryState): string {
@@ -496,17 +519,18 @@ export function removeWallpaperPreset(
   const nextPresets = lib.presets.filter((p) => p.id !== id);
   const nextBindings: Partial<Record<ThemeId, string>> = {};
   for (const [k, v] of Object.entries(lib.themeBindings)) {
-    if (v && v !== id) {
+    if (Object.hasOwn(THEMES, k) && v && v !== id) {
       nextBindings[k as ThemeId] = v;
     }
   }
   const removedActive = lib.activeId === id;
   const nextActiveId = removedActive ? null : lib.activeId;
   const nextLib: WallpaperLibraryState = {
+    ...lib,
     presets: nextPresets,
     activeId: nextActiveId,
     themeBindings: nextBindings,
-    auroraMode: removedActive ? nextPresets.length > 0 : lib.auroraMode,
+    auroraMode: removedActive || lib.auroraMode,
   };
   return { library: nextLib, activeUrl: getActiveWallpaperUrl(nextLib) };
 }
@@ -524,15 +548,17 @@ export function bindWallpaperToTheme(
 
   const nextBindings: Partial<Record<ThemeId, string>> = {};
   for (const [k, v] of Object.entries(lib.themeBindings)) {
-    if (v && v !== presetId && k !== themeId) {
+    if (Object.hasOwn(THEMES, k) && v && v !== presetId && k !== themeId) {
       nextBindings[k as ThemeId] = v;
     }
   }
-  if (themeId !== null) {
+  if (themeId !== null && Object.hasOwn(THEMES, themeId)) {
     nextBindings[themeId] = presetId;
   }
 
-  const shouldActivateNow = Boolean(currentTheme && nextBindings[currentTheme] === presetId);
+  const shouldActivateNow = Boolean(
+    currentTheme && Object.hasOwn(nextBindings, currentTheme) && nextBindings[currentTheme] === presetId
+  );
   const nextLib: WallpaperLibraryState = {
     ...lib,
     themeBindings: nextBindings,
@@ -557,7 +583,7 @@ export function syncLibraryForTheme(
     };
   }
 
-  const boundId = lib.themeBindings[themeId];
+  const boundId = Object.hasOwn(lib.themeBindings, themeId) ? lib.themeBindings[themeId] : undefined;
   if (boundId && lib.presets.some((p) => p.id === boundId)) {
     const nextLib: WallpaperLibraryState = {
       ...lib,
@@ -589,15 +615,24 @@ export function syncLibraryForTheme(
   };
 }
 
+// Preserve write order even for multiple mutations within one millisecond.
+let lastGalleryUpdate = 0;
+
 export async function saveWallpaperLibrary(
   lib: WallpaperLibraryState
 ): Promise<{ ok: boolean; via: string }> {
   const clean = sanitizeWallpaperLibrary(lib);
+  lastGalleryUpdate = Math.max(Date.now(), lastGalleryUpdate + 1, (clean.updatedAt ?? 0) + 1);
+  clean.updatedAt = lastGalleryUpdate;
   const idbOk = await idbSetGallery(clean);
   if (idbOk) {
     try {
-      if (typeof GM_deleteValue === 'function') {
-        GM_deleteValue(GALLERY_STORAGE_KEY);
+      // A newer fallback may have been written while this transaction was pending.
+      if (typeof GM_deleteValue === 'function' && typeof GM_getValue === 'function') {
+        const fallback = readGalleryRecord(GM_getValue<unknown>(GALLERY_STORAGE_KEY, null));
+        if (fallback && (fallback.updatedAt ?? 0) <= clean.updatedAt) {
+          GM_deleteValue(GALLERY_STORAGE_KEY);
+        }
       }
     } catch {
       // ignore
@@ -616,35 +651,38 @@ export async function saveWallpaperLibrary(
   return { ok: false, via: 'none' };
 }
 
+function readGalleryRecord(raw: unknown): WallpaperLibraryState | null {
+  if (!raw || typeof raw !== 'object' || !Object.hasOwn(raw, 'presets')) return null;
+  const { presets } = raw as Record<string, unknown>;
+  if (!Array.isArray(presets)) return null;
+  const lib = sanitizeWallpaperLibrary(raw);
+  return presets.length > 0 && !lib.presets.length ? null : lib;
+}
+
 export async function loadWallpaperLibrary(
   currentActiveUrl = ''
 ): Promise<WallpaperLibraryState> {
-  let raw: unknown = await idbGetGallery();
-  if (!raw) {
-    try {
-      if (typeof GM_getValue === 'function') {
-        raw = GM_getValue<unknown>(GALLERY_STORAGE_KEY, null);
-      }
-    } catch {
-      raw = null;
+  const idb = readGalleryRecord(await idbGetGallery());
+  let gm: WallpaperLibraryState | null = null;
+  try {
+    if (typeof GM_getValue === 'function') {
+      gm = readGalleryRecord(GM_getValue<unknown>(GALLERY_STORAGE_KEY, null));
     }
+  } catch {
+    // IndexedDB can still provide a valid gallery.
   }
 
-  let lib = sanitizeWallpaperLibrary(raw);
+  const latest = gm && (!idb || (gm.updatedAt ?? 0) > (idb.updatedAt ?? 0)) ? gm : idb;
+  const lib = latest ?? sanitizeWallpaperLibrary(null);
+  if (lib.presets.length || lib.auroraMode || lib.updatedAt) return lib;
+
   const safeCurrent = sanitizeWallpaperDataUrl(currentActiveUrl);
   if (safeCurrent) {
-    const existing = lib.presets.find((p) => p.dataUrl === safeCurrent);
-    if (existing && (lib.activeId !== existing.id || lib.auroraMode)) {
-      lib = { ...lib, activeId: existing.id, auroraMode: false };
-      void saveWallpaperLibrary(lib);
-    } else if (!existing && lib.presets.length < MAX_WALLPAPER_PRESETS) {
-      const added = upsertWallpaperPreset(lib, { name: '当前壁纸', dataUrl: safeCurrent });
-      if (added.ok) {
-        lib = added.library;
-        void saveWallpaperLibrary(lib);
-      }
+    const added = upsertWallpaperPreset(lib, { name: '当前壁纸', dataUrl: safeCurrent });
+    if (added.ok) {
+      await saveWallpaperLibrary(added.library);
+      return added.library;
     }
   }
-
   return lib;
 }

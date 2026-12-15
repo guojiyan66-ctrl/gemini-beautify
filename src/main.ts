@@ -13,7 +13,6 @@ import {
 } from './core';
 import {
   bindWallpaperToTheme,
-  getActiveWallpaperUrl,
   getNextAutoSwitchTheme,
   loadConfigAndMigrateWallpaper,
   loadWallpaperAsync,
@@ -41,7 +40,7 @@ function bootstrap(): void {
     themeBindings: {},
     auroraMode: false,
   };
-  let wallpaperModified = false;
+  let libraryHydrated = false;
 
   const shouldHideTopDistractions = (): boolean => config.enabled && config.zenPreset !== 'off';
   const shouldGlowActiveConv = (): boolean => config.enabled && config.glowHalo;
@@ -125,18 +124,14 @@ function bootstrap(): void {
     nextLib: WallpaperLibraryState,
     nextUrl: string
   ): Promise<{ ok: boolean; via: string }> => {
-    wallpaperModified = true;
     galleryState = nextLib;
     wallpaperDataUrl = nextUrl;
     applyTheme({ wallpaperDirty: true, domDirty: false });
-    const [wallRes, libRes] = await Promise.all([
+    const [, libRes] = await Promise.all([
       saveWallpaper(nextUrl),
       saveWallpaperLibrary(nextLib),
     ]);
-    return {
-      ok: wallRes.ok || libRes.ok,
-      via: libRes.ok ? libRes.via : wallRes.via,
-    };
+    return { ok: libRes.ok, via: libRes.via };
   };
 
   const commitConfigUpdate = (
@@ -148,7 +143,7 @@ function bootstrap(): void {
     config = sanitizeConfig({ ...config, ...patch });
 
     const themeChanged = config.theme !== prev.theme;
-    if (themeChanged) {
+    if (themeChanged && libraryHydrated) {
       const synced = syncLibraryForTheme(galleryState, config.theme);
       if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
         galleryState = synced.library;
@@ -281,21 +276,24 @@ function bootstrap(): void {
     let seedUrl = wallpaperDataUrl;
     if (!seedUrl) {
       const legacyUrl = await loadWallpaperAsync();
-      if (legacyUrl && !wallpaperDataUrl && !wallpaperModified) {
+      if (legacyUrl) {
         seedUrl = legacyUrl;
         wallpaperDataUrl = legacyUrl;
         applyTheme({ wallpaperDirty: true, domDirty: false });
       }
     }
     const loadedLib = await loadWallpaperLibrary(seedUrl);
-    if (!wallpaperModified) {
-      const synced = syncLibraryForTheme(loadedLib, config.theme);
-      galleryState = synced.library;
-      const libActiveUrl = getActiveWallpaperUrl(synced.library);
-      if (libActiveUrl !== wallpaperDataUrl) {
-        wallpaperDataUrl = libActiveUrl;
-        applyTheme({ wallpaperDirty: true, domDirty: false });
-      }
+    // Config edits can happen during either read. Only sync the latest theme against real data.
+    const synced = syncLibraryForTheme(loadedLib, config.theme);
+    galleryState = synced.library;
+    libraryHydrated = true;
+    if (synced.changed) {
+      void saveWallpaperLibrary(synced.library);
+    }
+    if (synced.activeUrl !== wallpaperDataUrl) {
+      wallpaperDataUrl = synced.activeUrl;
+      void saveWallpaper(synced.activeUrl);
+      applyTheme({ wallpaperDirty: true, domDirty: false });
     }
     panel.refreshWallpaperStatus();
   };

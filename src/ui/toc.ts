@@ -32,46 +32,32 @@ function truncateText(raw: string, maxLen: number): string {
   return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 1)}…` : normalized;
 }
 
-function findPairedResponse(queryEl: Element): Element | null {
-  let cursor: Element | null = queryEl.nextElementSibling;
-  while (cursor) {
-    if (cursor.matches('user-query, .user-query-container')) {
-      return null;
-    }
-    if (cursor.matches('model-response')) {
-      return cursor;
-    }
-    const nested = cursor.querySelector('model-response');
-    if (nested) return nested;
-    cursor = cursor.nextElementSibling;
-  }
-
-  const parentTurn = queryEl.closest('.conversation-container, .turn-container');
-  if (parentTurn) {
-    return parentTurn.querySelector('model-response');
-  }
-  return null;
-}
+const QUERY_SELECTOR = 'user-query, .user-query-container';
 
 export function extractConversationOutline(
   root: ParentNode | null = typeof document !== 'undefined' ? document : null
 ): TocTurn[] {
   if (!root) return [];
 
-  const queryNodes = Array.from(
-    root.querySelectorAll('user-query, .user-query-container:not(user-query *)')
-  );
-  if (queryNodes.length === 0) return [];
-
+  // Walk in document order. A new question ends the previous pairing, even
+  // when several turns share a container or the next query is wrapped.
+  const nodes = Array.from(root.querySelectorAll(`${QUERY_SELECTOR}, model-response`))
+    .filter((node) => node.matches('model-response') || !node.parentElement?.closest(QUERY_SELECTOR));
   const turns: TocTurn[] = [];
-  queryNodes.forEach((queryEl, idx) => {
+  nodes.forEach((queryEl, position) => {
+    if (queryEl.matches('model-response')) return;
+    const idx = turns.length;
     const textSource =
       queryEl.querySelector('.query-text, .user-query-bubble-with-background, p') ?? queryEl;
     const label = truncateText(textSource.textContent ?? '', 30) || `提问 #${idx + 1}`;
 
     const headings: TocHeading[] = [];
-    const responseEl = findPairedResponse(queryEl);
-    if (responseEl) {
+    const responseEl = nodes[position + 1];
+    const turnSelector = '.turn-container, .conversation-container';
+    if (
+      responseEl?.matches('model-response') &&
+      responseEl.closest(turnSelector) === queryEl.closest(turnSelector)
+    ) {
       const hNodes = Array.from(
         responseEl.querySelectorAll(
           '.markdown h1, .markdown h2, .markdown h3, message-content h1, message-content h2, message-content h3'
@@ -303,7 +289,8 @@ export function createTocController(deps: TocDependencies): TocController {
   let dotEls: HTMLButtonElement[] = [];
   let itemEls: HTMLButtonElement[] = [];
   let lastSignature = '';
-  let activeIndex = 0;
+  let activeIndex = -1;
+  let lastFlashEl: Element | null = null;
   let flashTimer: number | null = null;
   let windowListenersAttached = false;
   let observedBody: HTMLElement | null = null;
@@ -365,43 +352,45 @@ export function createTocController(deps: TocDependencies): TocController {
     if (itemEls[activeIndex]) itemEls[activeIndex].className = 'toc-item active';
   }
 
-  function scrollToElement(target: Element): void {
-    if (!target.isConnected) return;
+  function clearFlash(): void {
+    if (flashTimer !== null) window.clearTimeout(flashTimer);
+    flashTimer = null;
+    lastFlashEl?.removeAttribute(TOC_FLASH_ATTR);
+    lastFlashEl = null;
+  }
+
+  function resetOutline(): void {
+    clearFlash();
+    lastSignature = '';
+    currentTurns = [];
+    dotEls = [];
+    itemEls = [];
+    activeIndex = -1;
+    pinned = false;
+    syncWrapClasses();
+    if (railEl) railEl.textContent = '';
+    if (popoverEl) popoverEl.textContent = '';
+  }
+
+  function scrollToTarget(turnIndex: number, headingIndex?: number): void {
+    const turn = currentTurns[turnIndex];
+    const target = headingIndex === undefined ? turn?.target : turn?.headings[headingIndex]?.target;
+    if (!target?.isConnected) return;
+    clearFlash();
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    document.querySelectorAll(`[${TOC_FLASH_ATTR}="true"]`).forEach((node) => {
-      node.removeAttribute(TOC_FLASH_ATTR);
-    });
     target.setAttribute(TOC_FLASH_ATTR, 'true');
-    if (flashTimer !== null) {
-      window.clearTimeout(flashTimer);
-    }
-    flashTimer = window.setTimeout(() => {
-      target.removeAttribute(TOC_FLASH_ATTR);
-      flashTimer = null;
-    }, 1150);
+    lastFlashEl = target;
+    flashTimer = window.setTimeout(clearFlash, 1150);
   }
 
   function renderOutline(): void {
     if (!hostEl || !railEl || !popoverEl) return;
 
     applyAnchorPosition();
-
-    if (!deps.isEnabled()) {
-      hostEl.style.display = 'none';
-      currentTurns = [];
-      dotEls = [];
-      itemEls = [];
-      lastSignature = '';
-      return;
-    }
-
-    const turns = extractConversationOutline(document);
+    const turns = deps.isEnabled() ? extractConversationOutline(document) : [];
     if (turns.length === 0) {
       hostEl.style.display = 'none';
-      currentTurns = [];
-      dotEls = [];
-      itemEls = [];
-      lastSignature = '';
+      resetOutline();
       return;
     }
 
@@ -442,7 +431,7 @@ export function createTocController(deps: TocDependencies): TocController {
       const dot = el('button', {
         class: `toc-dot${idx === activeIndex ? ' active' : ''}`,
         title: `${turn.index}. ${turn.label}`,
-        onClick: () => scrollToElement(turn.target),
+        onClick: () => scrollToTarget(idx),
       });
       dotEls.push(dot);
       railEl?.appendChild(dot);
@@ -452,20 +441,20 @@ export function createTocController(deps: TocDependencies): TocController {
         'button',
         {
           class: `toc-item${idx === activeIndex ? ' active' : ''}`,
-          onClick: () => scrollToElement(turn.target),
+          onClick: () => scrollToTarget(idx),
         },
         [el('span', { class: 'toc-num' }, [numStr]), el('span', { class: 'toc-text' }, [turn.label])]
       );
       itemEls.push(itemBtn);
       popoverEl?.appendChild(itemBtn);
 
-      for (const h of turn.headings) {
+      for (const [headingIndex, h] of turn.headings.entries()) {
         const subBtn = el(
           'button',
           {
             class: 'toc-sub',
             title: h.label,
-            onClick: () => scrollToElement(h.target),
+            onClick: () => scrollToTarget(idx, headingIndex),
           },
           [`↳ ${h.label}`]
         );
@@ -543,6 +532,7 @@ export function createTocController(deps: TocDependencies): TocController {
       return;
     }
 
+    resetOutline();
     const host = el('div', {
       id: TOC_HOST_ID,
       style: {

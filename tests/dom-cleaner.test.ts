@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { TOC_HOST_ID, UI_HOST_ID } from '../src/constants';
+import { stubGlobal } from './test-globals';
 import {
   ACTIVE_CONV_ATTR,
   DOWNLOAD_APP_HIDDEN_VALUE,
@@ -8,6 +10,7 @@ import {
   getVisibleLabel,
   isDownloadAppElement,
   isTopShareElement,
+  observeDomCleanup,
   syncActiveConversationTag,
   syncCleanUiVisibility,
 } from '../src/core';
@@ -230,4 +233,91 @@ describe('document cleanup scope', () => {
       else Reflect.deleteProperty(globalThis, 'document');
     }
   });
+});
+
+it('preserves ordinary English verbs and matches complete app phrases only', () => {
+  for (const label of ['Download app', 'Download Gemini app', 'Share conversation', 'Share chat']) {
+    const btn = makeEl('button', { children: [makeText(label)] }) as unknown as Element;
+    assert.equal(getVisibleLabel(btn), label.toLowerCase());
+    assert.equal(isDownloadAppElement(btn), label.startsWith('Download'));
+    assert.equal(isTopShareElement(btn), label.startsWith('Share'));
+  }
+  for (const label of ['Get approval', 'Forget app', 'Download application']) {
+    const btn = makeEl('button', { attrs: { 'aria-label': label } });
+    assert.equal(isDownloadAppElement(btn as unknown as Element), false);
+  }
+});
+
+it('restores a repurposed wrapper including its original inline priority while Zen stays on', () => {
+  const btn = makeEl('button', { attrs: { title: 'Download app' } });
+  const style = {
+    display: 'inline-flex',
+    priority: 'important',
+    getPropertyPriority() { return this.priority; },
+    setProperty(_key: string, value: string, priority: string) {
+      this.display = value;
+      this.priority = priority;
+    },
+    removeProperty() { this.display = this.priority = ''; },
+  };
+  const wrapper = makeEl('app-action', { children: [btn] });
+  Object.assign(wrapper, { style, hasAttribute: (key: string) => wrapper.attrs?.has(key) });
+  const root = {
+    querySelectorAll(selector: string) {
+      if (selector.includes(HIDDEN_ATTR)) return wrapper.attrs?.has(HIDDEN_ATTR) ? [wrapper] : [];
+      return [btn];
+    },
+  } as unknown as ParentNode;
+  syncCleanUiVisibility(true, root);
+  syncCleanUiVisibility(true, root);
+  assert.equal(style.display, 'none');
+  btn.setAttribute?.('title', 'Get approval');
+  syncCleanUiVisibility(true, root);
+  assert.equal(style.display, 'inline-flex');
+  assert.equal(style.priority, 'important');
+  assert.equal(wrapper.attrs?.size, 0);
+});
+
+it('discovers a late shadow root after cooldown and skips both extension hosts', (t) => {
+  let notify!: (mutations: unknown[]) => void;
+  const timers = new Map<number, () => void>();
+  const btn = makeEl('button', { attrs: { title: 'Download app' } });
+  const hosts: Array<{ id: string; shadowRoot: { querySelectorAll(selector: string): MockNode[] } }> =
+    [UI_HOST_ID, TOC_HOST_ID].map((id) => ({
+      id, shadowRoot: { querySelectorAll() { assert.fail('scanned extension UI'); } },
+    }));
+  const doc = {
+    body: {},
+    querySelectorAll(selector: string) { return selector === '*' ? hosts : []; },
+  };
+  stubGlobal(t, 'document', doc);
+  stubGlobal(t, 'window', {
+    location: { pathname: '' }, addEventListener() {},
+    setTimeout(fn: () => void, ms: number) { timers.set(ms, fn); return ms; },
+  });
+  stubGlobal(t, 'setTimeout', () => 0);
+  stubGlobal(t, 'Element', class {});
+  stubGlobal(t, 'MutationObserver', class {
+    constructor(cb: typeof notify) { notify = cb; }
+    observe() {}
+  });
+  let now = Date.now() + 5000;
+  t.mock.method(Date, 'now', () => now);
+  observeDomCleanup(() => true, () => false);
+  const insert = () => notify([{ target: {}, type: 'childList', addedNodes: [{}] }]);
+  insert();
+  timers.get(180)!();
+  now += 100;
+  const shadowRoot = {
+    querySelectorAll(selector: string) {
+      return selector === '*' || selector.includes(HIDDEN_ATTR) ? [] : [btn];
+    },
+  };
+  hosts.push({ id: 'late', shadowRoot });
+  insert();
+  timers.get(180)!();
+  assert.equal(btn.getAttribute?.(HIDDEN_ATTR), null);
+  now += 2400;
+  timers.get(2400)!();
+  assert.equal(btn.getAttribute?.(HIDDEN_ATTR), DOWNLOAD_APP_HIDDEN_VALUE);
 });

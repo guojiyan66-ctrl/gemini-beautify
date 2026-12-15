@@ -55,6 +55,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let hostEl: HTMLDivElement | null = null;
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
+  let galleryBusy = false;
   let galleryWinRef: HTMLDivElement | null = null;
   let rotationWinRef: HTMLDivElement | null = null;
   let fontWinRef: HTMLDivElement | null = null;
@@ -390,6 +391,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         {
           class: `theme-btn${cfg.theme === key ? ' active' : ''}`,
           onClick: () => {
+            if (galleryBusy) return;
             deps.updateConfig({ theme: key });
             (Object.entries(themeButtons) as Array<[ThemeId, HTMLButtonElement]>).forEach(
               ([k, b]) => {
@@ -546,7 +548,31 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       });
     };
 
+    const syncGalleryControls = () => {
+      galleryAddBtn.disabled = presetWallBtn.disabled = auroraBgBtn.disabled = galleryBusy;
+      galleryGrid.inert = galleryThemeBar.inert = themeGrid.inert = galleryBusy;
+    };
+
+    const runGalleryMutation = async (action: () => Promise<void>) => {
+      if (galleryBusy) return;
+      galleryBusy = true;
+      syncGalleryControls();
+      try {
+        await action();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '壁纸处理失败';
+        setStatus(message, 'err');
+        setGalleryStatus(message, 'err');
+      } finally {
+        galleryBusy = false;
+        fileInput.value = '';
+        refreshGalleryRef?.();
+        refreshRotationRef?.();
+      }
+    };
+
     const renderGallery = () => {
+      syncGalleryControls();
       const lib = deps.getWallpaperLibrary();
       const currentTheme = deps.getConfig().theme;
       const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
@@ -562,7 +588,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       for (const theme of Object.values(THEMES)) {
         const isCurrent = theme.id === currentTheme;
         const isBound = Boolean(
-          lib.themeBindings[theme.id] &&
+          Object.hasOwn(lib.themeBindings, theme.id) &&
             lib.presets.some((p) => p.id === lib.themeBindings[theme.id])
         );
         const chip = el(
@@ -571,6 +597,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             class: `gallery-theme-chip${isBound ? ' bound' : ''}${isCurrent ? ' active' : ''}`,
             title: `${THEME_FULL_NAMES[theme.id]}${isBound ? '（已匹配壁纸）' : '（未匹配壁纸）'}`,
             onClick: () => {
+              if (galleryBusy) return;
               deps.updateConfig({ theme: theme.id });
               syncThemeButtonsUI(theme.id);
               refreshTheme();
@@ -620,13 +647,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             title: '从预设库删除',
             onClick: async (e: Event) => {
               e.stopPropagation();
-              const res = await deps.removeWallpaperFromLibrary(preset.id);
-              renderGallery();
-              setStatus(getActiveWallpaperLabel(), 'neutral');
-              setGalleryStatus(
-                res.ok ? `已移除「${preset.name}」` : '移除失败，请重试',
-                res.ok ? 'ok' : 'err'
-              );
+              await runGalleryMutation(async () => {
+                const res = await deps.removeWallpaperFromLibrary(preset.id);
+                setStatus(getActiveWallpaperLabel(), 'neutral');
+                setGalleryStatus(
+                  res.ok ? `已移除「${preset.name}」` : '移除失败，请重试',
+                  res.ok ? 'ok' : 'err'
+                );
+              });
             },
           },
           ['✕']
@@ -641,19 +669,24 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             onClick: (e: Event) => e.stopPropagation(),
             onChange: async (e: Event) => {
               e.stopPropagation();
-              const rawVal = (e.target as HTMLSelectElement).value;
-              const nextTheme = rawVal && rawVal in THEMES ? (rawVal as ThemeId) : null;
-              const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
-              renderGallery();
-              setStatus(getActiveWallpaperLabel(), 'neutral');
-              setGalleryStatus(
-                nextTheme
-                  ? res.ok
+              await runGalleryMutation(async () => {
+                const rawVal = (e.target as HTMLSelectElement).value;
+                const nextTheme = Object.hasOwn(THEMES, rawVal) ? (rawVal as ThemeId) : null;
+                const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
+                if (!res.ok) {
+                  const message = nextTheme ? '匹配保存失败' : '取消绑定保存失败';
+                  setStatus(message, 'err');
+                  setGalleryStatus(message, 'err');
+                  return;
+                }
+                setStatus(getActiveWallpaperLabel(), 'neutral');
+                setGalleryStatus(
+                  nextTheme
                     ? `已为「${THEME_FULL_NAMES[nextTheme]}」匹配「${preset.name}」`
-                    : '匹配保存失败'
-                  : `已取消「${preset.name}」的主题绑定`,
-                res.ok ? 'ok' : 'err'
-              );
+                    : `已取消「${preset.name}」的主题绑定`,
+                  'ok'
+                );
+              });
             },
           },
           [
@@ -672,16 +705,17 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             role: 'button',
             tabindex: '0',
             onClick: async () => {
-              const res = await deps.selectWallpaperFromLibrary(preset.id);
-              renderGallery();
-              setStatus(
-                res.ok ? `已切换为「${preset.name}」` : '切换壁纸失败',
-                res.ok ? 'ok' : 'err'
-              );
-              setGalleryStatus(
-                res.ok ? `正在使用「${preset.name}」` : '持久化失败，已临时应用',
-                res.ok ? 'ok' : 'err'
-              );
+              await runGalleryMutation(async () => {
+                const res = await deps.selectWallpaperFromLibrary(preset.id);
+                setStatus(
+                  res.ok ? `已切换为「${preset.name}」` : '切换壁纸失败',
+                  res.ok ? 'ok' : 'err'
+                );
+                setGalleryStatus(
+                  res.ok ? `正在使用「${preset.name}」` : '持久化失败，已临时应用',
+                  res.ok ? 'ok' : 'err'
+                );
+              });
             },
           },
           [
@@ -703,43 +737,42 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     renderGallery();
 
     presetWallBtn.addEventListener('click', () => {
-      void deps.activatePresetWallpaperMode().then(() => {
-        renderGallery();
-        setStatus(getActiveWallpaperLabel(), 'neutral');
-      });
-      renderGallery();
       galleryWin.classList.add('open');
+      void runGalleryMutation(async () => {
+        const res = await deps.activatePresetWallpaperMode();
+        const message = res.ok ? getActiveWallpaperLabel() : '启用预设壁纸保存失败';
+        setStatus(message, res.ok ? 'neutral' : 'err');
+        setGalleryStatus(message, res.ok ? 'neutral' : 'err');
+      });
     });
     closeGalleryBtn.addEventListener('click', () => {
       galleryWin.classList.remove('open');
     });
 
     auroraBgBtn.addEventListener('click', () => {
-      void (async () => {
-        fileInput.value = '';
+      void runGalleryMutation(async () => {
         const res = await deps.selectWallpaperFromLibrary(null);
-        renderGallery();
-        setStatus(
-          res.ok ? '已切回主题极光渐变背景（预设壁纸已保留）' : '已切换背景（持久化同步失败）',
-          res.ok ? 'ok' : 'err'
-        );
-      })();
+        const message = res.ok
+          ? '已切回主题极光渐变背景（预设壁纸已保留）'
+          : '极光背景仅临时应用，保存失败';
+        setStatus(message, res.ok ? 'ok' : 'err');
+        setGalleryStatus(message, res.ok ? 'ok' : 'err');
+      });
     });
 
     fileInput.addEventListener('change', async () => {
       const files = fileInput.files ? Array.from(fileInput.files) : [];
       if (files.length === 0) return;
 
-      galleryAddBtn.disabled = true;
-      setStatus(`正在优化并存入 ${files.length} 张壁纸…`);
-      setGalleryStatus(`正在处理 ${files.length} 张图片…`);
+      await runGalleryMutation(async () => {
+        setStatus(`正在优化并存入 ${files.length} 张壁纸…`);
+        setGalleryStatus(`正在处理 ${files.length} 张图片…`);
 
-      let addedCount = 0;
-      let lastDetail = '';
-      let lastVia = '';
-      let hitFull = false;
+        let addedCount = 0;
+        let lastDetail = '';
+        let lastVia = '';
+        let hitFull = false;
 
-      try {
         for (const file of files) {
           const processed = await processWallpaperFile(file);
           const saveRes = await deps.addWallpaperToLibrary({
@@ -763,7 +796,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             : formatBytes(processed.finalBytes);
         }
 
-        renderGallery();
         if (hitFull) {
           const fullMsg =
             addedCount > 0
@@ -780,14 +812,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           setStatus(multiMsg, 'ok');
           setGalleryStatus(multiMsg, 'ok');
         }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '壁纸处理失败';
-        setStatus(message, 'err');
-        setGalleryStatus(message, 'err');
-      } finally {
-        galleryAddBtn.disabled = false;
-        fileInput.value = '';
-      }
+      });
     });
 
     const syncAllControls = (nextCfg: BeautifyConfig) => {
@@ -951,7 +976,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         const enabledIdx = auto.order.indexOf(themeId);
         const isIncluded = enabledIdx !== -1;
         const hasBoundWall = Boolean(
-          lib.themeBindings[themeId] &&
+          Object.hasOwn(lib.themeBindings, themeId) &&
             lib.presets.some((p) => p.id === lib.themeBindings[themeId])
         );
 
@@ -1114,7 +1139,9 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const renderTypo = () => {
       const cfgNow = deps.getConfig();
-      const activeFontMeta = FONT_PRESETS[cfgNow.fontPreset] ?? FONT_PRESETS.sans;
+      const activeFontMeta = Object.hasOwn(FONT_PRESETS, cfgNow.fontPreset)
+        ? FONT_PRESETS[cfgNow.fontPreset]
+        : FONT_PRESETS.sans;
       fontSummaryEl.textContent = `${activeFontMeta.label} · ${activeFontMeta.description}`;
       spacingSummaryEl.textContent = `行高 ${cfgNow.lineHeight}× · 段落间距 ${cfgNow.paragraphGap}px`;
 

@@ -2,6 +2,7 @@ import { TOC_HOST_ID, UI_HOST_ID } from '../constants';
 
 export const HIDDEN_ATTR = 'data-ga-hidden';
 const PREV_DISPLAY_ATTR = 'data-ga-prev-display';
+const PREV_PRIORITY_ATTR = 'data-ga-prev-display-priority';
 export const DOWNLOAD_APP_HIDDEN_VALUE = 'download-app';
 export const SHARE_HIDDEN_VALUE = 'share-button';
 export const ACTIVE_CONV_ATTR = 'data-ga-active-conv';
@@ -14,23 +15,9 @@ const DOWNLOAD_APP_EXACT_LABELS = new Set([
   '获取应用',
   '獲取應用',
   '下载 gemini 应用',
-  'get app',
-  'download app',
-  'get gemini app',
-  'download gemini app',
 ]);
 
-const DOWNLOAD_APP_PHRASES = [
-  '下载应用',
-  '下載應用',
-  '下载应用程序',
-  '下載應用程式',
-  '下载 gemini 应用',
-  'get gemini app',
-  'download gemini app',
-  'get app',
-  'download app',
-];
+const DOWNLOAD_APP_PHRASE = /下载应用|下載應用|下载 gemini 应用|\b(?:get|download) (?:gemini )?app\b/i;
 
 const SHARE_EXACT_LABELS = new Set([
   '分享',
@@ -45,12 +32,12 @@ const SHARE_EXACT_LABELS = new Set([
 ]);
 
 const PROTECTED_ANCESTORS =
-  `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
+  `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, user-query, .user-query-container, .query-text, .markdown, bard-sidenav, mat-sidenav, .sidenav-container, .mat-drawer, input-area-v2, input-area, .input-area, .input-area-container, .mat-mdc-menu-panel, .mdc-menu-surface, [role="menu"], [role="dialog"], mat-dialog-container, mdc-dialog-container`;
 
 const TOP_BAR_ANCESTORS = 'header, [role="banner"], top-bar-actions, .top-bar-container';
 
 const ICON_LIGATURE_PREFIX =
-  /^(?:download|file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new|share|ios_share)\s+/i;
+  /^(?:file_download|get_app|install_desktop|install_mobile|smartphone|open_in_new|ios_share|(?:download|share)(?=\s+(?:download\b|get\b|share\b|[\u3400-\u9fff])))\s+/i;
 
 const SKIP_ICON_TAGS = new Set(['MAT-ICON', 'SVG', 'I']);
 const SKIP_CLASS_FRAGMENTS = [
@@ -118,12 +105,7 @@ export function getVisibleLabel(root: Element): string {
 function matchesDownloadAppLabel(raw: string): boolean {
   const label = normalizeLabel(raw).replace(ICON_LIGATURE_PREFIX, '');
   if (!label || label.length > MAX_LABEL_LENGTH) return false;
-  if (DOWNLOAD_APP_EXACT_LABELS.has(label)) return true;
-
-  for (const phrase of DOWNLOAD_APP_PHRASES) {
-    if (label.includes(phrase)) return true;
-  }
-  return false;
+  return DOWNLOAD_APP_EXACT_LABELS.has(label) || DOWNLOAD_APP_PHRASE.test(label);
 }
 
 function matchesElementLabel(elem: Element, matcher: (raw: string) => boolean): boolean {
@@ -202,7 +184,7 @@ function collectRoots(root: ParentNode, scan: boolean): ParentNode[] {
       if (!allElems) continue;
       allElems.forEach((el) => {
         const sr = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-        if (sr && el.id !== UI_HOST_ID && !visited.has(sr)) {
+        if (sr && el.id !== UI_HOST_ID && el.id !== TOC_HOST_ID && !visited.has(sr)) {
           visited.add(sr);
           roots.push(sr);
           queue.push(sr);
@@ -237,9 +219,10 @@ function applyHide(target: Element, reason: string): void {
   const styled = target as Element & { style?: CSSStyleDeclaration };
   if (styled.style && typeof styled.style.setProperty === 'function') {
     if (!target.hasAttribute(PREV_DISPLAY_ATTR)) {
-      target.setAttribute(PREV_DISPLAY_ATTR, styled.style.display || '');
+      target.setAttribute(PREV_DISPLAY_ATTR, styled.style.display);
+      target.setAttribute(PREV_PRIORITY_ATTR, styled.style.getPropertyPriority('display'));
     }
-    if (styled.style.display !== 'none') {
+    if (styled.style.display !== 'none' || styled.style.getPropertyPriority('display') !== 'important') {
       styled.style.setProperty('display', 'none', 'important');
     }
   }
@@ -251,12 +234,13 @@ function restoreHide(target: Element): void {
   if (styled.style && typeof styled.style.removeProperty === 'function') {
     const prev = target.getAttribute(PREV_DISPLAY_ATTR);
     if (prev) {
-      styled.style.display = prev;
+      styled.style.setProperty('display', prev, target.getAttribute(PREV_PRIORITY_ATTR) ?? '');
     } else {
       styled.style.removeProperty('display');
     }
   }
   target.removeAttribute(PREV_DISPLAY_ATTR);
+  target.removeAttribute(PREV_PRIORITY_ATTR);
 }
 
 export function syncCleanUiVisibility(
@@ -265,38 +249,35 @@ export function syncCleanUiVisibility(
 ): void {
   if (!root) return;
 
-  if (!shouldHide) {
-    for (const r of collectRoots(root, false)) {
-      const hiddenNodes = r.querySelectorAll(
-        `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`
-      );
-      hiddenNodes.forEach((node) => restoreHide(node));
-    }
-    return;
-  }
+  const hiddenSelector =
+    `[${HIDDEN_ATTR}="${DOWNLOAD_APP_HIDDEN_VALUE}"], [${HIDDEN_ATTR}="${SHARE_HIDDEN_VALUE}"]`;
+  for (const scope of collectRoots(root, shouldHide)) {
+    const stale = new Set(scope.querySelectorAll(hiddenSelector));
+    const scanCandidates = (region: ParentNode) => {
+      region.querySelectorAll(CANDIDATE_SELECTOR).forEach((candidate) => {
+        const reason = isDownloadAppElement(candidate)
+          ? DOWNLOAD_APP_HIDDEN_VALUE
+          : isTopShareElement(candidate) ? SHARE_HIDDEN_VALUE : null;
+        if (!reason) return;
+        const target = resolveHideTarget(candidate);
+        stale.delete(target);
+        applyHide(target, reason);
+      });
+    };
 
-  const scanCandidates = (scope: ParentNode) => {
-    const candidates = scope.querySelectorAll(CANDIDATE_SELECTOR);
-    candidates.forEach((candidate) => {
-      if (isDownloadAppElement(candidate)) {
-        applyHide(resolveHideTarget(candidate), DOWNLOAD_APP_HIDDEN_VALUE);
-      } else if (isTopShareElement(candidate)) {
-        applyHide(resolveHideTarget(candidate), SHARE_HIDDEN_VALUE);
-      }
-    });
-  };
-
-  for (const scope of collectRoots(root, true)) {
-    if (typeof document !== 'undefined' && scope === document) {
-      const bars = scope.querySelectorAll(TOP_BAR_ANCESTORS);
-      if (bars.length) {
+    if (shouldHide) {
+      const bars = typeof document !== 'undefined' && scope === document
+        ? scope.querySelectorAll(TOP_BAR_ANCESTORS)
+        : null;
+      if (bars?.length) {
         bars.forEach((bar) => {
           if (!bar.parentElement?.closest(TOP_BAR_ANCESTORS)) scanCandidates(bar);
         });
-        continue;
+      } else {
+        scanCandidates(scope);
       }
     }
-    scanCandidates(scope);
+    stale.forEach(restoreHide);
   }
 }
 
@@ -347,6 +328,7 @@ export function syncActiveConversationTag(
 
 export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () => boolean = () => true): void {
   let syncTimer: number | null = null;
+  let shadowTimer: number | null = null;
   let lastPathname = typeof window !== 'undefined' ? window.location.pathname : '';
   let convTagDirty = true;
 
@@ -400,12 +382,17 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
         if (m.target instanceof Element && m.target.closest('bard-sidenav, mat-sidenav')) {
           convTagDirty = true;
         }
-        if (
-          m.type === 'childList' &&
-          m.addedNodes.length > 0 &&
-          Date.now() - lastShadowScanAt >= 2500
-        ) {
-          shadowScanDirty = true;
+        if (m.type === 'childList' && !shadowScanDirty && shadowTimer === null) {
+          const remaining = 2500 - (Date.now() - lastShadowScanAt);
+          if (remaining <= 0) {
+            shadowScanDirty = true;
+          } else {
+            shadowTimer = window.setTimeout(() => {
+              shadowTimer = null;
+              shadowScanDirty = true;
+              if (shouldHide()) syncCleanUiVisibility(true);
+            }, remaining);
+          }
         }
         shouldSchedule = true;
       }

@@ -146,7 +146,7 @@ export const THEMES: Record<ThemeId, ThemePreset> = {
 };
 
 export function getThemePreset(id: string): ThemePreset {
-  if (id in THEMES) {
+  if (typeof id === 'string' && Object.hasOwn(THEMES, id)) {
     return THEMES[id as ThemeId];
   }
   return THEMES.woodfish;

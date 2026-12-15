@@ -89,6 +89,7 @@ export interface WallpaperPreset {
 }
 
 export interface WallpaperLibraryState {
+  updatedAt?: number;
   presets: WallpaperPreset[];
   activeId: string | null;
   themeBindings: Partial<Record<ThemeId, string>>;
