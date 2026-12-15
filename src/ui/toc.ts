@@ -487,16 +487,15 @@ export function createTocController(deps: TocDependencies): TocController {
     if (windowListenersAttached) return;
     windowListenersAttached = true;
 
-    let scrollScheduled = false;
+    let scrollTimer: number | null = null;
     window.addEventListener(
       'scroll',
       () => {
-        if (scrollScheduled || !deps.isEnabled()) return;
-        scrollScheduled = true;
-        window.requestAnimationFrame(() => {
-          scrollScheduled = false;
+        if (scrollTimer !== null || !deps.isEnabled()) return;
+        scrollTimer = window.setTimeout(() => {
+          scrollTimer = null;
           updateActiveDot();
-        });
+        }, 90);
       },
       true
     );

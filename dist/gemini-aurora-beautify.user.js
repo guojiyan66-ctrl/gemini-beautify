@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.9.4
+// @version      1.9.5
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.9.4" : "1.9.4";
+  var APP_VERSION = true ? "1.9.5" : "1.9.5";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -48,11 +48,8 @@
   var UI_HOST_ID = "gemini-aurora-beautify-ui";
   var TOC_HOST_ID = "gemini-aurora-beautify-toc";
   var STREAMING_ATTR = "data-ga-streaming";
-  var LATEST_RESPONSE_ATTR = "data-ga-latest-resp";
   var TOC_FLASH_ATTR = "data-ga-toc-flash";
   var POWER_SAVE_ATTR = "data-ga-paused";
-  var SCROLLING_ATTR = "data-ga-scrolling";
-  var TYPING_ATTR = "data-ga-typing";
   var IDB_NAME = "gemini_aurora_beautify_db";
   var IDB_STORE = "assets";
   var IDB_WALLPAPER_KEY = "wallpaper";
@@ -563,7 +560,9 @@
         (e) => {
           if (!shouldHide() && !shouldGlowConv()) return;
           const target = e.target;
-          if (target instanceof Element && target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query`)) {
+          if (target instanceof Element && target.closest(
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, input-area-v2, input-area, rich-textarea`
+          )) {
             return;
           }
           convTagDirty = true;
@@ -779,7 +778,7 @@
     let currentDpr = 1;
     const resizeCanvas = () => {
       if (!canvas) return;
-      const dpr = options.isPerformanceMode?.() ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+      const dpr = 1;
       currentDpr = dpr;
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -800,11 +799,15 @@
           width: "100vw",
           height: "100vh",
           pointerEvents: "none",
-          zIndex: "2147483635"
+          zIndex: "2147483635",
+          display: "none"
         });
         document.body.appendChild(canvas);
         ctx = canvas.getContext("2d");
         resizeCanvas();
+      }
+      if (canvas.style.display === "none") {
+        canvas.style.display = "block";
       }
       return ctx;
     };
@@ -968,6 +971,7 @@
       streamGlowAlpha = 0;
       if (ctx && canvas) {
         ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        canvas.style.display = "none";
       }
     };
     const tick = (now = performance.now()) => {
@@ -977,7 +981,7 @@
         return;
       }
       const perfMode = Boolean(options.isPerformanceMode?.());
-      const minInterval = Math.max(perfMode ? 32 : 0, options.getFrameIntervalMs?.() ?? 15);
+      const minInterval = Math.max(perfMode ? 34 : 24, options.getFrameIntervalMs?.() ?? 24);
       if (minInterval <= 0) {
         clearFxAndStop();
         return;
@@ -989,8 +993,7 @@
       lastFrameAt = now;
       const context = ensureCanvas();
       if (!context || !canvas) return;
-      const targetDpr = perfMode ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
-      if (Math.abs(targetDpr - currentDpr) > 0.05) {
+      if (currentDpr !== 1) {
         resizeCanvas();
       }
       const w = window.innerWidth;
@@ -1056,6 +1059,9 @@
       const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > 0.02 || streamGlowAlpha > 0.02 || caretStep.moving || streamStep.moving;
       if (active) {
         rafId = window.requestAnimationFrame(tick);
+      } else if (canvas) {
+        context.clearRect(0, 0, w, h);
+        canvas.style.display = "none";
       }
     };
     const kickLoop = () => {
@@ -1329,15 +1335,6 @@
       )
     );
     const target = targets.length > 0 ? targets[targets.length - 1] : null;
-    const previousLatest = Array.from(root.querySelectorAll(`[${LATEST_RESPONSE_ATTR}="true"]`));
-    previousLatest.forEach((node) => {
-      if (node !== target) {
-        node.removeAttribute(LATEST_RESPONSE_ATTR);
-      }
-    });
-    if (target && target.getAttribute(LATEST_RESPONSE_ATTR) !== "true") {
-      target.setAttribute(LATEST_RESPONSE_ATTR, "true");
-    }
     const previous = Array.from(root.querySelectorAll(`[${STREAMING_ATTR}="true"]`));
     const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : "idle";
     if (!enabled || reason === "idle") {
@@ -1358,10 +1355,11 @@
     }
     return Boolean(target || docEl);
   }
-  function observeStreamingState(isEnabled, needsLatestTag = () => true) {
+  function observeStreamingState(isEnabled) {
     const startedAt = Date.now();
     let syncTimer = null;
     let lastSyncedAt = 0;
+    let hadEnabledOnce = false;
     const runSync = () => {
       lastSyncedAt = Date.now();
       syncStreamingTag(isEnabled(), document, true);
@@ -1379,7 +1377,7 @@
     const scheduleSync = () => {
       if (syncTimer !== null) return;
       const elapsed = Date.now() - lastSyncedAt;
-      const delayMs = elapsed >= 140 ? 24 : 140 - elapsed;
+      const delayMs = elapsed >= 160 ? 24 : 160 - elapsed;
       syncTimer = window.setTimeout(() => {
         syncTimer = null;
         runSync();
@@ -1403,10 +1401,14 @@
       if (!document.body) return;
       const observer = new MutationObserver((mutations) => {
         const streamOn = isEnabled();
-        const latestOn = needsLatestTag();
-        if (!streamOn && !latestOn) {
+        if (!streamOn) {
+          if (hadEnabledOnce) {
+            hadEnabledOnce = false;
+            runSync();
+          }
           return;
         }
+        hadEnabledOnce = true;
         let sawExternalMutation = false;
         let sawMarkdownStream = false;
         for (const m of mutations) {
@@ -1527,27 +1529,6 @@
         listeners.forEach((cb) => cb(next));
       }
     };
-    const createTimedHtmlAttr = (attrName, durationMs) => {
-      let clearTimer = null;
-      let activeFlag = false;
-      return () => {
-        if (typeof document === "undefined" || !document.documentElement) return;
-        if (!activeFlag) {
-          activeFlag = true;
-          document.documentElement.setAttribute(attrName, "true");
-        }
-        if (clearTimer !== null) {
-          window.clearTimeout(clearTimer);
-        }
-        clearTimer = window.setTimeout(() => {
-          clearTimer = null;
-          activeFlag = false;
-          document.documentElement?.removeAttribute(attrName);
-        }, durationMs);
-      };
-    };
-    const pulseScrollingAttr = createTimedHtmlAttr(SCROLLING_ATTR, 160);
-    const pulseTypingAttr = createTimedHtmlAttr(TYPING_ATTR, 320);
     const notifyActivity = () => {
       const now = Date.now();
       const wasPaused = latestSnapshot.paused;
@@ -1562,10 +1543,6 @@
       }
       lastActivityBumpAt = now;
       sync();
-    };
-    const onKeyDownActivity = () => {
-      notifyActivity();
-      pulseTypingAttr();
     };
     const notifyActivityThrottled = () => {
       const now = Date.now();
@@ -1600,8 +1577,7 @@
       window.addEventListener("pointerdown", notifyActivity, { passive: true });
       window.addEventListener("pointermove", notifyActivityThrottled, { passive: true });
       window.addEventListener("wheel", notifyActivityThrottled, { passive: true });
-      window.addEventListener("scroll", pulseScrollingAttr, { passive: true, capture: true });
-      document.addEventListener("keydown", onKeyDownActivity, { passive: true, capture: true });
+      document.addEventListener("keydown", notifyActivity, { passive: true, capture: true });
       if (typeof window.setInterval === "function") {
         window.setInterval(sync, 1e3);
       }
@@ -2352,15 +2328,9 @@
     const streamingEnabled = cfg.streamingGlow !== false;
     if (cfg.glowHalo || cfg.rainbowText) {
       parts.push(`
-      @property --ga-halo-angle {
-        syntax: "<angle>";
-        initial-value: 0deg;
-        inherits: false;
-      }
-
       @keyframes ga-halo-spin {
-        from { --ga-halo-angle: 0deg; }
-        to { --ga-halo-angle: 360deg; }
+        0%, 100% { opacity: 0.68; }
+        50% { opacity: 1; }
       }
 
       @keyframes ga-rainbow-flow {
@@ -2370,7 +2340,7 @@
     `);
     }
     if (cfg.glowHalo) {
-      const haloGradient = "conic-gradient(from var(--ga-halo-angle), #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)";
+      const haloGradient = "conic-gradient(from 135deg, #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)";
       const outerBloom = "0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)";
       parts.push(`
       /* 旋转七彩流光光环：悬浮输入坞 */
@@ -2396,7 +2366,8 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        animation: ga-halo-spin 7s linear infinite;
+        will-change: opacity;
+        animation: ga-halo-spin 5s ease-in-out infinite;
         opacity: 0.86;
       }
 
@@ -2437,7 +2408,8 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        animation: ga-halo-spin 6s linear infinite;
+        will-change: opacity;
+        animation: ga-halo-spin 4.5s ease-in-out infinite;
       }
     `);
     }
@@ -2458,12 +2430,11 @@
         }
 
         ${cfg.performanceMode ? "" : `
-        :is(model-response[${LATEST_RESPONSE_ATTR}="true"], generative-ui-response[${LATEST_RESPONSE_ATTR}="true"], .response-container[${LATEST_RESPONSE_ATTR}="true"], model-response[${STREAMING_ATTR}="true"], model-response:hover, generative-ui-response:hover) .markdown :is(p, li, blockquote),
-        ${replyTarget} :is(h1, h2, h3, h4) {
-          animation: ga-rainbow-flow 8s linear infinite;
+        :is(model-response[${STREAMING_ATTR}="true"], generative-ui-response[${STREAMING_ATTR}="true"], .response-container[${STREAMING_ATTR}="true"]) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
+          animation: ga-rainbow-flow 6s linear infinite;
         }`}
 
-        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(code-block *):not(.code-block *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
+        ${replyTarget} :is(strong, b, em) {
           -webkit-text-fill-color: inherit !important;
         }
 
@@ -2660,8 +2631,8 @@
         }
       }
 
-      /* 后台/失焦/滚动/打字/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
-      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"], html[${TYPING_ATTR}="true"]) :is(
+      /* 后台/失焦/无操作时自动暂停连续 CSS 动画，恢复即无缝继续 */
+      html[${POWER_SAVE_ATTR}="true"] :is(
         input-area-v2::after,
         input-area::after,
         .text-input-field::after,
@@ -3279,22 +3250,17 @@ ${CINEMA_EXTRA_RULES}`;
     const useExternalBackdrop = Boolean(options?.externalWallpaperLayer);
     const backdropRule = hasWallpaper ? buildWallpaperBackdrop(safeWallpaperUrl, t, dimAlpha, true) : t.backdrop;
     const effectiveBlur = cfg.performanceMode ? 0 : blur;
-    const glassFilter = (px, saturatePct) => px <= 0 ? "none" : `blur(${px}px) saturate(${saturatePct}%)`;
-    const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(4, effectiveBlur)), 145);
-    const topbarGlass = glassFilter(Math.min(12, effectiveBlur), 125);
+    const glassFilter = (px) => px <= 0 ? "none" : `blur(${px}px)`;
+    const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)));
+    const topbarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, effectiveBlur));
     const bubbleGlass = glassFilter(
-      effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
-      135
+      effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
     );
     const cardGlass = glassFilter(
-      effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
-      135
+      effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
     );
-    const inputGlass = glassFilter(
-      effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)),
-      135
-    );
-    const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(8, effectiveBlur)), 150);
+    const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, Math.max(4, effectiveBlur)));
+    const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(12, Math.max(6, effectiveBlur)));
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
     const cardSheen = "linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)";
     const bubbleShadow = "0 6px 20px rgba(0, 0, 0, 0.22)";
@@ -3480,7 +3446,7 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 18px 24px !important;
       margin-bottom: 14px !important;
       box-shadow: ${cardShadow}, var(--ga-specular) !important;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+      transition: border-color 0.16s ease !important;
     }
 
     model-response .response-container,
@@ -6119,16 +6085,15 @@ ${CINEMA_EXTRA_RULES}`;
       }
       if (windowListenersAttached) return;
       windowListenersAttached = true;
-      let scrollScheduled = false;
+      let scrollTimer = null;
       window.addEventListener(
         "scroll",
         () => {
-          if (scrollScheduled || !deps.isEnabled()) return;
-          scrollScheduled = true;
-          window.requestAnimationFrame(() => {
-            scrollScheduled = false;
+          if (scrollTimer !== null || !deps.isEnabled()) return;
+          scrollTimer = window.setTimeout(() => {
+            scrollTimer = null;
             updateActiveDot();
-          });
+          }, 90);
         },
         true
       );
@@ -6435,10 +6400,7 @@ ${CINEMA_EXTRA_RULES}`;
       }
     );
     observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-    observeStreamingState(
-      shouldStreamGlow,
-      () => config.enabled && config.rainbowText && !config.performanceMode
-    );
+    observeStreamingState(shouldStreamGlow);
     power.start();
     resetAutoSwitchTimer();
     if (typeof window !== "undefined") {

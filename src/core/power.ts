@@ -1,4 +1,4 @@
-import { POWER_SAVE_ATTR, SCROLLING_ATTR, STREAMING_ATTR, TYPING_ATTR } from '../constants';
+import { POWER_SAVE_ATTR, STREAMING_ATTR } from '../constants';
 
 export const IDLE_PAUSE_MS = 25_000;
 export const BLUR_GRACE_MS = 3_500;
@@ -141,29 +141,6 @@ export function createPowerSaveController(opts?: {
     }
   };
 
-  const createTimedHtmlAttr = (attrName: string, durationMs: number): (() => void) => {
-    let clearTimer: number | null = null;
-    let activeFlag = false;
-    return () => {
-      if (typeof document === 'undefined' || !document.documentElement) return;
-      if (!activeFlag) {
-        activeFlag = true;
-        document.documentElement.setAttribute(attrName, 'true');
-      }
-      if (clearTimer !== null) {
-        window.clearTimeout(clearTimer);
-      }
-      clearTimer = window.setTimeout(() => {
-        clearTimer = null;
-        activeFlag = false;
-        document.documentElement?.removeAttribute(attrName);
-      }, durationMs);
-    };
-  };
-
-  const pulseScrollingAttr = createTimedHtmlAttr(SCROLLING_ATTR, 160);
-  const pulseTypingAttr = createTimedHtmlAttr(TYPING_ATTR, 320);
-
   const notifyActivity = (): void => {
     const now = Date.now();
     const wasPaused = latestSnapshot.paused;
@@ -178,11 +155,6 @@ export function createPowerSaveController(opts?: {
     }
     lastActivityBumpAt = now;
     sync();
-  };
-
-  const onKeyDownActivity = (): void => {
-    notifyActivity();
-    pulseTypingAttr();
   };
 
   const notifyActivityThrottled = (): void => {
@@ -222,8 +194,7 @@ export function createPowerSaveController(opts?: {
     window.addEventListener('pointerdown', notifyActivity, { passive: true });
     window.addEventListener('pointermove', notifyActivityThrottled, { passive: true });
     window.addEventListener('wheel', notifyActivityThrottled, { passive: true });
-    window.addEventListener('scroll', pulseScrollingAttr, { passive: true, capture: true });
-    document.addEventListener('keydown', onKeyDownActivity, { passive: true, capture: true });
+    document.addEventListener('keydown', notifyActivity, { passive: true, capture: true });
 
     if (typeof window.setInterval === 'function') {
       window.setInterval(sync, 1000);

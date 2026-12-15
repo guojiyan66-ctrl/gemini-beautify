@@ -472,23 +472,17 @@ export function buildThemeCss(
     : t.backdrop;
 
   const effectiveBlur = cfg.performanceMode ? 0 : blur;
-  const glassFilter = (px: number, saturatePct: number): string =>
-    px <= 0 ? 'none' : `blur(${px}px) saturate(${saturatePct}%)`;
-  const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(4, effectiveBlur)), 145);
-  const topbarGlass = glassFilter(Math.min(12, effectiveBlur), 125);
+  const glassFilter = (px: number): string => (px <= 0 ? 'none' : `blur(${px}px)`);
+  const sidebarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)));
+  const topbarGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, effectiveBlur));
   const bubbleGlass = glassFilter(
-    effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
-    135
+    effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
   );
   const cardGlass = glassFilter(
-    effectiveBlur === 0 ? 0 : Math.min(12, Math.max(2, Math.round(effectiveBlur * 0.55))),
-    135
+    effectiveBlur === 0 ? 0 : Math.min(6, Math.max(2, Math.round(effectiveBlur * 0.4)))
   );
-  const inputGlass = glassFilter(
-    effectiveBlur === 0 ? 0 : Math.min(10, Math.max(4, effectiveBlur)),
-    135
-  );
-  const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(18, Math.max(8, effectiveBlur)), 150);
+  const inputGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(8, Math.max(4, effectiveBlur)));
+  const popupGlass = glassFilter(effectiveBlur === 0 ? 0 : Math.min(12, Math.max(6, effectiveBlur)));
 
   const backdropSizeRule =
     !hasWallpaper && t.id === 'cyber-grid'
@@ -685,7 +679,7 @@ export function buildThemeCss(
       padding: 18px 24px !important;
       margin-bottom: 14px !important;
       box-shadow: ${cardShadow}, var(--ga-specular) !important;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+      transition: border-color 0.16s ease !important;
     }
 
     model-response .response-container,

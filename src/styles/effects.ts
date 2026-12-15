@@ -1,10 +1,7 @@
 import {
-  LATEST_RESPONSE_ATTR,
   POWER_SAVE_ATTR,
-  SCROLLING_ATTR,
   STREAMING_ATTR,
   TOC_FLASH_ATTR,
-  TYPING_ATTR,
 } from '../constants';
 import type { BeautifyConfig } from '../types';
 
@@ -14,15 +11,9 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
 
   if (cfg.glowHalo || cfg.rainbowText) {
     parts.push(`
-      @property --ga-halo-angle {
-        syntax: "<angle>";
-        initial-value: 0deg;
-        inherits: false;
-      }
-
       @keyframes ga-halo-spin {
-        from { --ga-halo-angle: 0deg; }
-        to { --ga-halo-angle: 360deg; }
+        0%, 100% { opacity: 0.68; }
+        50% { opacity: 1; }
       }
 
       @keyframes ga-rainbow-flow {
@@ -34,7 +25,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
 
   if (cfg.glowHalo) {
     const haloGradient =
-      'conic-gradient(from var(--ga-halo-angle), #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)';
+      'conic-gradient(from 135deg, #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)';
     const outerBloom =
       '0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)';
 
@@ -62,7 +53,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        animation: ga-halo-spin 7s linear infinite;
+        will-change: opacity;
+        animation: ga-halo-spin 5s ease-in-out infinite;
         opacity: 0.86;
       }
 
@@ -103,7 +95,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        animation: ga-halo-spin 6s linear infinite;
+        will-change: opacity;
+        animation: ga-halo-spin 4.5s ease-in-out infinite;
       }
     `);
   }
@@ -133,13 +126,12 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           cfg.performanceMode
             ? ''
             : `
-        :is(model-response[${LATEST_RESPONSE_ATTR}="true"], generative-ui-response[${LATEST_RESPONSE_ATTR}="true"], .response-container[${LATEST_RESPONSE_ATTR}="true"], model-response[${STREAMING_ATTR}="true"], model-response:hover, generative-ui-response:hover) .markdown :is(p, li, blockquote),
-        ${replyTarget} :is(h1, h2, h3, h4) {
-          animation: ga-rainbow-flow 8s linear infinite;
+        :is(model-response[${STREAMING_ATTR}="true"], generative-ui-response[${STREAMING_ATTR}="true"], .response-container[${STREAMING_ATTR}="true"]) .markdown :is(p, li, h1, h2, h3, h4, blockquote) {
+          animation: ga-rainbow-flow 6s linear infinite;
         }`
         }
 
-        ${replyTarget} :is(strong, b, em, span):not(code *):not(pre *):not(code-block *):not(.code-block *):not(a *):not(button *):not(.katex):not(.katex *):not(.math-block *):not(.math-inline *) {
+        ${replyTarget} :is(strong, b, em) {
           -webkit-text-fill-color: inherit !important;
         }
 
@@ -339,8 +331,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         }
       }
 
-      /* 后台/失焦/滚动/打字/无操作时自动暂停连续 CSS 动画，恢复静止即无缝继续 */
-      :is(html[${POWER_SAVE_ATTR}="true"], html[${SCROLLING_ATTR}="true"], html[${TYPING_ATTR}="true"]) :is(
+      /* 后台/失焦/无操作时自动暂停连续 CSS 动画，恢复即无缝继续 */
+      html[${POWER_SAVE_ATTR}="true"] :is(
         input-area-v2::after,
         input-area::after,
         .text-input-field::after,

@@ -1,4 +1,4 @@
-import { LATEST_RESPONSE_ATTR, STREAMING_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
+import { STREAMING_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
 
 const STOP_LABEL_RE = /(?:stop|cancel|停止|中止|暂停)/i;
 const VOICE_EXCLUDE_RE = /(?:voice|mic|record|dictat|语音|麦克风|录音)/i;
@@ -104,16 +104,6 @@ export function syncStreamingTag(
   );
   const target = targets.length > 0 ? targets[targets.length - 1] : null;
 
-  const previousLatest = Array.from(root.querySelectorAll(`[${LATEST_RESPONSE_ATTR}="true"]`));
-  previousLatest.forEach((node) => {
-    if (node !== target) {
-      node.removeAttribute(LATEST_RESPONSE_ATTR);
-    }
-  });
-  if (target && target.getAttribute(LATEST_RESPONSE_ATTR) !== 'true') {
-    target.setAttribute(LATEST_RESPONSE_ATTR, 'true');
-  }
-
   const previous = Array.from(root.querySelectorAll(`[${STREAMING_ATTR}="true"]`));
   const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : 'idle';
 
@@ -139,13 +129,11 @@ export function syncStreamingTag(
   return Boolean(target || docEl);
 }
 
-export function observeStreamingState(
-  isEnabled: () => boolean,
-  needsLatestTag: () => boolean = () => true
-): void {
+export function observeStreamingState(isEnabled: () => boolean): void {
   const startedAt = Date.now();
   let syncTimer: number | null = null;
   let lastSyncedAt = 0;
+  let hadEnabledOnce = false;
 
   const runSync = () => {
     lastSyncedAt = Date.now();
@@ -166,7 +154,7 @@ export function observeStreamingState(
   const scheduleSync = () => {
     if (syncTimer !== null) return;
     const elapsed = Date.now() - lastSyncedAt;
-    const delayMs = elapsed >= 140 ? 24 : 140 - elapsed;
+    const delayMs = elapsed >= 160 ? 24 : 160 - elapsed;
     syncTimer = window.setTimeout(() => {
       syncTimer = null;
       runSync();
@@ -195,10 +183,14 @@ export function observeStreamingState(
     if (!document.body) return;
     const observer = new MutationObserver((mutations) => {
       const streamOn = isEnabled();
-      const latestOn = needsLatestTag();
-      if (!streamOn && !latestOn) {
+      if (!streamOn) {
+        if (hadEnabledOnce) {
+          hadEnabledOnce = false;
+          runSync();
+        }
         return;
       }
+      hadEnabledOnce = true;
       let sawExternalMutation = false;
       let sawMarkdownStream = false;
 

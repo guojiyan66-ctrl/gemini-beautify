@@ -427,7 +427,9 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
         const target = e.target;
         if (
           target instanceof Element &&
-          target.closest(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query`)
+          target.closest(
+            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, input-area-v2, input-area, rich-textarea`
+          )
         ) {
           return;
         }

@@ -312,10 +312,7 @@ function bootstrap(): void {
     }
   );
   observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-  observeStreamingState(
-    shouldStreamGlow,
-    () => config.enabled && config.rainbowText && !config.performanceMode
-  );
+  observeStreamingState(shouldStreamGlow);
   power.start();
   resetAutoSwitchTimer();
   if (typeof window !== 'undefined') {

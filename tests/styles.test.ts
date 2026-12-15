@@ -211,9 +211,10 @@ describe('buildThemeCss', () => {
     assert.match(css, /:has\(>\s*:is\(\.chip-lr[\s\S]*\+\s*:is\(\.chip-lr/);
     assert.match(css, /display:\s*flex !important;\s*flex-wrap:\s*wrap !important;/);
     assert.doesNotMatch(css, /filter:\s*drop-shadow\(0 1px 1\.5px/);
-    assert.match(css, /data-ga-latest-resp="true"/);
-    assert.match(css, /data-ga-scrolling="true"/);
-    assert.match(css, /data-ga-typing="true"/);
+    assert.doesNotMatch(css, /@property --ga-halo-angle/);
+    assert.doesNotMatch(css, /data-ga-scrolling=/);
+    assert.doesNotMatch(css, /data-ga-typing=/);
+    assert.match(css, /model-response\[data-ga-streaming="true"\][\s\S]*ga-rainbow-flow/);
     assert.match(css, /text-shadow:\s*0 1px 2px rgba\(4, 6, 14, 0\.52\);/);
   });
 

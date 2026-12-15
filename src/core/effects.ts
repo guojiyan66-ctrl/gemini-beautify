@@ -289,7 +289,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
   let currentDpr = 1;
   const resizeCanvas = () => {
     if (!canvas) return;
-    const dpr = options.isPerformanceMode?.() ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+    const dpr = 1;
     currentDpr = dpr;
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -312,10 +312,14 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
         height: '100vh',
         pointerEvents: 'none',
         zIndex: '2147483635',
+        display: 'none',
       });
       document.body.appendChild(canvas);
       ctx = canvas.getContext('2d');
       resizeCanvas();
+    }
+    if (canvas.style.display === 'none') {
+      canvas.style.display = 'block';
     }
     return ctx;
   };
@@ -526,6 +530,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     streamGlowAlpha = 0;
     if (ctx && canvas) {
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      canvas.style.display = 'none';
     }
   };
 
@@ -537,7 +542,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
     }
 
     const perfMode = Boolean(options.isPerformanceMode?.());
-    const minInterval = Math.max(perfMode ? 32 : 0, options.getFrameIntervalMs?.() ?? 15);
+    const minInterval = Math.max(perfMode ? 34 : 24, options.getFrameIntervalMs?.() ?? 24);
     if (minInterval <= 0) {
       clearFxAndStop();
       return;
@@ -550,8 +555,7 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
 
     const context = ensureCanvas();
     if (!context || !canvas) return;
-    const targetDpr = perfMode ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
-    if (Math.abs(targetDpr - currentDpr) > 0.05) {
+    if (currentDpr !== 1) {
       resizeCanvas();
     }
 
@@ -637,6 +641,9 @@ export function startTypingFxEngine(options: TypingFxOptions): void {
 
     if (active) {
       rafId = window.requestAnimationFrame(tick);
+    } else if (canvas) {
+      context.clearRect(0, 0, w, h);
+      canvas.style.display = 'none';
     }
   };
 
