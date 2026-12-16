@@ -4,6 +4,5 @@ export {
   extractConversationOutline,
   type TocController,
   type TocDependencies,
-  type TocHeading,
   type TocTurn,
 } from './toc';

@@ -129,12 +129,12 @@ it('coalesces resizes and picks up a late reading column without ResizeObserver'
   assert.equal(bg.style.getPropertyValue('--ga-spot-x'), '50%');
 });
 
-it('pairs only the next response and deduplicates both nesting orders', () => {
+it('deduplicates nested query containers and omits AI responses', () => {
   const root = new TestElement('main');
   root.className = 'conversation-container';
   const first = new TestElement('div');
   first.className = 'user-query-container';
-  first.append(new TestElement('user-query', 'No answer'));
+  first.append(new TestElement('user-query', '你说 No answer'));
   const { query, response } = makeTurn();
   const nested = new TestElement('div');
   nested.className = 'user-query-container';
@@ -143,10 +143,10 @@ it('pairs only the next response and deduplicates both nesting orders', () => {
   wrapped.append(query, response);
   root.append(first, wrapped, new TestElement('user-query', 'Pending'));
   const turns = extractConversationOutline(root as unknown as ParentNode);
-  assert.deepEqual(turns.map(turn => turn.headings.length), [0, 1, 0]);
+  assert.deepEqual(turns.map((turn) => turn.label), ['No answer', 'Question', 'Pending']);
 });
 
-it('resolves live turns and headings across identical replacements, remounts and clears flashes', (t) => {
+it('resolves live user turns across identical replacements, remounts and clears flashes without sub-headings', (t) => {
   const { body, timers, shadow } = setup(t);
   const first = makeTurn();
   body.append(first.query, first.response);
@@ -158,16 +158,16 @@ it('resolves live turns and headings across identical replacements, remounts and
   first.query.isConnected = first.heading.isConnected = false;
   body.children.splice(0, 2, next.query, next.response);
   toc.refresh();
+  assert.equal(shadow(TOC_HOST_ID).querySelectorAll('.toc-sub').length, 0);
   rail.querySelector('.toc-dot').fire();
   shadow(TOC_HOST_ID).querySelector('.toc-item').fire();
-  shadow(TOC_HOST_ID).querySelector('.toc-sub').fire();
   assert.equal(next.query.scrolls, 2);
-  assert.equal(next.heading.scrolls, 1);
-  assert.equal(next.heading.getAttribute(TOC_FLASH_ATTR), 'true');
+  assert.equal(next.heading.scrolls, 0);
+  assert.equal(next.query.getAttribute(TOC_FLASH_ATTR), 'true');
 
   body.children.pop();
   toc.mount();
-  assert.equal(next.heading.getAttribute(TOC_FLASH_ATTR), null);
+  assert.equal(next.query.getAttribute(TOC_FLASH_ATTR), null);
   const ui = shadow(TOC_HOST_ID);
   for (const disable of [true, false]) {
     ui.querySelector('.toc-dot').fire();

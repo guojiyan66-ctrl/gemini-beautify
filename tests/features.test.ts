@@ -229,38 +229,33 @@ describe('power save & adaptive frame rate', () => {
 });
 
 describe('extractConversationOutline', () => {
-  it('extracts turn queries and up to 3 reply headings per turn', () => {
+  it('extracts only user queries, strips speaker prefixes, and omits reply headings', () => {
     const q1Text = createMockElem('p', {
-      textContent: '  帮我解释一下   一维卡尔曼滤波器的原理与步骤  ',
+      textContent: '  你说   帮我解释一下   一维卡尔曼滤波器的原理与步骤  ',
       selectors: ['.query-text'],
     });
     const q1 = createMockElem('user-query', { children: [q1Text] });
     const h1 = createMockElem('h2', { textContent: '1. 数学模型', selectors: ['.markdown h2'] });
-    const h2 = createMockElem('h2', { textContent: '2. 状态预测', selectors: ['.markdown h2'] });
-    const h3 = createMockElem('h3', { textContent: '3. 测量更新', selectors: ['.markdown h3'] });
-    const h4 = createMockElem('h3', { textContent: '4. 代码示例', selectors: ['.markdown h3'] });
-    const r1 = createMockElem('model-response', { children: [h1, h2, h3, h4] });
+    const r1 = createMockElem('model-response', { children: [h1] });
 
-    const q2 = createMockElem('user-query', { textContent: '继续补充 Python 实现' });
-    const root = createMockElem('chat-window', { children: [q1, r1, q2] });
+    const q2 = createMockElem('user-query', { textContent: 'You said 继续补充 Python 实现' });
+    const q3 = createMockElem('user-query', { textContent: '你说得对，继续下一题' });
+    const root = createMockElem('chat-window', { children: [q1, r1, q2, q3] });
 
     const outline = extractConversationOutline(root as unknown as ParentNode);
-    assert.equal(outline.length, 2);
+    assert.equal(outline.length, 3);
     assert.equal(outline[0].index, 1);
     assert.equal(outline[0].label, '帮我解释一下 一维卡尔曼滤波器的原理与步骤');
-    assert.equal(outline[0].headings.length, 3);
-    assert.deepEqual(
-      outline[0].headings.map((h) => h.label),
-      ['1. 数学模型', '2. 状态预测', '3. 测量更新']
-    );
+    assert.equal('headings' in outline[0], false);
     assert.equal(outline[1].index, 2);
     assert.equal(outline[1].label, '继续补充 Python 实现');
-    assert.equal(outline[1].headings.length, 0);
+    assert.equal(outline[2].index, 3);
+    assert.equal(outline[2].label, '你说得对，继续下一题');
   });
 });
 
 describe('outline mutation filtering', () => {
-  it('ignores streamed body text but keeps heading, question and structural edits', () => {
+  it('ignores AI response & heading edits while keeping user queries and structural edits', () => {
     const parent = createMockElem('span');
     const mutation = {
       type: 'characterData',
@@ -271,11 +266,18 @@ describe('outline mutation filtering', () => {
     assert.equal(affectsOutline(mutation), false);
     const replacement = { ...mutation, type: 'childList', addedNodes: [{ nodeType: 3 }] } as unknown as MutationRecord;
     assert.equal(affectsOutline(replacement), false);
-    for (const tag of ['h1', 'h2', 'h3', 'user-query']) {
-      const label = createMockElem(tag);
-      parent.closest = (selector) => label.matches(selector) ? label : null;
-      assert.equal(affectsOutline(mutation), true);
+
+    // AI response & heading edits should not trigger user-only TOC refresh
+    for (const tag of ['h1', 'h2', 'h3', 'model-response']) {
+      const node = createMockElem(tag);
+      parent.closest = (selector) => node.matches(selector) ? node : null;
+      assert.equal(affectsOutline(mutation), false);
     }
+
+    const queryNode = createMockElem('user-query');
+    parent.closest = (selector) => queryNode.matches(selector) ? queryNode : null;
+    assert.equal(affectsOutline(mutation), true);
+
     parent.closest = () => null;
     for (const key of ['addedNodes', 'removedNodes']) {
       assert.equal(affectsOutline({ ...replacement, [key]: [{ nodeType: 1 }] }), true);

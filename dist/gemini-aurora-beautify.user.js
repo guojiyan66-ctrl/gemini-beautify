@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.10.0
+// @version      1.10.1
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.10.0" : "1.10.0";
+  var APP_VERSION = true ? "1.10.1" : "1.10.1";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -5770,43 +5770,43 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/ui/toc.ts
+  var QUERY_SELECTOR = "user-query, .user-query-container";
+  var SPEAKER_PREFIX_RE = /^(?:你说|你說|you said)\s+/i;
+  var HIDDEN_TEXT_CLASS_RE = /\b(?:cdk-visually-hidden|visually-hidden|sr-only)\b/i;
+  function extractVisibleQueryText(node) {
+    if (node.nodeType === 3) return node.textContent ?? "";
+    if (node.nodeType !== 1) return "";
+    const elem = node;
+    const cls = typeof elem.getAttribute === "function" ? elem.getAttribute("class") : null;
+    if (cls && HIDDEN_TEXT_CLASS_RE.test(cls)) return "";
+    if (elem.childNodes && elem.childNodes.length > 0) {
+      let out = "";
+      for (let i = 0; i < elem.childNodes.length; i += 1) {
+        out += extractVisibleQueryText(elem.childNodes[i]);
+      }
+      return out;
+    }
+    return elem.textContent ?? "";
+  }
   function truncateText(raw, maxLen) {
-    const normalized = raw.replace(/\s+/g, " ").trim();
+    const normalized = raw.replace(/\s+/g, " ").trim().replace(SPEAKER_PREFIX_RE, "").trim();
     if (!normalized) return "";
     return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 1)}…` : normalized;
   }
-  var QUERY_SELECTOR = "user-query, .user-query-container";
   function extractConversationOutline(root = typeof document !== "undefined" ? document : null) {
     if (!root) return [];
-    const nodes = Array.from(root.querySelectorAll(`${QUERY_SELECTOR}, model-response`)).filter((node) => node.matches("model-response") || !node.parentElement?.closest(QUERY_SELECTOR));
+    const queryNodes = Array.from(root.querySelectorAll(QUERY_SELECTOR)).filter(
+      (node) => !node.parentElement?.closest(QUERY_SELECTOR)
+    );
     const turns = [];
-    nodes.forEach((queryEl, position) => {
-      if (queryEl.matches("model-response")) return;
-      const idx = turns.length;
+    queryNodes.forEach((queryEl, idx) => {
       const textSource = queryEl.querySelector(".query-text, .user-query-bubble-with-background, p") ?? queryEl;
-      const label = truncateText(textSource.textContent ?? "", 30) || `提问 #${idx + 1}`;
-      const headings = [];
-      const responseEl = nodes[position + 1];
-      const turnSelector = ".turn-container, .conversation-container";
-      if (responseEl?.matches("model-response") && responseEl.closest(turnSelector) === queryEl.closest(turnSelector)) {
-        const hNodes = Array.from(
-          responseEl.querySelectorAll(
-            ".markdown h1, .markdown h2, .markdown h3, message-content h1, message-content h2, message-content h3"
-          )
-        );
-        for (const h of hNodes) {
-          if (headings.length >= 3) break;
-          const hLabel = truncateText(h.textContent ?? "", 24);
-          if (hLabel) {
-            headings.push({ label: hLabel, target: h });
-          }
-        }
-      }
+      const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? "");
+      const label = truncateText(rawText, 30) || `提问 #${idx + 1}`;
       turns.push({
         index: idx + 1,
         label,
-        target: queryEl,
-        headings
+        target: queryEl
       });
     });
     return turns;
@@ -5814,14 +5814,14 @@ ${CINEMA_EXTRA_RULES}`;
   function affectsOutline(mutation) {
     const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
     if (!target) return false;
-    const label = target.closest("h1, h2, h3, user-query, .user-query-container");
-    if (!label) {
-      if (mutation.type !== "childList") return false;
-      if (!hasElement(mutation.addedNodes) && !hasElement(mutation.removedNodes) && !target.matches("model-response")) return false;
+    if (target.closest(
+      `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
+    )) {
+      return false;
     }
-    return !target.closest(
-      `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
-    );
+    if (target.closest(QUERY_SELECTOR)) return true;
+    if (mutation.type !== "childList") return false;
+    return hasElement(mutation.addedNodes) || hasElement(mutation.removedNodes);
   }
   function hasElement(nodes) {
     for (let i = 0; i < nodes.length; i += 1) {
@@ -5978,24 +5978,6 @@ ${CINEMA_EXTRA_RULES}`;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .toc-sub {
-      padding: 3px 8px 3px 24px;
-      border: none;
-      background: transparent;
-      color: ${t.textMuted};
-      font-size: 11px;
-      text-align: left;
-      cursor: pointer;
-      border-radius: 6px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      transition: color 0.15s ease, background 0.15s ease;
-    }
-    .toc-sub:hover {
-      color: ${t.accentSecondary};
-      background: rgba(255, 255, 255, 0.05);
-    }
   `;
   }
   function createTocController(deps) {
@@ -6082,9 +6064,8 @@ ${CINEMA_EXTRA_RULES}`;
       if (railEl) railEl.textContent = "";
       if (popoverEl) popoverEl.textContent = "";
     }
-    function scrollToTarget(turnIndex, headingIndex) {
-      const turn = currentTurns[turnIndex];
-      const target = headingIndex === void 0 ? turn?.target : turn?.headings[headingIndex]?.target;
+    function scrollToTarget(turnIndex) {
+      const target = currentTurns[turnIndex]?.target;
       if (!target?.isConnected) return;
       clearFlash();
       target.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -6102,7 +6083,7 @@ ${CINEMA_EXTRA_RULES}`;
         return;
       }
       hostEl.style.display = "block";
-      const sig = turns.map((t) => `${t.index}:${t.label}:${t.headings.map((h) => h.label).join(",")}`).join("|");
+      const sig = turns.map((t) => `${t.index}:${t.label}`).join("|");
       currentTurns = turns;
       if (sig === lastSignature) {
         updateActiveDot();
@@ -6143,24 +6124,13 @@ ${CINEMA_EXTRA_RULES}`;
           "button",
           {
             class: `toc-item${idx === activeIndex ? " active" : ""}`,
+            title: turn.label,
             onClick: () => scrollToTarget(idx)
           },
           [el("span", { class: "toc-num" }, [numStr]), el("span", { class: "toc-text" }, [turn.label])]
         );
         itemEls.push(itemBtn);
         popoverEl?.appendChild(itemBtn);
-        for (const [headingIndex, h] of turn.headings.entries()) {
-          const subBtn = el(
-            "button",
-            {
-              class: "toc-sub",
-              title: h.label,
-              onClick: () => scrollToTarget(idx, headingIndex)
-            },
-            [`↳ ${h.label}`]
-          );
-          popoverEl?.appendChild(subBtn);
-        }
       });
       updateActiveDot(true);
     }

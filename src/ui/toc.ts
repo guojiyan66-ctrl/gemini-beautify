@@ -3,16 +3,10 @@ import { getThemePreset } from '../themes';
 import type { BeautifyConfig } from '../types';
 import { el, floatingGlass } from './dom';
 
-export interface TocHeading {
-  label: string;
-  target: Element;
-}
-
 export interface TocTurn {
   index: number;
   label: string;
   target: Element;
-  headings: TocHeading[];
 }
 
 export interface TocController {
@@ -26,57 +20,51 @@ export interface TocDependencies {
   getConfig(): BeautifyConfig;
 }
 
+const QUERY_SELECTOR = 'user-query, .user-query-container';
+const SPEAKER_PREFIX_RE = /^(?:你说|你說|you said)\s+/i;
+const HIDDEN_TEXT_CLASS_RE = /\b(?:cdk-visually-hidden|visually-hidden|sr-only)\b/i;
+
+function extractVisibleQueryText(node: Node): string {
+  if (node.nodeType === 3) return node.textContent ?? '';
+  if (node.nodeType !== 1) return '';
+  const elem = node as Element;
+  const cls = typeof elem.getAttribute === 'function' ? elem.getAttribute('class') : null;
+  if (cls && HIDDEN_TEXT_CLASS_RE.test(cls)) return '';
+  if (elem.childNodes && elem.childNodes.length > 0) {
+    let out = '';
+    for (let i = 0; i < elem.childNodes.length; i += 1) {
+      out += extractVisibleQueryText(elem.childNodes[i]);
+    }
+    return out;
+  }
+  return elem.textContent ?? '';
+}
+
 function truncateText(raw: string, maxLen: number): string {
-  const normalized = raw.replace(/\s+/g, ' ').trim();
+  const normalized = raw.replace(/\s+/g, ' ').trim().replace(SPEAKER_PREFIX_RE, '').trim();
   if (!normalized) return '';
   return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 1)}…` : normalized;
 }
-
-const QUERY_SELECTOR = 'user-query, .user-query-container';
 
 export function extractConversationOutline(
   root: ParentNode | null = typeof document !== 'undefined' ? document : null
 ): TocTurn[] {
   if (!root) return [];
 
-  // Walk in document order. A new question ends the previous pairing, even
-  // when several turns share a container or the next query is wrapped.
-  const nodes = Array.from(root.querySelectorAll(`${QUERY_SELECTOR}, model-response`))
-    .filter((node) => node.matches('model-response') || !node.parentElement?.closest(QUERY_SELECTOR));
+  const queryNodes = Array.from(root.querySelectorAll(QUERY_SELECTOR)).filter(
+    (node) => !node.parentElement?.closest(QUERY_SELECTOR)
+  );
   const turns: TocTurn[] = [];
-  nodes.forEach((queryEl, position) => {
-    if (queryEl.matches('model-response')) return;
-    const idx = turns.length;
+  queryNodes.forEach((queryEl, idx) => {
     const textSource =
       queryEl.querySelector('.query-text, .user-query-bubble-with-background, p') ?? queryEl;
-    const label = truncateText(textSource.textContent ?? '', 30) || `提问 #${idx + 1}`;
-
-    const headings: TocHeading[] = [];
-    const responseEl = nodes[position + 1];
-    const turnSelector = '.turn-container, .conversation-container';
-    if (
-      responseEl?.matches('model-response') &&
-      responseEl.closest(turnSelector) === queryEl.closest(turnSelector)
-    ) {
-      const hNodes = Array.from(
-        responseEl.querySelectorAll(
-          '.markdown h1, .markdown h2, .markdown h3, message-content h1, message-content h2, message-content h3'
-        )
-      );
-      for (const h of hNodes) {
-        if (headings.length >= 3) break;
-        const hLabel = truncateText(h.textContent ?? '', 24);
-        if (hLabel) {
-          headings.push({ label: hLabel, target: h });
-        }
-      }
-    }
+    const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? '');
+    const label = truncateText(rawText, 30) || `提问 #${idx + 1}`;
 
     turns.push({
       index: idx + 1,
       label,
       target: queryEl,
-      headings,
     });
   });
 
@@ -88,18 +76,16 @@ export function affectsOutline(mutation: MutationRecord): boolean {
     ? mutation.target as Element
     : mutation.target.parentElement;
   if (!target) return false;
-  const label = target.closest('h1, h2, h3, user-query, .user-query-container');
-  if (!label) {
-    if (mutation.type !== 'childList') return false;
-    if (
-      !hasElement(mutation.addedNodes) &&
-      !hasElement(mutation.removedNodes) &&
-      !target.matches('model-response')
-    ) return false;
+  if (
+    target.closest(
+      `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, generative-ui-response, .response-container, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
+    )
+  ) {
+    return false;
   }
-  return !target.closest(
-    `#${UI_HOST_ID}, #${TOC_HOST_ID}, input-area-v2, input-area, .bottom-container, bard-sidenav, mat-sidenav, .cdk-overlay-container`
-  );
+  if (target.closest(QUERY_SELECTOR)) return true;
+  if (mutation.type !== 'childList') return false;
+  return hasElement(mutation.addedNodes) || hasElement(mutation.removedNodes);
 }
 
 function hasElement(nodes: NodeList): boolean {
@@ -258,24 +244,6 @@ function buildTocCss(cfg: BeautifyConfig): string {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .toc-sub {
-      padding: 3px 8px 3px 24px;
-      border: none;
-      background: transparent;
-      color: ${t.textMuted};
-      font-size: 11px;
-      text-align: left;
-      cursor: pointer;
-      border-radius: 6px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      transition: color 0.15s ease, background 0.15s ease;
-    }
-    .toc-sub:hover {
-      color: ${t.accentSecondary};
-      background: rgba(255, 255, 255, 0.05);
-    }
   `;
 }
 
@@ -372,9 +340,8 @@ export function createTocController(deps: TocDependencies): TocController {
     if (popoverEl) popoverEl.textContent = '';
   }
 
-  function scrollToTarget(turnIndex: number, headingIndex?: number): void {
-    const turn = currentTurns[turnIndex];
-    const target = headingIndex === undefined ? turn?.target : turn?.headings[headingIndex]?.target;
+  function scrollToTarget(turnIndex: number): void {
+    const target = currentTurns[turnIndex]?.target;
     if (!target?.isConnected) return;
     clearFlash();
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -395,9 +362,7 @@ export function createTocController(deps: TocDependencies): TocController {
     }
 
     hostEl.style.display = 'block';
-    const sig = turns
-      .map((t) => `${t.index}:${t.label}:${t.headings.map((h) => h.label).join(',')}`)
-      .join('|');
+    const sig = turns.map((t) => `${t.index}:${t.label}`).join('|');
     currentTurns = turns;
     if (sig === lastSignature) {
       updateActiveDot();
@@ -441,25 +406,13 @@ export function createTocController(deps: TocDependencies): TocController {
         'button',
         {
           class: `toc-item${idx === activeIndex ? ' active' : ''}`,
+          title: turn.label,
           onClick: () => scrollToTarget(idx),
         },
         [el('span', { class: 'toc-num' }, [numStr]), el('span', { class: 'toc-text' }, [turn.label])]
       );
       itemEls.push(itemBtn);
       popoverEl?.appendChild(itemBtn);
-
-      for (const [headingIndex, h] of turn.headings.entries()) {
-        const subBtn = el(
-          'button',
-          {
-            class: 'toc-sub',
-            title: h.label,
-            onClick: () => scrollToTarget(idx, headingIndex),
-          },
-          [`↳ ${h.label}`]
-        );
-        popoverEl?.appendChild(subBtn);
-      }
     });
 
     updateActiveDot(true);
