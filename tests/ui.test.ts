@@ -376,6 +376,166 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   assert.equal(ui.querySelector('.gallery-win').classList.contains('open'), false);
 });
 
+it('binary-searches live turns after a cached prefix and ignores non-chat scrolling', (t) => {
+  const { win, body, shadow, timers } = setup(t);
+  win.location.href = '/app/search01';
+  stubGlobal(t, 'GM_getValue', () => ({
+    'app:search01': { updatedAt: 1, turns: ['old', 'Q0'].map(fullText => ({ label: fullText, fullText })) },
+  }));
+  let reads = 0;
+  let pivotIndex = 491.75;
+  const scroller = new TestElement('infinite-scroller');
+  const nested = new TestElement('section');
+  for (let i = 0; i < 512; i++) {
+    const query = new TestElement('user-query', `Q${i}`);
+    query.getBoundingClientRect = () => {
+      reads++;
+      return { top: 224 + (i - pivotIndex) * 100, left: 0, width: 100 };
+    };
+    if (i === 22) {
+      nested.append(query);
+      scroller.append(nested);
+    } else {
+      scroller.append(query);
+    }
+  }
+  body.append(scroller);
+  createTocController({ isEnabled: () => true, getConfig: () => DEFAULT_CONFIG }).mount();
+  const dots = shadow(TOC_HOST_ID).querySelectorAll('.toc-dot');
+  assert.equal(dots.length, 513);
+  assert.ok(dots[493].classList.contains('active'));
+  assert.ok(reads <= 10);
+  win.fire('scroll', { target: new TestElement('aside') });
+  assert.ok(!timers.has(90));
+  reads = 0;
+  pivotIndex = 22.25;
+  win.fire('scroll', { target: scroller });
+  timers.get(90)!();
+  assert.ok(dots[23].classList.contains('active'));
+  assert.ok(!dots[493].classList.contains('active'));
+  assert.ok(reads <= 10);
+  timers.delete(90);
+  win.fire('scroll', { target: nested });
+  assert.ok(timers.has(90));
+});
+
+it('reparses only mutated user prompts and skips unrelated structural changes', (t) => {
+  const { body, timers, shadow } = setup(t);
+  let notify!: (records: object[]) => void;
+  stubGlobal(t, 'MutationObserver', class {
+    constructor(callback: typeof notify) { notify = callback; }
+    observe() {}
+  });
+  const first = Object.assign(new TestElement('user-query', 'First'), { nodeType: 1 });
+  const second = Object.assign(new TestElement('user-query', 'Other'), { nodeType: 1 });
+  const firstReads = t.mock.method(first, 'querySelector');
+  const secondReads = t.mock.method(second, 'querySelector');
+  body.append(first, second);
+  const toc = createTocController({ isEnabled: () => true, getConfig: () => DEFAULT_CONFIG });
+  toc.mount();
+  toc.refresh();
+  const wrapper = Object.assign(new TestElement('section'), { nodeType: 1 });
+  const insertion = { type: 'childList', target: Object.assign(body, { nodeType: 1 }),
+    addedNodes: [wrapper], removedNodes: [] };
+  notify([insertion]);
+  assert.ok(!timers.has(520));
+  wrapper.append(new TestElement('user-query', 'Third'));
+  body.append(wrapper);
+  notify([insertion]);
+  assert.ok(timers.has(520));
+  first.textContent = 'Edits';
+  notify([{ type: 'characterData', target: { nodeType: 3, parentElement: first } }]);
+  timers.get(520)!();
+  assert.equal(firstReads.mock.callCount(), 2);
+  assert.equal(secondReads.mock.callCount(), 1);
+  const items = shadow(TOC_HOST_ID).querySelectorAll('.toc-item');
+  assert.equal(items.length, 3);
+  items[0].fire('mouseenter');
+  assert.equal(shadow(TOC_HOST_ID).querySelector('.toc-preview-body').textContent, 'Edits');
+});
+
+it('skips unchanged reopen saves, debounces changes and flushes on hide and chat switch', (t) => {
+  const { body, doc, win, timers } = setup(t);
+  win.location.href = '/app/cache01';
+  let store: unknown = { 'app:cache01': { updatedAt: 1, turns: [{ label: 'one', fullText: 'one' }] } };
+  const save = t.mock.fn((_: string, value: unknown) => { store = value; });
+  stubGlobal(t, 'GM_getValue', () => store);
+  stubGlobal(t, 'GM_setValue', save);
+  body.append(new TestElement('user-query', 'one'));
+  const toc = createTocController({ isEnabled: () => true, getConfig: () => DEFAULT_CONFIG });
+  toc.mount();
+  toc.refresh();
+  win.fire('pagehide');
+  assert.equal(save.mock.callCount(), 0);
+  assert.ok(!timers.has(500));
+  const append = (text: string) => {
+    body.append(new TestElement('user-query', text));
+    toc.refresh();
+    assert.ok(timers.has(500));
+  };
+  append('two');
+  append('three');
+  assert.equal(save.mock.callCount(), 0);
+  timers.get(500)!();
+  assert.equal(save.mock.callCount(), 1);
+  assert.equal(loadConversationTocCache('app:cache01').length, 3);
+  append('four');
+  doc.hidden = true;
+  doc.fire('visibilitychange');
+  doc.hidden = false;
+  assert.equal(save.mock.callCount(), 2);
+  assert.ok(!timers.has(500));
+  append('five');
+  win.fire('pagehide');
+  assert.equal(save.mock.callCount(), 3);
+  append('six');
+  win.location.href = '/app/cache02';
+  toc.refresh();
+  assert.equal(save.mock.callCount(), 4);
+  assert.equal(loadConversationTocCache('app:cache01').length, 6);
+  assert.deepEqual(loadConversationTocCache('app:cache02'), []);
+  assert.ok(!timers.has(500));
+});
+
+it('suppresses history writes until stopped and wakes on a local prepend without polling', async (t) => {
+  const { body, win, shadow, timers } = setup(t);
+  win.location.href = '/app/load01';
+  const save = t.mock.fn();
+  stubGlobal(t, 'GM_getValue', () => null);
+  stubGlobal(t, 'GM_setValue', save);
+  const scroller = Object.assign(new TestElement('infinite-scroller'), {
+    nodeType: 1, scrollHeight: 800, clientHeight: 400, scrollTop: 200,
+  });
+  const callbacks = new Map<TestElement, (records: object[]) => void>();
+  stubGlobal(t, 'MutationObserver', class {
+    constructor(private callback: (records: object[]) => void) {}
+    observe(el: TestElement) { callbacks.set(el, this.callback); }
+    disconnect() { callbacks.delete(scroller); }
+  });
+  scroller.append(new TestElement('user-query', 'last'));
+  body.append(scroller);
+  createTocController({ isEnabled: () => true, getConfig: () => DEFAULT_CONFIG }).mount();
+  const ui = shadow(TOC_HOST_ID);
+  ui.querySelector('.toc-load-btn').fire();
+  await setImmediate();
+  assert.ok(timers.has(140));
+  assert.ok(!timers.has(500));
+  const first = Object.assign(new TestElement('user-query', 'first'), { nodeType: 1, parentElement: scroller });
+  scroller.children.unshift(first);
+  const records = [{ type: 'childList', target: scroller, addedNodes: [first], removedNodes: [] }];
+  callbacks.get(body)!(records);
+  callbacks.get(scroller)!(records);
+  await setImmediate();
+  assert.equal(ui.querySelectorAll('.toc-dot').length, 2);
+  assert.ok(!timers.has(520) && !timers.has(140) && !timers.has(500));
+  assert.ok(!callbacks.has(scroller));
+  assert.equal(save.mock.callCount(), 0);
+  ui.querySelector('.toc-load-btn').fire();
+  assert.equal(save.mock.callCount(), 1);
+  win.fire('pagehide');
+  assert.equal(save.mock.callCount(), 1);
+});
+
 it('shows cached historical TOC turns immediately, loads on-demand when clicked, supports load-all, and prevents cross-chat cache leaks', async (t) => {
   const { body, timers, win, shadow } = setup(t);
   win.location.href = 'https://gemini.google.com/app/longchat01';
@@ -498,6 +658,8 @@ it('shows cached historical TOC turns immediately, loads on-demand when clicked,
   const otherQ = new TestElement('user-query', '新会话的提问');
   scroller.append(otherQ);
   toc.refresh();
+  assert.deepEqual(loadConversationTocCache('app:otherchat02'), []);
+  timers.get(500)!();
   assert.deepEqual(loadConversationTocCache('app:otherchat02'), [
     { label: '新会话的提问', fullText: '新会话的提问' },
   ]);

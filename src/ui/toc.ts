@@ -45,6 +45,9 @@ const HISTORY_IDLE_WAIT_MS = 1800;
 const HISTORY_BUSY_WAIT_MS = 4200;
 const HISTORY_SETTLE_MS = 120;
 const SCROLL_NUDGE_MS = 40;
+const CACHE_SAVE_MS = 500;
+
+type QueryCache = WeakMap<Element, { rawLen: number; label: string; fullText: string }>;
 
 function extractVisibleQueryText(node: Node): string {
   if (node.nodeType === 3) return node.textContent ?? '';
@@ -97,22 +100,29 @@ function truncateText(raw: string, maxLen: number): string {
 export function extractConversationOutline(
   root: ParentNode | null = typeof document !== 'undefined' ? document : null
 ): TocTurn[] {
-  if (!root) return [];
+  return root ? readOutline(root) : [];
+}
 
+function readOutline(root: ParentNode, cache?: QueryCache): TocTurn[] {
   const queryNodes = Array.from(root.querySelectorAll(QUERY_SELECTOR)).filter(
     (node) => !node.parentElement?.closest(QUERY_SELECTOR)
   );
   const turns: TocTurn[] = [];
   queryNodes.forEach((queryEl, idx) => {
-    const textSource =
-      queryEl.querySelector('.query-text, .user-query-bubble-with-background, p') ?? queryEl;
-    const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? '');
-    const fullText = normalizeFullText(rawText) || `提问 #${idx + 1}`;
-    const label = truncateText(fullText, 30) || `提问 #${idx + 1}`;
-
+    let parsed = cache?.get(queryEl);
+    if (!parsed) {
+      const textSource =
+        queryEl.querySelector('.query-text, .user-query-bubble-with-background, p') ?? queryEl;
+      const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? '');
+      const fullText = normalizeFullText(rawText);
+      parsed = { rawLen: rawText.length, fullText, label: truncateText(fullText, 30) };
+      cache?.set(queryEl, parsed);
+    }
+    // Empty placeholders must follow the current index after a history prepend.
+    const fullText = parsed.fullText || `提问 #${idx + 1}`;
     turns.push({
       index: idx + 1,
-      label,
+      label: parsed.label || fullText,
       fullText,
       target: queryEl,
     });
@@ -156,6 +166,10 @@ export function findChatScrollContainer(
 }
 
 export function affectsOutline(mutation: MutationRecord): boolean {
+  return inspectMutation(mutation);
+}
+
+function inspectMutation(mutation: MutationRecord, cache?: QueryCache): boolean {
   const target =
     mutation.target.nodeType === 1
       ? (mutation.target as Element)
@@ -168,9 +182,27 @@ export function affectsOutline(mutation: MutationRecord): boolean {
   ) {
     return false;
   }
-  if (target.closest(QUERY_SELECTOR)) return true;
+  let query = target.closest(QUERY_SELECTOR);
+  if (query) {
+    // A bubble can have both a user-query and an outer .user-query-container.
+    while (query && cache) {
+      cache.delete(query);
+      query = query.parentElement?.closest(QUERY_SELECTOR) ?? null;
+    }
+    return true;
+  }
   if (mutation.type !== 'childList') return false;
-  return hasElement(mutation.addedNodes) || hasElement(mutation.removedNodes);
+  if (!cache) return hasElement(mutation.addedNodes) || hasElement(mutation.removedNodes);
+  return containsQuery(mutation.addedNodes) || containsQuery(mutation.removedNodes);
+}
+
+function containsQuery(nodes: NodeList): boolean {
+  for (const node of nodes) {
+    if (node.nodeType !== 1) continue;
+    const el = node as Element;
+    if (el.matches(QUERY_SELECTOR) || el.querySelector(QUERY_SELECTOR)) return true;
+  }
+  return false;
 }
 
 function hasElement(nodes: NodeList): boolean {
@@ -546,7 +578,10 @@ export function createTocController(deps: TocDependencies): TocController {
   let chatContextInitialized = false;
   let cachedTurnsForChat: CachedTocTurn[] = [];
   let lastSavedCacheSig = '';
+  let cacheTimer: number | null = null;
+  const queryCache: QueryCache = new WeakMap();
   let lastLiveTargets: Element[] = [];
+  let scrollAncestors = new WeakSet<EventTarget>();
   let staleNodesFromPrevChat = new Set<Element>();
 
   let loadRunId = 0;
@@ -623,9 +658,37 @@ export function createTocController(deps: TocDependencies): TocController {
     }
   }
 
+  function cacheSignature(): string {
+    return cachedTurnsForChat.map(t => `${t.fullText.length}:${t.fullText}`).join('');
+  }
+
+  function clearCacheTimer(): void {
+    if (cacheTimer !== null) window.clearTimeout(cacheTimer);
+    cacheTimer = null;
+  }
+
+  function flushCache(): void {
+    clearCacheTimer();
+    if (!activeChatId || !cachedTurnsForChat.length) return;
+    const sig = cacheSignature();
+    if (sig === lastSavedCacheSig) return;
+    saveConversationTocCache(activeChatId, cachedTurnsForChat);
+    lastSavedCacheSig = sig;
+  }
+
+  function queueCacheSave(authoritative: boolean): void {
+    if (!activeChatId || loadingMode !== 'idle') return;
+    if (authoritative) return flushCache();
+    clearCacheTimer();
+    if (cacheSignature() !== lastSavedCacheSig) {
+      cacheTimer = window.setTimeout(flushCache, CACHE_SAVE_MS);
+    }
+  }
+
   function cancelHistoryLoad(clearStatus = false): void {
     loadRunId += 1;
     loadingMode = 'idle';
+    flushCache();
     if (clearStatus) setStatus('');
     syncActionControls();
   }
@@ -633,6 +696,7 @@ export function createTocController(deps: TocDependencies): TocController {
   function syncChatContext(): void {
     const nextChatId = currentChatId();
     if (chatContextInitialized && nextChatId === activeChatId) return;
+    cancelHistoryLoad(true);
     if (chatContextInitialized && lastLiveTargets.length > 0) {
       staleNodesFromPrevChat = new Set(lastLiveTargets);
     } else {
@@ -642,9 +706,8 @@ export function createTocController(deps: TocDependencies): TocController {
     activeChatId = nextChatId;
     reachedTopChatId = null;
     lastSignature = '';
-    lastSavedCacheSig = '';
-    cancelHistoryLoad(true);
     cachedTurnsForChat = loadConversationTocCache(activeChatId);
+    lastSavedCacheSig = cacheSignature();
   }
 
   function syncWrapClasses(): void {
@@ -685,17 +748,24 @@ export function createTocController(deps: TocDependencies): TocController {
     let bestIdx = -1;
     let bestDist = Infinity;
 
-    for (let idx = 0; idx < currentTurns.length; idx += 1) {
-      const turn = currentTurns[idx];
-      if (!turn.target || !turn.target.isConnected) continue;
-      const rect = turn.target.getBoundingClientRect();
-      const dist = Math.abs(rect.top - viewportPivot);
-      if (dist < bestDist) {
+    // Cached history is a prefix. Live queries are in document order.
+    let lo = currentTurns.length - lastLiveTargets.length;
+    let hi = currentTurns.length;
+    while (lo < hi) {
+      let idx = (lo + hi) >>> 1;
+      while (idx < hi && !currentTurns[idx].target?.isConnected) idx++;
+      if (idx === hi) {
+        hi = (lo + hi) >>> 1;
+        continue;
+      }
+      const top = currentTurns[idx].target!.getBoundingClientRect().top;
+      const dist = Math.abs(top - viewportPivot);
+      if (dist < bestDist || (dist === bestDist && idx < bestIdx)) {
         bestDist = dist;
         bestIdx = idx;
-      } else if (rect.top > viewportPivot) {
-        break;
       }
+      if (top < viewportPivot) lo = idx + 1;
+      else hi = idx;
     }
 
     if (bestIdx < 0) return;
@@ -760,6 +830,7 @@ export function createTocController(deps: TocDependencies): TocController {
     lastSignature = '';
     currentTurns = [];
     lastLiveTargets = [];
+    scrollAncestors = new WeakSet();
     staleNodesFromPrevChat.clear();
     dotEls = [];
     itemEls = [];
@@ -804,6 +875,48 @@ export function createTocController(deps: TocDependencies): TocController {
     dispatchScrollEvent(scroller);
   }
 
+  function waitForHistory(
+    scroller: HTMLElement,
+    before: NodeListOf<Element>,
+    headText: string | null,
+    isAborted: () => boolean
+  ): Promise<boolean> {
+    return new Promise((resolve) => {
+      let elapsed = 0;
+      let timer: number | null = null;
+      const finish = (grew: boolean) => {
+        observer.disconnect();
+        if (timer !== null) window.clearTimeout(timer);
+        resolve(grew);
+      };
+      const check = () => {
+        if (isAborted()) return finish(false);
+        const nodes = scroller.querySelectorAll(QUERY_SELECTOR);
+        if (nodes.length > before.length || (nodes.length &&
+            (nodes[0] !== before[0] || nodes[0].textContent !== headText))) {
+          return finish(true);
+        }
+        if (elapsed >= HISTORY_BUSY_WAIT_MS ||
+            (elapsed >= HISTORY_IDLE_WAIT_MS && !hasLoadingIndicator(scroller))) {
+          return finish(false);
+        }
+        if (timer === null) {
+          timer = window.setTimeout(() => {
+            timer = null;
+            elapsed += HISTORY_POLL_MS;
+            check();
+          }, HISTORY_POLL_MS);
+        }
+      };
+      const observer = new MutationObserver((records) => {
+        if (records.some(m => containsQuery(m.addedNodes) || containsQuery(m.removedNodes) ||
+            before[0]?.contains(m.target))) check();
+      });
+      observer.observe(scroller, { childList: true, subtree: true, characterData: true });
+      check(); // A synchronous prepend may already have happened during the nudge.
+    });
+  }
+
   async function runHistoryLoader(
     mode: 'all' | 'target',
     targetInfo?: { key: string; rankFromBottom: number; displayNum: string }
@@ -812,6 +925,9 @@ export function createTocController(deps: TocDependencies): TocController {
     const myRunId = ++loadRunId;
     const myChatId = activeChatId;
     loadingMode = mode;
+    clearCacheTimer();
+    if (mutTimer !== null) window.clearTimeout(mutTimer);
+    mutTimer = null;
 
     const firstLive = currentTurns.find((t) => t.loaded && t.target)?.target ?? null;
     const scroller = findChatScrollContainer(firstLive, document);
@@ -834,6 +950,7 @@ export function createTocController(deps: TocDependencies): TocController {
 
     if (!scroller) {
       loadingMode = 'idle';
+      flushCache();
       setStatus('未检测到可滚动的对话区域', 2200);
       syncActionControls();
       return;
@@ -858,8 +975,6 @@ export function createTocController(deps: TocDependencies): TocController {
       );
       if (liveIdx < 0) return false;
       const targetEl = liveTurns[liveIdx].target;
-      loadingMode = 'idle';
-      renderOutline();
       scrollToLiveElement(targetEl);
       setStatus(`已定位到 #${targetInfo.displayNum}`, 2000);
       syncActionControls();
@@ -867,65 +982,33 @@ export function createTocController(deps: TocDependencies): TocController {
     };
 
     try {
+      if (mode === 'target') {
+        const initial = readOutline(document, queryCache);
+        renderOutline(false, initial);
+        if (isAborted() || tryJumpToTarget(initial)) return;
+      }
       for (let round = 0; round < MAX_LOAD_ROUNDS; round += 1) {
         if (isAborted()) {
           restoreReadingPosition();
           return;
         }
 
-        const beforeLive = extractConversationOutline(document);
-        if (tryJumpToTarget(beforeLive)) return;
-
-        const beforeCount = beforeLive.length;
-        const beforeFirstTarget = beforeLive[0]?.target ?? null;
-        const beforeFirstText = beforeLive[0]?.fullText ?? '';
-
+        const before = scroller.querySelectorAll(QUERY_SELECTOR);
+        const headText = before[0]?.textContent ?? null;
         await nudgeScrollTop(scroller, myRunId);
+        const grew = !isAborted() && await waitForHistory(scroller, before, headText, isAborted);
         if (isAborted()) {
           restoreReadingPosition();
           return;
         }
 
-        let grew = false;
-        let elapsed = 0;
-        while (elapsed < HISTORY_BUSY_WAIT_MS) {
-          await sleep(HISTORY_POLL_MS);
-          elapsed += HISTORY_POLL_MS;
-          if (isAborted()) {
-            restoreReadingPosition();
-            return;
-          }
-
-          const afterLive = extractConversationOutline(document);
-          const headChanged =
-            afterLive.length > beforeCount ||
-            (afterLive.length > 0 &&
-              (afterLive[0].target !== beforeFirstTarget ||
-                afterLive[0].fullText !== beforeFirstText));
-
-          if (headChanged) {
-            grew = true;
-            renderOutline();
-            if (tryJumpToTarget(afterLive)) return;
-            if (mode === 'all') {
-              setStatus(`正在载入更早历史… 已载入 ${afterLive.length} 条`);
-            }
-            syncActionControls();
-            break;
-          }
-
-          if (elapsed >= HISTORY_IDLE_WAIT_MS && !hasLoadingIndicator(scroller)) {
-            break;
-          }
-        }
-
+        const afterLive = readOutline(document, queryCache);
         if (!grew) {
           reachedTopChatId = myChatId;
           loadingMode = 'idle';
-          renderOutline(true);
-          const finalLive = extractConversationOutline(document);
+          renderOutline(true, afterLive);
           if (mode === 'target') {
-            if (tryJumpToTarget(finalLive)) return;
+            if (tryJumpToTarget(afterLive)) return;
             setStatus('已到达顶部，该条历史可能已被编辑或删除', 3200);
             syncActionControls();
             return;
@@ -936,12 +1019,14 @@ export function createTocController(deps: TocDependencies): TocController {
           return;
         }
 
+        renderOutline(false, afterLive);
+        if (tryJumpToTarget(afterLive)) return;
+        if (mode === 'all') setStatus(`正在载入更早历史… 已载入 ${afterLive.length} 条`);
         await sleep(HISTORY_SETTLE_MS);
       }
 
       if (!isAborted()) {
         loadingMode = 'idle';
-        renderOutline();
         restoreReadingPosition();
         setStatus(`已分批载入 ${currentTurns.length} 条（可再次点击继续）`, 3000);
         syncActionControls();
@@ -953,11 +1038,19 @@ export function createTocController(deps: TocDependencies): TocController {
         setStatus('载入中断，请稍后重试', 2400);
         syncActionControls();
       }
+    } finally {
+      if (myRunId === loadRunId) {
+        loadingMode = 'idle';
+        flushCache();
+        syncActionControls();
+        if (currentChatId() !== myChatId) scheduleRefreshRef?.();
+      }
     }
   }
 
   function handleLoadButtonClick(): void {
     if (loadingMode !== 'idle') {
+      renderOutline();
       const liveCount = currentTurns.filter((t) => t.loaded).length;
       cancelHistoryLoad(false);
       setStatus(`已停止，当前已载入 ${liveCount} 条`, 2200);
@@ -984,7 +1077,7 @@ export function createTocController(deps: TocDependencies): TocController {
     });
   }
 
-  function renderOutline(authoritative = false): void {
+  function renderOutline(authoritative = false, afterLive?: TocTurn[]): void {
     if (!hostEl || !railEl || !popoverEl) return;
 
     syncChatContext();
@@ -996,7 +1089,7 @@ export function createTocController(deps: TocDependencies): TocController {
       return;
     }
 
-    const liveTurns = extractConversationOutline(document);
+    const liveTurns = afterLive ?? readOutline(document, queryCache);
     if (liveTurns.length === 0) {
       hostEl.style.display = 'none';
       resetOutline();
@@ -1012,18 +1105,21 @@ export function createTocController(deps: TocDependencies): TocController {
     }
 
     lastLiveTargets = liveTurns.map((t) => t.target);
+    // Visit each shared ancestor once per render. Scroll events need no DOM walk.
+    scrollAncestors = new WeakSet();
+    for (const target of lastLiveTargets) {
+      let parent = target.parentElement;
+      while (parent && !scrollAncestors.has(parent)) {
+        scrollAncestors.add(parent);
+        parent = parent.parentElement;
+      }
+    }
 
     const merged = mergeConversationTurns(cachedTurnsForChat, liveTurns, { authoritative });
     const turns = merged.turns;
     cachedTurnsForChat = merged.cacheTurns;
 
-    if (activeChatId && merged.cacheTurns.length > 0) {
-      const cacheSig = merged.cacheTurns.map((t) => t.fullText).join('\0');
-      if (cacheSig !== lastSavedCacheSig) {
-        lastSavedCacheSig = cacheSig;
-        saveConversationTocCache(activeChatId, merged.cacheTurns);
-      }
-    }
+    queueCacheSave(authoritative);
 
     hostEl.style.display = 'block';
     const sig = turns
@@ -1121,10 +1217,10 @@ export function createTocController(deps: TocDependencies): TocController {
   function attachListeners(): void {
     if (!scheduleRefreshRef) {
       scheduleRefreshRef = () => {
-        if (mutTimer !== null || !deps.isEnabled()) return;
+        if (mutTimer !== null || !deps.isEnabled() || loadingMode !== 'idle') return;
         mutTimer = window.setTimeout(() => {
           mutTimer = null;
-          renderOutline();
+          if (loadingMode === 'idle') renderOutline();
         }, 520);
       };
     }
@@ -1133,21 +1229,30 @@ export function createTocController(deps: TocDependencies): TocController {
       observedBody = document.body;
       const scheduleRefresh = scheduleRefreshRef;
       const observer = new MutationObserver((mutations) => {
-        if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) {
-          scheduleRefresh();
+        let changed = false;
+        // Always invalidate every dirty query, even when a refresh is already pending.
+        for (const mutation of mutations) {
+          if (inspectMutation(mutation, queryCache)) changed = true;
         }
+        if (changed && loadingMode === 'idle') scheduleRefresh();
       });
       observer.observe(document.body, { childList: true, characterData: true, subtree: true });
     }
 
     if (windowListenersAttached) return;
     windowListenersAttached = true;
+    window.addEventListener('pagehide', flushCache);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flushCache();
+    });
 
     let scrollTimer: number | null = null;
     window.addEventListener(
       'scroll',
-      () => {
+      (event) => {
         if (scrollTimer !== null || !deps.isEnabled()) return;
+        const target = event.target;
+        if (!target || (target !== document && target !== window && !scrollAncestors.has(target))) return;
         scrollTimer = window.setTimeout(() => {
           scrollTimer = null;
           updateActiveDot();

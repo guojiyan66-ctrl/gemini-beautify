@@ -236,6 +236,15 @@ describe('buildThemeCss', () => {
     const onCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: true });
     const offCss = buildThemeCss({ ...DEFAULT_CONFIG, streamingGlow: false });
     assert.match(onCss, /@keyframes ga-streaming-breathe/);
+    assert.doesNotMatch(onCss, /ga-streaming-outline/);
+    assert.match(onCss, /outline: 1\.5px solid var\(--ga-border-glow\)/);
+    assert.match(onCss, /model-response\[data-ga-streaming="true"\]::before[^{]*\{[^}]*linear-gradient[^}]*box-shadow:[^}]*animation: ga-streaming-breathe/);
+    for (const name of ['ga-streaming-breathe', 'ga-stop-pulse']) {
+      const frames = onCss.split('@keyframes ' + name)[1].match(/^[\s\S]*?\}\s*\}/)![0];
+      assert.match(frames, /opacity:/);
+      if (name === 'ga-stop-pulse') assert.match(frames, /transform: scale/);
+      assert.doesNotMatch(frames, /box-shadow|outline|filter|background/);
+    }
     assert.doesNotMatch(onCss, /input-area(?:-v2)?\[data-ga-streaming/);
     assert.match(onCss, /html\[data-ga-streaming="true"\] :is\(input-area-v2, input-area\)/);
     assert.match(onCss, /model-response\[data-ga-streaming="true"\]::before/);
@@ -325,12 +334,43 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(buildThemeCss(cfg, url, { externalWallpaperLayer: true }), /data:image/);
   });
 
-  it('excludes tables and inline citations from rainbow text and styles themed tables and citation pills', () => {
+  it('bounds static and streaming rainbow effects and preserves citation button gradients', () => {
+    const css = buildEffectsCss({ ...DEFAULT_CONFIG, rainbowText: true });
+    const sources = 'source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card';
+    const limit = `to (table, ${sources}, code-block, .code-block, .katex, .math-block, .math-inline, pre)`;
+    const reply = ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown';
+    assert.ok(css.includes(`@scope (${reply}) ${limit}`));
+    assert.equal(css.split(limit).length - 1, 2);
+    assert.match(css, /:is\(p, li, h1, h2, h3, h4, blockquote\) \{\s*background-image: linear-gradient/);
+    assert.doesNotMatch(css, /:not\((?:table|source-footnote) \*\)|\[class\*=|(?:source-card|source-footnote)\) \*/);
+    const reset = css.split(`${reply} :is(${sources}) {`)[1].split('}')[0];
+    assert.match(reset, /background-image: none !important;[\s\S]*-webkit-text-fill-color: var\(--ga-text\) !important;/);
+    assert.doesNotMatch(css, /button\) \{[^}]*background-image: none/);
+    assert.match(css, /@scope \(:is\(model-response\[data-ga-streaming="true"\][^{]*\{\s*:scope > :nth-last-child\(-n\+2\)[^{]*\{\s*animation: ga-rainbow-flow/);
+    assert.match(css, /html\[data-ga-paused="true"\] \{\s*--ga-rainbow-state: paused;/);
+    assert.match(css, /animation-play-state: var\(--ga-rainbow-state, running\)/);
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*:scope > :nth-last-child\(-n\+2\)[^{]*\{ animation: none !important/);
+  });
+
+  it('keeps themed table contrast, citation pills and hover cards across presets', () => {
     for (const t of Object.values(THEMES)) {
       const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: t.id, rainbowText: true });
-      assert.match(css, /:is\(p, li, h1, h2, h3, h4, blockquote\):not\(table \*\):not\(source-footnote \*\)/);
-      assert.match(css, /\.markdown button\.multiple-button/);
-      assert.match(css, /:is\(source-footnote, sources-carousel-inline[\s\S]*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
+      assert.doesNotMatch(css, /\[class\*="(?:source-card|source-tooltip|citation|footnote)|:is\(div, span, p, h1, h2, h3, h4\):not\(button\)/);
+      assert.match(css, /\.markdown button\.multiple-button,[^{]*\{\s*background: linear-gradient[^}]*border-radius: 999px/);
+      assert.match(css, /\.markdown button\.multiple-button:hover,[^{]*\{[^}]*border-color: var\(--ga-accent\)/);
+      const wrappers = ':is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container)';
+      const cards = ':is(inline-source-card, source-card)';
+      const overlayCards = ':is(inline-source-card, source-card, sources-carousel-inline, source-footnote)';
+      const wrapperRule = css.split(`.markdown ${wrappers} {`)[1].split('}')[0];
+      assert.match(wrapperRule, /color: var\(--ga-text\) !important;\s*-webkit-text-fill-color: var\(--ga-text\)/);
+      assert.doesNotMatch(wrapperRule, /background:|border:|box-shadow:/);
+      assert.ok(css.includes(`.markdown ${cards},`));
+      const overlays = css.split(`.cdk-overlay-container ${overlayCards} {`);
+      assert.match(overlays[1].split('}')[0], /background: var\(--ga-surface-elevated\)[\s\S]*color: var\(--ga-text\) !important;\s*-webkit-text-fill-color: var\(--ga-text\)/);
+      assert.match(overlays[2].split('}')[0], /backdrop-filter: blur\(/);
+      assert.match(css, /\.markdown table \{[^}]*box-shadow: [^;]*rgba\([^)]+\) !important;\s*-webkit-text-fill-color: currentColor/);
+      assert.ok(css.includes(`.markdown tbody tr:nth-child(even) {\n      background: ${hexToRgba(t.accentSecondary, 0.045)}`));
+      assert.ok(css.includes(`.markdown tbody tr:hover {\n      background: ${hexToRgba(t.accent, 0.13)}`));
       assert.ok(css.includes(`border: 1.5px solid ${hexToRgba(t.accent, 0.62)} !important;`));
       assert.ok(css.includes(`border-bottom: 1px solid ${hexToRgba(t.accent, 0.34)} !important;`));
       assert.ok(css.includes(`border-bottom: 1.5px solid ${hexToRgba(t.accent, 0.54)} !important;`));

@@ -215,22 +215,45 @@ function readRawStore(): TocCacheStore {
   return Object.create(null) as TocCacheStore;
 }
 
+// Count JSON string delimiters and escapes without allocating serialized copies.
+// Unicode mode matches lone surrogates here, leaving valid pairs intact.
+function jsonStringSize(value: string): number {
+  let size = value.length + 2;
+  const escapes = /["\\\u0000-\u001f\ud800-\udfff]/gu;
+  let match: RegExpExecArray | null;
+  while ((match = escapes.exec(value))) {
+    size += '"\\\b\t\n\f\r'.includes(match[0]) ? 1 : 5;
+  }
+  return size;
+}
+
 function writeRawStore(store: TocCacheStore): void {
   const entries = Object.entries(store)
     .filter(([, entry]) => entry.turns.length > 0)
     .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
     .slice(0, MAX_CACHED_CONVERSATIONS);
 
-  const trimmed: Record<string, ConversationTocCacheEntry> = {};
+  const trimmed: TocCacheStore = Object.create(null);
+  let used = 2; // outer braces
   for (const [chatId, entry] of entries) {
-    trimmed[chatId] = entry;
-  }
-
-  let serialized = JSON.stringify(trimmed);
-  while (serialized.length > MAX_CACHE_SERIALIZED_CHARS && entries.length > 1) {
-    const oldest = entries.pop();
-    if (oldest) delete trimmed[oldest[0]];
-    serialized = JSON.stringify(trimmed);
+    const { turns, updatedAt } = entry;
+    let size = (used > 2 ? 1 : 0) + jsonStringSize(chatId) +
+      ':{"turns":[],"updatedAt":}'.length + String(Number.isFinite(updatedAt) ? updatedAt : null).length;
+    let start = turns.length;
+    // Preserve a contiguous LRU prefix. Only the newest chat can be partial,
+    // and its most recent turns are needed to align with the live tail.
+    while (start > 0) {
+      const turn = turns[start - 1];
+      const cost = (start < turns.length ? 1 : 0) + '{"label":,"fullText":}'.length +
+        jsonStringSize(turn.label) + jsonStringSize(turn.fullText);
+      if (used + size + cost > MAX_CACHE_SERIALIZED_CHARS) break;
+      size += cost;
+      start -= 1;
+    }
+    if (start > 0 && (used > 2 || start === turns.length)) break;
+    trimmed[chatId] = start === 0 ? entry : { turns: turns.slice(start), updatedAt };
+    used += size;
+    if (start > 0) break;
   }
 
   try {
@@ -243,7 +266,7 @@ function writeRawStore(store: TocCacheStore): void {
   }
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TOC_CACHE_STORAGE_KEY, serialized);
+      localStorage.setItem(TOC_CACHE_STORAGE_KEY, JSON.stringify(trimmed));
     }
   } catch {
     // ignore storage quota errors

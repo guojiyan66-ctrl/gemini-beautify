@@ -507,7 +507,11 @@ export function buildThemeCss(
   const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)})`;
   const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
   const tableHoverBg = hexToRgba(t.accent, 0.13);
-  const tableOuterGlow = hexToRgba(t.accent, 0.18);
+  const sourceWrappers =
+    ':is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container)';
+  const sourceCards = ':is(inline-source-card, source-card)';
+  const overlaySourceCards =
+    ':is(inline-source-card, source-card, sources-carousel-inline, source-footnote)';
   const sourcePillBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.18)}, ${hexToRgba(t.accentSecondary, 0.14)}), linear-gradient(${hexToRgba(t.bg, 0.72)}, ${hexToRgba(t.bg, 0.72)})`;
   const sourcePillHoverBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.28)}, ${hexToRgba(t.accentSecondary, 0.22)}), linear-gradient(${hexToRgba(t.bg, 0.82)}, ${hexToRgba(t.bg, 0.82)})`;
   const sourcePillBorder = hexToRgba(t.accent, 0.44);
@@ -819,7 +823,8 @@ export function buildThemeCss(
       border-radius: 12px !important;
       overflow: hidden !important;
       margin: 12px 0 !important;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 0 0 1px ${tableOuterGlow}, var(--ga-specular) !important;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18) !important;
+      -webkit-text-fill-color: currentColor !important;
     }
 
     .markdown th,
@@ -850,11 +855,11 @@ export function buildThemeCss(
       border-bottom: none !important;
     }
 
-    .markdown tbody tr:nth-child(even) td {
+    .markdown tbody tr:nth-child(even) {
       background: ${tableStripeBg} !important;
     }
 
-    .markdown tbody tr:hover td {
+    .markdown tbody tr:hover {
       background: ${tableHoverBg} !important;
     }
 
@@ -894,18 +899,17 @@ export function buildThemeCss(
       -webkit-text-fill-color: inherit !important;
     }
 
-    .markdown :is(inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]),
-    .cdk-overlay-container :is(inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]) {
-      background: var(--ga-surface-elevated) !important;
-      border: 1px solid ${sourcePillBorder} !important;
-      border-radius: 14px !important;
-      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
+    .markdown ${sourceWrappers} {
       color: var(--ga-text) !important;
       -webkit-text-fill-color: var(--ga-text) !important;
     }
 
-    .markdown :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-card"], [class*="citation"], [class*="footnote"]) :is(div, span, p, h1, h2, h3, h4):not(button):not(button *):not(a):not(a *),
-    .cdk-overlay-container :is(sources-carousel-inline, source-footnote, inline-source-card, source-card, [class*="source-card"], [class*="citation"], [class*="footnote"]) :is(div, span, p, h1, h2, h3, h4):not(button):not(button *):not(a):not(a *) {
+    .markdown ${sourceCards},
+    .cdk-overlay-container ${overlaySourceCards} {
+      background: var(--ga-surface-elevated) !important;
+      border: 1px solid ${sourcePillBorder} !important;
+      border-radius: 14px !important;
+      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
       color: var(--ga-text) !important;
       -webkit-text-fill-color: var(--ga-text) !important;
     }
@@ -987,7 +991,7 @@ export function buildThemeCss(
     .mdc-menu-surface,
     mdc-dialog-container,
     .mat-mdc-dialog-surface,
-    .cdk-overlay-container :is(sources-carousel-inline, source-footnote, inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]) {
+    .cdk-overlay-container ${overlaySourceCards} {
       background: var(--ga-surface-elevated) !important;
       backdrop-filter: ${popupGlass} !important;
       -webkit-backdrop-filter: ${popupGlass} !important;

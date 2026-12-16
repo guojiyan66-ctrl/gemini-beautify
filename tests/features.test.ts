@@ -9,6 +9,7 @@ import {
   evaluatePowerSave,
   getAdaptiveFrameIntervalMs,
   isStreamingActive,
+  observeStreamingState,
   syncStreamingTag,
 } from '../src/core';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../src/storage';
 import { affectsOutline, extractConversationOutline } from '../src/ui/toc';
 import { stubGlobal } from './test-globals';
+import { setup, TestElement } from './ui-fixture';
 
 interface MockElem {
   tagName: string;
@@ -109,6 +111,49 @@ function createMockElem(
 }
 
 describe('streaming indicator', () => {
+  it('reuses the last response during text bursts and invalidates it on structural changes', (t) => {
+    const { body, doc, timers } = setup(t);
+    stubGlobal(t, 'Element', TestElement);
+    let notify!: (records: object[]) => void;
+    stubGlobal(t, 'MutationObserver', class {
+      constructor(callback: typeof notify) { notify = callback; }
+      observe() {}
+    });
+    let now = 10000;
+    t.mock.method(Date, 'now', () => now);
+    const reads = t.mock.method(doc, 'querySelectorAll');
+    const scans = () => reads.mock.calls.filter(c =>
+      c.arguments[0] === 'model-response, generative-ui-response').length;
+    const response = new TestElement('model-response');
+    const markdown = new TestElement('model-response .markdown');
+    response.append(markdown);
+    body.append(response);
+    observeStreamingState(() => true);
+    now += 1500;
+    const edit = (target: TestElement) => ({
+      type: 'characterData', target: { parentElement: target }, addedNodes: [], removedNodes: [],
+    });
+    for (let i = 0; i < 100; i++) notify([edit(markdown)]);
+    assert.equal(scans(), 1);
+    assert.ok(timers.delete(990), 'the latest response triggered a burst');
+    const wrapper = new TestElement('section');
+    const next = new TestElement('generative-ui-response');
+    const nextText = new TestElement('generative-ui-response .markdown');
+    next.append(nextText);
+    wrapper.append(next);
+    body.append(wrapper);
+    notify([edit(markdown), { type: 'childList', target: body, addedNodes: [wrapper], removedNodes: [] }]);
+    assert.equal(timers.has(990), false);
+    notify([edit(nextText)]);
+    assert.ok(timers.delete(990));
+    assert.equal(scans(), 2);
+    body.children.pop();
+    next.isConnected = false;
+    notify([edit(markdown)]);
+    assert.equal(scans(), 3);
+    assert.ok(timers.has(990));
+  });
+
   it('detects active stop button while ignoring microphone voice buttons, and tags only the last response', () => {
     const micBtn = createMockElem('button', {
       attrs: { 'aria-label': '使用语音输入' },
@@ -299,6 +344,43 @@ describe('outline mutation filtering', () => {
 });
 
 describe('conversation TOC cache & merging', () => {
+  it('budgets escaped text and giant chats without serializing the GM store', (t) => {
+    let stored: Record<string, { turns: { label: string; fullText: string }[] }> = {};
+    stubGlobal(t, 'GM_getValue', () => stored);
+    stubGlobal(t, 'GM_setValue', (_: string, val: typeof stored) => { stored = val; });
+    const stringify = t.mock.method(JSON, 'stringify');
+    const turns = Array.from({ length: 200 }, (_, i) => ({
+      label: `Q${i}`, fullText: 'A"\\\n\u0001\ud800😀'.repeat(300),
+    }));
+    saveConversationTocCache('app:old', [turns[0]], 1);
+    saveConversationTocCache('app:huge', turns, 2);
+    assert.equal(stringify.mock.callCount(), 0);
+    stringify.mock.restore();
+    assert.deepEqual(Object.keys(stored), ['app:huge']);
+    const kept = stored['app:huge'].turns;
+    assert.ok(kept.length > 0 && kept.length < turns.length);
+    assert.deepEqual(kept, turns.slice(-kept.length));
+    assert.ok(JSON.stringify(stored).length <= 180_000);
+    kept.unshift(turns[turns.length - kept.length - 1]);
+    assert.ok(JSON.stringify(stored).length > 180_000);
+  });
+
+  it('evicts oldest entries first and serializes just once on localStorage fallback', (t) => {
+    const turn = { label: 'large', fullText: 'x'.repeat(2400) };
+    const seed = Object.fromEntries(Array.from({ length: 40 }, (_, i) =>
+      [`chat${i}`, { updatedAt: i, turns: Array(20).fill(turn) }]));
+    stubGlobal(t, 'GM_getValue', () => seed);
+    stubGlobal(t, 'GM_setValue', () => { throw new Error('unavailable'); });
+    let raw = '';
+    stubGlobal(t, 'localStorage', { setItem: (_: string, value: string) => { raw = value; } });
+    const stringify = t.mock.method(JSON, 'stringify');
+    saveConversationTocCache('app:new', [turn], 100);
+    assert.equal(stringify.mock.callCount(), 1);
+    stringify.mock.restore();
+    assert.ok(raw.length <= 180_000);
+    assert.deepEqual(Object.keys(JSON.parse(raw)), ['app:new', 'chat39', 'chat38', 'chat37']);
+  });
+
   it('extracts stable conversation IDs for standard, multi-account, and gem URLs while ignoring new chats', () => {
     assert.equal(
       extractConversationId('https://gemini.google.com/app/255f82656cb636bd?hl=zh-CN'),

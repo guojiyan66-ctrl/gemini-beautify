@@ -13,10 +13,6 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
   const streamingTargets = ['model-response', 'generative-ui-response', '.response-container']
     .map(origin => `${origin}[${STREAMING_ATTR}="true"]`);
-  const excludedRainbowScope =
-    ':not(table *):not(source-footnote *):not(sources-carousel-inline *):not(source-inline-chip *):not(.source-inline-chip-container *):not([class*="source-inline"] *):not([class*="source-footnote"] *):not([class*="source-card"] *):not([class*="citation"] *):not([role="tooltip"] *)';
-  const rainbowTarget =
-    `:is(${streamingTargets.join(', ')}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)${excludedRainbowScope}`;
 
   if (!cfg.performanceMode && cfg.glowHalo) {
     parts.push(`
@@ -119,31 +115,46 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
 
     const replyTarget =
       ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown';
+    const citationRoots =
+      'source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card';
+    const limits = `table, ${citationRoots}, code-block, .code-block, .katex, .math-block, .math-inline, pre`;
+    const blocks = ':is(p, li, h1, h2, h3, h4, blockquote)';
+    const tail = `:scope > :nth-last-child(-n+2)${blocks}, :scope > :nth-last-child(-n+2) ${blocks}`;
 
     parts.push(`
       /* AI 回复高辨识度彩虹流光文字（排除表格与行内资料引用组件以保持清晰易读） */
       @supports (-webkit-background-clip: text) {
-        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote)${excludedRainbowScope} {
-          background-image: ${textGradient} !important;
-          background-size: 200% 100% !important;
-          -webkit-background-clip: text !important;
-          background-clip: text !important;
-          -webkit-text-fill-color: transparent !important;
-          color: transparent !important;
-          text-shadow: none !important;
+        @scope (${replyTarget}) to (${limits}) {
+          ${blocks} {
+            background-image: ${textGradient} !important;
+            background-size: 200% 100% !important;
+            -webkit-background-clip: text !important;
+            background-clip: text !important;
+            -webkit-text-fill-color: transparent !important;
+            color: transparent !important;
+            text-shadow: none !important;
+          }
+          :is(strong, b, em) {
+            -webkit-text-fill-color: inherit !important;
+          }
         }
 
         ${
           cfg.performanceMode
             ? ''
             : `
-        ${rainbowTarget} {
-          animation: ga-rainbow-flow 6s linear infinite;
-        }`
+        html[${POWER_SAVE_ATTR}="true"] {
+          --ga-rainbow-state: paused;
         }
-
-        ${replyTarget} :is(strong, b, em) {
-          -webkit-text-fill-color: inherit !important;
+        @scope (:is(${streamingTargets.join(', ')}) .markdown) to (${limits}) {
+          ${tail} {
+            animation: ga-rainbow-flow 6s linear infinite;
+            animation-play-state: var(--ga-rainbow-state, running);
+          }
+          @media (prefers-reduced-motion: reduce) {
+            ${tail} { animation: none !important; }
+          }
+        }`
         }
 
         ${replyTarget} :is(code-block, .code-block) .code-block-decoration,
@@ -189,35 +200,25 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           animation: none !important;
         }
 
-        ${replyTarget} :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-inline"], [class*="source-footnote"], [class*="source-card"], [class*="citation"], [role="tooltip"]) {
+        ${replyTarget} :is(${citationRoots}) {
           background-image: none !important;
           -webkit-background-clip: border-box !important;
           background-clip: border-box !important;
           color: var(--ga-text) !important;
           -webkit-text-fill-color: var(--ga-text) !important;
-          animation: none !important;
-        }
-
-        ${replyTarget} :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-inline"], [class*="source-footnote"], [class*="source-card"], [class*="citation"], [role="tooltip"]) * {
-          background-image: none !important;
-          -webkit-background-clip: border-box !important;
-          background-clip: border-box !important;
-          -webkit-text-fill-color: currentColor !important;
           animation: none !important;
         }
 
         ${replyTarget} :is(mat-icon, svg, button) {
-          background-image: none !important;
-          -webkit-background-clip: border-box !important;
-          background-clip: border-box !important;
           color: var(--ga-text) !important;
           -webkit-text-fill-color: var(--ga-text) !important;
-          animation: none !important;
         }
 
-        ${replyTarget} :not(pre):not(.code-block *):not(code-block *) > code {
-          -webkit-text-fill-color: var(--ga-inline-code-text) !important;
-          color: var(--ga-inline-code-text) !important;
+        @scope (${replyTarget}) to (code-block, .code-block, pre) {
+          :scope code {
+            -webkit-text-fill-color: var(--ga-inline-code-text) !important;
+            color: var(--ga-inline-code-text) !important;
+          }
         }
 
         ${replyTarget} a {
@@ -235,37 +236,18 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   if (streamingEnabled) {
     parts.push(`
       @keyframes ga-streaming-breathe {
-        0%, 100% {
-          opacity: 0.45;
-          background-position: 0% 50%;
-          box-shadow: 0 0 12px -2px var(--ga-border-glow);
-        }
-        50% {
-          opacity: 1;
-          background-position: 100% 50%;
-          box-shadow: 0 0 28px 2px var(--ga-border-glow), 0 0 46px -8px var(--ga-accent);
-        }
-      }
-
-      @keyframes ga-streaming-outline {
-        0%, 100% {
-          outline-color: var(--ga-border-hover);
-        }
-        50% {
-          outline-color: var(--ga-accent);
-        }
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
       }
 
       @keyframes ga-stop-pulse {
         0%, 100% {
           transform: scale(1);
-          outline-color: var(--ga-border-glow);
-          filter: drop-shadow(0 0 6px var(--ga-border-glow));
+          opacity: 0.8;
         }
         50% {
           transform: scale(1.06);
-          outline-color: var(--ga-accent);
-          filter: drop-shadow(0 0 14px var(--ga-border-glow));
+          opacity: 1;
         }
       }
 
@@ -273,7 +255,6 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         position: relative !important;
         outline: 1.5px solid var(--ga-border-glow);
         outline-offset: 2px;
-        animation: ga-streaming-outline 2.2s ease-in-out infinite;
       }
 
       ${streamingTargets.map(selector => `${selector}::before`).join(',\n      ')} {
@@ -283,7 +264,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         padding: 2px;
         border-radius: inherit;
         background: linear-gradient(125deg, var(--ga-accent), var(--ga-accent-secondary), var(--ga-accent));
-        background-size: 220% 220%;
+        box-shadow: 0 0 18px -2px var(--ga-border-glow);
         -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         -webkit-mask-composite: xor;
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -338,14 +319,14 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   }
   if (streamingEnabled) {
     for (const selector of streamingTargets) {
-      animated.push(selector, `${selector}::before`);
+      animated.push(`${selector}::before`);
     }
   }
-  if (!cfg.performanceMode && cfg.rainbowText) animated.push(rainbowTarget);
 
   // Pseudo-elements must stay outside :is(). Both state attributes belong on html.
   const pausedRoot = `html[${POWER_SAVE_ATTR}="true"]`;
   const paused = animated.map((selector) => `${pausedRoot} ${selector}`);
+  paused.push(`${pausedRoot} [${TOC_FLASH_ATTR}="true"]`);
   if (streamingEnabled) {
     animated.push(`html${stopButton}`);
     paused.push(`${pausedRoot}${stopButton}`);

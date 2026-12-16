@@ -9,9 +9,11 @@ const ACTIVE_RESPONSE_SELECTOR =
 const BUTTON_SELECTOR = 'button, [role="button"]';
 const INPUT_SELECTOR = 'input-area-v2, input-area, .bottom-container';
 
-function containsButton(nodes: NodeList): boolean {
+const RESPONSE_SELECTOR = 'model-response, generative-ui-response';
+
+function containsMatch(nodes: NodeList, selector: string): boolean {
   for (const node of nodes) {
-    if (node instanceof Element && (node.matches(BUTTON_SELECTOR) || node.querySelector(BUTTON_SELECTOR))) {
+    if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
       return true;
     }
   }
@@ -143,10 +145,20 @@ export function observeStreamingState(isEnabled: () => boolean): void {
   let syncTimer: number | null = null;
   let lastSyncedAt = 0;
   let hadEnabledOnce = false;
+  let cachedLastResponse: Element | null = null;
+
+  const refreshLastResponse = () => {
+    const responses = document.querySelectorAll(RESPONSE_SELECTOR);
+    cachedLastResponse = responses[responses.length - 1] ?? null;
+    return cachedLastResponse;
+  };
 
   const runSync = () => {
     lastSyncedAt = Date.now();
-    syncStreamingTag(isEnabled(), document, true);
+    const enabled = isEnabled();
+    if (!enabled) cachedLastResponse = null;
+    else if (!cachedLastResponse?.isConnected) refreshLastResponse();
+    syncStreamingTag(enabled, document, true);
   };
 
   const bumpMutationBurst = () => {
@@ -185,7 +197,14 @@ export function observeStreamingState(isEnabled: () => boolean): void {
       hadEnabledOnce = true;
       let sawExternalMutation = false;
       const canDetectBurst = Date.now() - startedAt >= 1200;
-      let lastResponse: Element | null | undefined;
+      // Check the whole batch before an early exit on the first burst.
+      if (cachedLastResponse && mutations.some(m =>
+        m.type === 'childList' &&
+        (containsMatch(m.addedNodes, RESPONSE_SELECTOR) || containsMatch(m.removedNodes, RESPONSE_SELECTOR))
+      )) {
+        cachedLastResponse = null;
+      }
+      let lastResponse = cachedLastResponse;
 
       for (const m of mutations) {
         const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
@@ -195,17 +214,14 @@ export function observeStreamingState(isEnabled: () => boolean): void {
 
         if (targetEl.closest(INPUT_SELECTOR) && !targetEl.closest(BUTTON_SELECTOR)) {
           if (m.attributeName !== 'role' &&
-              !containsButton(m.addedNodes) && !containsButton(m.removedNodes)) continue;
+              !containsMatch(m.addedNodes, BUTTON_SELECTOR) && !containsMatch(m.removedNodes, BUTTON_SELECTOR)) continue;
         }
         sawExternalMutation = true;
         if (!canDetectBurst) break;
         if (m.type !== 'characterData' && !m.addedNodes.length) continue;
         const markdown = targetEl.closest('model-response .markdown, generative-ui-response .markdown');
         if (!markdown) continue;
-        if (lastResponse === undefined) {
-          const responses = document.querySelectorAll('model-response, generative-ui-response');
-          lastResponse = responses[responses.length - 1] ?? null;
-        }
+        if (!lastResponse?.isConnected) lastResponse = refreshLastResponse();
         if (lastResponse?.contains(markdown)) {
           bumpMutationBurst();
           break;

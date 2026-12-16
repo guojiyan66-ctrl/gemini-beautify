@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.10.5
+// @version      1.10.6
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.10.5" : "1.10.5";
+  var APP_VERSION = true ? "1.10.6" : "1.10.6";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -1033,17 +1033,34 @@
     }
     return /* @__PURE__ */ Object.create(null);
   }
+  function jsonStringSize(value) {
+    let size = value.length + 2;
+    const escapes = /["\\\u0000-\u001f\ud800-\udfff]/gu;
+    let match;
+    while (match = escapes.exec(value)) {
+      size += '"\\\b	\n\f\r'.includes(match[0]) ? 1 : 5;
+    }
+    return size;
+  }
   function writeRawStore(store) {
     const entries = Object.entries(store).filter(([, entry]) => entry.turns.length > 0).sort((a, b) => b[1].updatedAt - a[1].updatedAt).slice(0, MAX_CACHED_CONVERSATIONS);
-    const trimmed = {};
+    const trimmed = /* @__PURE__ */ Object.create(null);
+    let used = 2;
     for (const [chatId, entry] of entries) {
-      trimmed[chatId] = entry;
-    }
-    let serialized = JSON.stringify(trimmed);
-    while (serialized.length > MAX_CACHE_SERIALIZED_CHARS && entries.length > 1) {
-      const oldest = entries.pop();
-      if (oldest) delete trimmed[oldest[0]];
-      serialized = JSON.stringify(trimmed);
+      const { turns, updatedAt } = entry;
+      let size = (used > 2 ? 1 : 0) + jsonStringSize(chatId) + ':{"turns":[],"updatedAt":}'.length + String(Number.isFinite(updatedAt) ? updatedAt : null).length;
+      let start = turns.length;
+      while (start > 0) {
+        const turn = turns[start - 1];
+        const cost = (start < turns.length ? 1 : 0) + '{"label":,"fullText":}'.length + jsonStringSize(turn.label) + jsonStringSize(turn.fullText);
+        if (used + size + cost > MAX_CACHE_SERIALIZED_CHARS) break;
+        size += cost;
+        start -= 1;
+      }
+      if (start > 0 && (used > 2 || start === turns.length)) break;
+      trimmed[chatId] = start === 0 ? entry : { turns: turns.slice(start), updatedAt };
+      used += size;
+      if (start > 0) break;
     }
     try {
       if (typeof GM_setValue === "function") {
@@ -1054,7 +1071,7 @@
     }
     try {
       if (typeof localStorage !== "undefined") {
-        localStorage.setItem(TOC_CACHE_STORAGE_KEY, serialized);
+        localStorage.setItem(TOC_CACHE_STORAGE_KEY, JSON.stringify(trimmed));
       }
     } catch {
     }
@@ -2431,9 +2448,10 @@
   var ACTIVE_RESPONSE_SELECTOR = 'model-response [aria-busy="true"], model-response .streaming, model-response.is-streaming, model-response .generating, model-response mat-progress-bar, model-response .avatar_spinner_animation, model-response .avatar-spinner, model-response lottie-animation[playing], generative-ui-response [aria-busy="true"], .response-container [aria-busy="true"]';
   var BUTTON_SELECTOR = 'button, [role="button"]';
   var INPUT_SELECTOR = "input-area-v2, input-area, .bottom-container";
-  function containsButton(nodes) {
+  var RESPONSE_SELECTOR = "model-response, generative-ui-response";
+  function containsMatch(nodes, selector) {
     for (const node of nodes) {
-      if (node instanceof Element && (node.matches(BUTTON_SELECTOR) || node.querySelector(BUTTON_SELECTOR))) {
+      if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
         return true;
       }
     }
@@ -2520,9 +2538,18 @@
     let syncTimer = null;
     let lastSyncedAt = 0;
     let hadEnabledOnce = false;
+    let cachedLastResponse = null;
+    const refreshLastResponse = () => {
+      const responses = document.querySelectorAll(RESPONSE_SELECTOR);
+      cachedLastResponse = responses[responses.length - 1] ?? null;
+      return cachedLastResponse;
+    };
     const runSync = () => {
       lastSyncedAt = Date.now();
-      syncStreamingTag(isEnabled(), document, true);
+      const enabled = isEnabled();
+      if (!enabled) cachedLastResponse = null;
+      else if (!cachedLastResponse?.isConnected) refreshLastResponse();
+      syncStreamingTag(enabled, document, true);
     };
     const bumpMutationBurst = () => {
       mutationBurstUntil = Date.now() + STREAMING_BURST_MS;
@@ -2558,24 +2585,26 @@
         hadEnabledOnce = true;
         let sawExternalMutation = false;
         const canDetectBurst = Date.now() - startedAt >= 1200;
-        let lastResponse;
+        if (cachedLastResponse && mutations.some(
+          (m) => m.type === "childList" && (containsMatch(m.addedNodes, RESPONSE_SELECTOR) || containsMatch(m.removedNodes, RESPONSE_SELECTOR))
+        )) {
+          cachedLastResponse = null;
+        }
+        let lastResponse = cachedLastResponse;
         for (const m of mutations) {
           const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
           if (!targetEl || targetEl.closest(
             `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
           )) continue;
           if (targetEl.closest(INPUT_SELECTOR) && !targetEl.closest(BUTTON_SELECTOR)) {
-            if (m.attributeName !== "role" && !containsButton(m.addedNodes) && !containsButton(m.removedNodes)) continue;
+            if (m.attributeName !== "role" && !containsMatch(m.addedNodes, BUTTON_SELECTOR) && !containsMatch(m.removedNodes, BUTTON_SELECTOR)) continue;
           }
           sawExternalMutation = true;
           if (!canDetectBurst) break;
           if (m.type !== "characterData" && !m.addedNodes.length) continue;
           const markdown = targetEl.closest("model-response .markdown, generative-ui-response .markdown");
           if (!markdown) continue;
-          if (lastResponse === void 0) {
-            const responses = document.querySelectorAll("model-response, generative-ui-response");
-            lastResponse = responses[responses.length - 1] ?? null;
-          }
+          if (!lastResponse?.isConnected) lastResponse = refreshLastResponse();
           if (lastResponse?.contains(markdown)) {
             bumpMutationBurst();
             break;
@@ -2652,8 +2681,6 @@
     const stopButton = `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
     const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
     const streamingTargets = ["model-response", "generative-ui-response", ".response-container"].map((origin) => `${origin}[${STREAMING_ATTR}="true"]`);
-    const excludedRainbowScope = ':not(table *):not(source-footnote *):not(sources-carousel-inline *):not(source-inline-chip *):not(.source-inline-chip-container *):not([class*="source-inline"] *):not([class*="source-footnote"] *):not([class*="source-card"] *):not([class*="citation"] *):not([role="tooltip"] *)';
-    const rainbowTarget = `:is(${streamingTargets.join(", ")}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)${excludedRainbowScope}`;
     if (!cfg.performanceMode && cfg.glowHalo) {
       parts.push(`
       @keyframes ga-halo-breathe {
@@ -2745,27 +2772,41 @@
     if (cfg.rainbowText) {
       const textGradient = "linear-gradient(95deg, #ff8fab 0%, #ffd166 10%, #5eead4 20%, #60a5fa 30%, #c084fc 40%, #ff8fab 50%, #ffd166 60%, #5eead4 70%, #60a5fa 80%, #c084fc 90%, #ff8fab 100%)";
       const replyTarget = ":is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown";
+      const citationRoots = "source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card";
+      const limits = `table, ${citationRoots}, code-block, .code-block, .katex, .math-block, .math-inline, pre`;
+      const blocks = ":is(p, li, h1, h2, h3, h4, blockquote)";
+      const tail = `:scope > :nth-last-child(-n+2)${blocks}, :scope > :nth-last-child(-n+2) ${blocks}`;
       parts.push(`
       /* AI 回复高辨识度彩虹流光文字（排除表格与行内资料引用组件以保持清晰易读） */
       @supports (-webkit-background-clip: text) {
-        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote)${excludedRainbowScope} {
-          background-image: ${textGradient} !important;
-          background-size: 200% 100% !important;
-          -webkit-background-clip: text !important;
-          background-clip: text !important;
-          -webkit-text-fill-color: transparent !important;
-          color: transparent !important;
-          text-shadow: none !important;
+        @scope (${replyTarget}) to (${limits}) {
+          ${blocks} {
+            background-image: ${textGradient} !important;
+            background-size: 200% 100% !important;
+            -webkit-background-clip: text !important;
+            background-clip: text !important;
+            -webkit-text-fill-color: transparent !important;
+            color: transparent !important;
+            text-shadow: none !important;
+          }
+          :is(strong, b, em) {
+            -webkit-text-fill-color: inherit !important;
+          }
         }
 
         ${cfg.performanceMode ? "" : `
-        ${rainbowTarget} {
-          animation: ga-rainbow-flow 6s linear infinite;
-        }`}
-
-        ${replyTarget} :is(strong, b, em) {
-          -webkit-text-fill-color: inherit !important;
+        html[${POWER_SAVE_ATTR}="true"] {
+          --ga-rainbow-state: paused;
         }
+        @scope (:is(${streamingTargets.join(", ")}) .markdown) to (${limits}) {
+          ${tail} {
+            animation: ga-rainbow-flow 6s linear infinite;
+            animation-play-state: var(--ga-rainbow-state, running);
+          }
+          @media (prefers-reduced-motion: reduce) {
+            ${tail} { animation: none !important; }
+          }
+        }`}
 
         ${replyTarget} :is(code-block, .code-block) .code-block-decoration,
         ${replyTarget} :is(code-block, .code-block) .code-block-decoration * {
@@ -2810,35 +2851,25 @@
           animation: none !important;
         }
 
-        ${replyTarget} :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-inline"], [class*="source-footnote"], [class*="source-card"], [class*="citation"], [role="tooltip"]) {
+        ${replyTarget} :is(${citationRoots}) {
           background-image: none !important;
           -webkit-background-clip: border-box !important;
           background-clip: border-box !important;
           color: var(--ga-text) !important;
           -webkit-text-fill-color: var(--ga-text) !important;
-          animation: none !important;
-        }
-
-        ${replyTarget} :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-inline"], [class*="source-footnote"], [class*="source-card"], [class*="citation"], [role="tooltip"]) * {
-          background-image: none !important;
-          -webkit-background-clip: border-box !important;
-          background-clip: border-box !important;
-          -webkit-text-fill-color: currentColor !important;
           animation: none !important;
         }
 
         ${replyTarget} :is(mat-icon, svg, button) {
-          background-image: none !important;
-          -webkit-background-clip: border-box !important;
-          background-clip: border-box !important;
           color: var(--ga-text) !important;
           -webkit-text-fill-color: var(--ga-text) !important;
-          animation: none !important;
         }
 
-        ${replyTarget} :not(pre):not(.code-block *):not(code-block *) > code {
-          -webkit-text-fill-color: var(--ga-inline-code-text) !important;
-          color: var(--ga-inline-code-text) !important;
+        @scope (${replyTarget}) to (code-block, .code-block, pre) {
+          :scope code {
+            -webkit-text-fill-color: var(--ga-inline-code-text) !important;
+            color: var(--ga-inline-code-text) !important;
+          }
         }
 
         ${replyTarget} a {
@@ -2855,37 +2886,18 @@
     if (streamingEnabled) {
       parts.push(`
       @keyframes ga-streaming-breathe {
-        0%, 100% {
-          opacity: 0.45;
-          background-position: 0% 50%;
-          box-shadow: 0 0 12px -2px var(--ga-border-glow);
-        }
-        50% {
-          opacity: 1;
-          background-position: 100% 50%;
-          box-shadow: 0 0 28px 2px var(--ga-border-glow), 0 0 46px -8px var(--ga-accent);
-        }
-      }
-
-      @keyframes ga-streaming-outline {
-        0%, 100% {
-          outline-color: var(--ga-border-hover);
-        }
-        50% {
-          outline-color: var(--ga-accent);
-        }
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
       }
 
       @keyframes ga-stop-pulse {
         0%, 100% {
           transform: scale(1);
-          outline-color: var(--ga-border-glow);
-          filter: drop-shadow(0 0 6px var(--ga-border-glow));
+          opacity: 0.8;
         }
         50% {
           transform: scale(1.06);
-          outline-color: var(--ga-accent);
-          filter: drop-shadow(0 0 14px var(--ga-border-glow));
+          opacity: 1;
         }
       }
 
@@ -2893,7 +2905,6 @@
         position: relative !important;
         outline: 1.5px solid var(--ga-border-glow);
         outline-offset: 2px;
-        animation: ga-streaming-outline 2.2s ease-in-out infinite;
       }
 
       ${streamingTargets.map((selector) => `${selector}::before`).join(",\n      ")} {
@@ -2903,7 +2914,7 @@
         padding: 2px;
         border-radius: inherit;
         background: linear-gradient(125deg, var(--ga-accent), var(--ga-accent-secondary), var(--ga-accent));
-        background-size: 220% 220%;
+        box-shadow: 0 0 18px -2px var(--ga-border-glow);
         -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         -webkit-mask-composite: xor;
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -2956,12 +2967,12 @@
     }
     if (streamingEnabled) {
       for (const selector of streamingTargets) {
-        animated.push(selector, `${selector}::before`);
+        animated.push(`${selector}::before`);
       }
     }
-    if (!cfg.performanceMode && cfg.rainbowText) animated.push(rainbowTarget);
     const pausedRoot = `html[${POWER_SAVE_ATTR}="true"]`;
     const paused = animated.map((selector) => `${pausedRoot} ${selector}`);
+    paused.push(`${pausedRoot} [${TOC_FLASH_ATTR}="true"]`);
     if (streamingEnabled) {
       animated.push(`html${stopButton}`);
       paused.push(`${pausedRoot}${stopButton}`);
@@ -3608,7 +3619,9 @@ ${CINEMA_EXTRA_RULES}`;
     const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)})`;
     const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
     const tableHoverBg = hexToRgba(t.accent, 0.13);
-    const tableOuterGlow = hexToRgba(t.accent, 0.18);
+    const sourceWrappers = ":is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container)";
+    const sourceCards = ":is(inline-source-card, source-card)";
+    const overlaySourceCards = ":is(inline-source-card, source-card, sources-carousel-inline, source-footnote)";
     const sourcePillBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.18)}, ${hexToRgba(t.accentSecondary, 0.14)}), linear-gradient(${hexToRgba(t.bg, 0.72)}, ${hexToRgba(t.bg, 0.72)})`;
     const sourcePillHoverBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.28)}, ${hexToRgba(t.accentSecondary, 0.22)}), linear-gradient(${hexToRgba(t.bg, 0.82)}, ${hexToRgba(t.bg, 0.82)})`;
     const sourcePillBorder = hexToRgba(t.accent, 0.44);
@@ -3909,7 +3922,8 @@ ${CINEMA_EXTRA_RULES}`;
       border-radius: 12px !important;
       overflow: hidden !important;
       margin: 12px 0 !important;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 0 0 1px ${tableOuterGlow}, var(--ga-specular) !important;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18) !important;
+      -webkit-text-fill-color: currentColor !important;
     }
 
     .markdown th,
@@ -3940,11 +3954,11 @@ ${CINEMA_EXTRA_RULES}`;
       border-bottom: none !important;
     }
 
-    .markdown tbody tr:nth-child(even) td {
+    .markdown tbody tr:nth-child(even) {
       background: ${tableStripeBg} !important;
     }
 
-    .markdown tbody tr:hover td {
+    .markdown tbody tr:hover {
       background: ${tableHoverBg} !important;
     }
 
@@ -3984,18 +3998,17 @@ ${CINEMA_EXTRA_RULES}`;
       -webkit-text-fill-color: inherit !important;
     }
 
-    .markdown :is(inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]),
-    .cdk-overlay-container :is(inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]) {
-      background: var(--ga-surface-elevated) !important;
-      border: 1px solid ${sourcePillBorder} !important;
-      border-radius: 14px !important;
-      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
+    .markdown ${sourceWrappers} {
       color: var(--ga-text) !important;
       -webkit-text-fill-color: var(--ga-text) !important;
     }
 
-    .markdown :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-card"], [class*="citation"], [class*="footnote"]) :is(div, span, p, h1, h2, h3, h4):not(button):not(button *):not(a):not(a *),
-    .cdk-overlay-container :is(sources-carousel-inline, source-footnote, inline-source-card, source-card, [class*="source-card"], [class*="citation"], [class*="footnote"]) :is(div, span, p, h1, h2, h3, h4):not(button):not(button *):not(a):not(a *) {
+    .markdown ${sourceCards},
+    .cdk-overlay-container ${overlaySourceCards} {
+      background: var(--ga-surface-elevated) !important;
+      border: 1px solid ${sourcePillBorder} !important;
+      border-radius: 14px !important;
+      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
       color: var(--ga-text) !important;
       -webkit-text-fill-color: var(--ga-text) !important;
     }
@@ -4077,7 +4090,7 @@ ${CINEMA_EXTRA_RULES}`;
     .mdc-menu-surface,
     mdc-dialog-container,
     .mat-mdc-dialog-surface,
-    .cdk-overlay-container :is(sources-carousel-inline, source-footnote, inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]) {
+    .cdk-overlay-container ${overlaySourceCards} {
       background: var(--ga-surface-elevated) !important;
       backdrop-filter: ${popupGlass} !important;
       -webkit-backdrop-filter: ${popupGlass} !important;
@@ -6081,6 +6094,7 @@ ${CINEMA_EXTRA_RULES}`;
   var HISTORY_BUSY_WAIT_MS = 4200;
   var HISTORY_SETTLE_MS = 120;
   var SCROLL_NUDGE_MS = 40;
+  var CACHE_SAVE_MS = 500;
   function extractVisibleQueryText(node) {
     if (node.nodeType === 3) return node.textContent ?? "";
     if (node.nodeType !== 1) return "";
@@ -6117,20 +6131,24 @@ ${CINEMA_EXTRA_RULES}`;
     if (!normalized) return "";
     return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 1)}…` : normalized;
   }
-  function extractConversationOutline(root = typeof document !== "undefined" ? document : null) {
-    if (!root) return [];
+  function readOutline(root, cache) {
     const queryNodes = Array.from(root.querySelectorAll(QUERY_SELECTOR)).filter(
       (node) => !node.parentElement?.closest(QUERY_SELECTOR)
     );
     const turns = [];
     queryNodes.forEach((queryEl, idx) => {
-      const textSource = queryEl.querySelector(".query-text, .user-query-bubble-with-background, p") ?? queryEl;
-      const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? "");
-      const fullText = normalizeFullText(rawText) || `提问 #${idx + 1}`;
-      const label = truncateText(fullText, 30) || `提问 #${idx + 1}`;
+      let parsed = cache?.get(queryEl);
+      if (!parsed) {
+        const textSource = queryEl.querySelector(".query-text, .user-query-bubble-with-background, p") ?? queryEl;
+        const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? "");
+        const fullText2 = normalizeFullText(rawText);
+        parsed = { rawLen: rawText.length, fullText: fullText2, label: truncateText(fullText2, 30) };
+        cache?.set(queryEl, parsed);
+      }
+      const fullText = parsed.fullText || `提问 #${idx + 1}`;
       turns.push({
         index: idx + 1,
-        label,
+        label: parsed.label || fullText,
         fullText,
         target: queryEl
       });
@@ -6163,7 +6181,7 @@ ${CINEMA_EXTRA_RULES}`;
     }
     return null;
   }
-  function affectsOutline(mutation) {
+  function inspectMutation(mutation, cache) {
     const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
     if (!target) return false;
     if (target.closest(
@@ -6171,9 +6189,25 @@ ${CINEMA_EXTRA_RULES}`;
     )) {
       return false;
     }
-    if (target.closest(QUERY_SELECTOR)) return true;
+    let query = target.closest(QUERY_SELECTOR);
+    if (query) {
+      while (query && cache) {
+        cache.delete(query);
+        query = query.parentElement?.closest(QUERY_SELECTOR) ?? null;
+      }
+      return true;
+    }
     if (mutation.type !== "childList") return false;
-    return hasElement(mutation.addedNodes) || hasElement(mutation.removedNodes);
+    if (!cache) return hasElement(mutation.addedNodes) || hasElement(mutation.removedNodes);
+    return containsQuery(mutation.addedNodes) || containsQuery(mutation.removedNodes);
+  }
+  function containsQuery(nodes) {
+    for (const node of nodes) {
+      if (node.nodeType !== 1) continue;
+      const el2 = node;
+      if (el2.matches(QUERY_SELECTOR) || el2.querySelector(QUERY_SELECTOR)) return true;
+    }
+    return false;
   }
   function hasElement(nodes) {
     for (let i = 0; i < nodes.length; i += 1) {
@@ -6533,7 +6567,10 @@ ${CINEMA_EXTRA_RULES}`;
     let chatContextInitialized = false;
     let cachedTurnsForChat = [];
     let lastSavedCacheSig = "";
+    let cacheTimer = null;
+    const queryCache = /* @__PURE__ */ new WeakMap();
     let lastLiveTargets = [];
+    let scrollAncestors = /* @__PURE__ */ new WeakSet();
     let staleNodesFromPrevChat = /* @__PURE__ */ new Set();
     let loadRunId = 0;
     let loadingMode = "idle";
@@ -6601,15 +6638,40 @@ ${CINEMA_EXTRA_RULES}`;
         statusEl.classList.toggle("visible", Boolean(statusMessage));
       }
     }
+    function cacheSignature() {
+      return cachedTurnsForChat.map((t) => `${t.fullText.length}:${t.fullText}`).join("");
+    }
+    function clearCacheTimer() {
+      if (cacheTimer !== null) window.clearTimeout(cacheTimer);
+      cacheTimer = null;
+    }
+    function flushCache() {
+      clearCacheTimer();
+      if (!activeChatId || !cachedTurnsForChat.length) return;
+      const sig = cacheSignature();
+      if (sig === lastSavedCacheSig) return;
+      saveConversationTocCache(activeChatId, cachedTurnsForChat);
+      lastSavedCacheSig = sig;
+    }
+    function queueCacheSave(authoritative) {
+      if (!activeChatId || loadingMode !== "idle") return;
+      if (authoritative) return flushCache();
+      clearCacheTimer();
+      if (cacheSignature() !== lastSavedCacheSig) {
+        cacheTimer = window.setTimeout(flushCache, CACHE_SAVE_MS);
+      }
+    }
     function cancelHistoryLoad(clearStatus = false) {
       loadRunId += 1;
       loadingMode = "idle";
+      flushCache();
       if (clearStatus) setStatus("");
       syncActionControls();
     }
     function syncChatContext() {
       const nextChatId = currentChatId();
       if (chatContextInitialized && nextChatId === activeChatId) return;
+      cancelHistoryLoad(true);
       if (chatContextInitialized && lastLiveTargets.length > 0) {
         staleNodesFromPrevChat = new Set(lastLiveTargets);
       } else {
@@ -6619,9 +6681,8 @@ ${CINEMA_EXTRA_RULES}`;
       activeChatId = nextChatId;
       reachedTopChatId = null;
       lastSignature = "";
-      lastSavedCacheSig = "";
-      cancelHistoryLoad(true);
       cachedTurnsForChat = loadConversationTocCache(activeChatId);
+      lastSavedCacheSig = cacheSignature();
     }
     function syncWrapClasses() {
       if (!wrapEl) return;
@@ -6656,17 +6717,23 @@ ${CINEMA_EXTRA_RULES}`;
       const viewportPivot = (window.innerHeight || 800) * 0.28;
       let bestIdx = -1;
       let bestDist = Infinity;
-      for (let idx = 0; idx < currentTurns.length; idx += 1) {
-        const turn = currentTurns[idx];
-        if (!turn.target || !turn.target.isConnected) continue;
-        const rect = turn.target.getBoundingClientRect();
-        const dist = Math.abs(rect.top - viewportPivot);
-        if (dist < bestDist) {
+      let lo = currentTurns.length - lastLiveTargets.length;
+      let hi = currentTurns.length;
+      while (lo < hi) {
+        let idx = lo + hi >>> 1;
+        while (idx < hi && !currentTurns[idx].target?.isConnected) idx++;
+        if (idx === hi) {
+          hi = lo + hi >>> 1;
+          continue;
+        }
+        const top = currentTurns[idx].target.getBoundingClientRect().top;
+        const dist = Math.abs(top - viewportPivot);
+        if (dist < bestDist || dist === bestDist && idx < bestIdx) {
           bestDist = dist;
           bestIdx = idx;
-        } else if (rect.top > viewportPivot) {
-          break;
         }
+        if (top < viewportPivot) lo = idx + 1;
+        else hi = idx;
       }
       if (bestIdx < 0) return;
       if (!force && bestIdx === activeIndex) {
@@ -6722,6 +6789,7 @@ ${CINEMA_EXTRA_RULES}`;
       lastSignature = "";
       currentTurns = [];
       lastLiveTargets = [];
+      scrollAncestors = /* @__PURE__ */ new WeakSet();
       staleNodesFromPrevChat.clear();
       dotEls = [];
       itemEls = [];
@@ -6762,11 +6830,47 @@ ${CINEMA_EXTRA_RULES}`;
       scroller.scrollTop = 0;
       dispatchScrollEvent(scroller);
     }
+    function waitForHistory(scroller, before, headText, isAborted) {
+      return new Promise((resolve) => {
+        let elapsed = 0;
+        let timer = null;
+        const finish = (grew) => {
+          observer.disconnect();
+          if (timer !== null) window.clearTimeout(timer);
+          resolve(grew);
+        };
+        const check = () => {
+          if (isAborted()) return finish(false);
+          const nodes = scroller.querySelectorAll(QUERY_SELECTOR);
+          if (nodes.length > before.length || nodes.length && (nodes[0] !== before[0] || nodes[0].textContent !== headText)) {
+            return finish(true);
+          }
+          if (elapsed >= HISTORY_BUSY_WAIT_MS || elapsed >= HISTORY_IDLE_WAIT_MS && !hasLoadingIndicator(scroller)) {
+            return finish(false);
+          }
+          if (timer === null) {
+            timer = window.setTimeout(() => {
+              timer = null;
+              elapsed += HISTORY_POLL_MS;
+              check();
+            }, HISTORY_POLL_MS);
+          }
+        };
+        const observer = new MutationObserver((records) => {
+          if (records.some((m) => containsQuery(m.addedNodes) || containsQuery(m.removedNodes) || before[0]?.contains(m.target))) check();
+        });
+        observer.observe(scroller, { childList: true, subtree: true, characterData: true });
+        check();
+      });
+    }
     async function runHistoryLoader(mode, targetInfo) {
       syncChatContext();
       const myRunId = ++loadRunId;
       const myChatId = activeChatId;
       loadingMode = mode;
+      clearCacheTimer();
+      if (mutTimer !== null) window.clearTimeout(mutTimer);
+      mutTimer = null;
       const firstLive = currentTurns.find((t) => t.loaded && t.target)?.target ?? null;
       const scroller = findChatScrollContainer(firstLive, document);
       const savedDistFromBottom = mode === "all" && scroller ? Math.max(
@@ -6782,6 +6886,7 @@ ${CINEMA_EXTRA_RULES}`;
       };
       if (!scroller) {
         loadingMode = "idle";
+        flushCache();
         setStatus("未检测到可滚动的对话区域", 2200);
         syncActionControls();
         return;
@@ -6802,61 +6907,37 @@ ${CINEMA_EXTRA_RULES}`;
         );
         if (liveIdx < 0) return false;
         const targetEl = liveTurns[liveIdx].target;
-        loadingMode = "idle";
-        renderOutline();
         scrollToLiveElement(targetEl);
         setStatus(`已定位到 #${targetInfo.displayNum}`, 2e3);
         syncActionControls();
         return true;
       };
       try {
+        if (mode === "target") {
+          const initial = readOutline(document, queryCache);
+          renderOutline(false, initial);
+          if (isAborted() || tryJumpToTarget(initial)) return;
+        }
         for (let round = 0; round < MAX_LOAD_ROUNDS; round += 1) {
           if (isAborted()) {
             restoreReadingPosition();
             return;
           }
-          const beforeLive = extractConversationOutline(document);
-          if (tryJumpToTarget(beforeLive)) return;
-          const beforeCount = beforeLive.length;
-          const beforeFirstTarget = beforeLive[0]?.target ?? null;
-          const beforeFirstText = beforeLive[0]?.fullText ?? "";
+          const before = scroller.querySelectorAll(QUERY_SELECTOR);
+          const headText = before[0]?.textContent ?? null;
           await nudgeScrollTop(scroller, myRunId);
+          const grew = !isAborted() && await waitForHistory(scroller, before, headText, isAborted);
           if (isAborted()) {
             restoreReadingPosition();
             return;
           }
-          let grew = false;
-          let elapsed = 0;
-          while (elapsed < HISTORY_BUSY_WAIT_MS) {
-            await sleep(HISTORY_POLL_MS);
-            elapsed += HISTORY_POLL_MS;
-            if (isAborted()) {
-              restoreReadingPosition();
-              return;
-            }
-            const afterLive = extractConversationOutline(document);
-            const headChanged = afterLive.length > beforeCount || afterLive.length > 0 && (afterLive[0].target !== beforeFirstTarget || afterLive[0].fullText !== beforeFirstText);
-            if (headChanged) {
-              grew = true;
-              renderOutline();
-              if (tryJumpToTarget(afterLive)) return;
-              if (mode === "all") {
-                setStatus(`正在载入更早历史… 已载入 ${afterLive.length} 条`);
-              }
-              syncActionControls();
-              break;
-            }
-            if (elapsed >= HISTORY_IDLE_WAIT_MS && !hasLoadingIndicator(scroller)) {
-              break;
-            }
-          }
+          const afterLive = readOutline(document, queryCache);
           if (!grew) {
             reachedTopChatId = myChatId;
             loadingMode = "idle";
-            renderOutline(true);
-            const finalLive = extractConversationOutline(document);
+            renderOutline(true, afterLive);
             if (mode === "target") {
-              if (tryJumpToTarget(finalLive)) return;
+              if (tryJumpToTarget(afterLive)) return;
               setStatus("已到达顶部，该条历史可能已被编辑或删除", 3200);
               syncActionControls();
               return;
@@ -6866,11 +6947,13 @@ ${CINEMA_EXTRA_RULES}`;
             syncActionControls();
             return;
           }
+          renderOutline(false, afterLive);
+          if (tryJumpToTarget(afterLive)) return;
+          if (mode === "all") setStatus(`正在载入更早历史… 已载入 ${afterLive.length} 条`);
           await sleep(HISTORY_SETTLE_MS);
         }
         if (!isAborted()) {
           loadingMode = "idle";
-          renderOutline();
           restoreReadingPosition();
           setStatus(`已分批载入 ${currentTurns.length} 条（可再次点击继续）`, 3e3);
           syncActionControls();
@@ -6882,10 +6965,18 @@ ${CINEMA_EXTRA_RULES}`;
           setStatus("载入中断，请稍后重试", 2400);
           syncActionControls();
         }
+      } finally {
+        if (myRunId === loadRunId) {
+          loadingMode = "idle";
+          flushCache();
+          syncActionControls();
+          if (currentChatId() !== myChatId) scheduleRefreshRef?.();
+        }
       }
     }
     function handleLoadButtonClick() {
       if (loadingMode !== "idle") {
+        renderOutline();
         const liveCount = currentTurns.filter((t) => t.loaded).length;
         cancelHistoryLoad(false);
         setStatus(`已停止，当前已载入 ${liveCount} 条`, 2200);
@@ -6910,7 +7001,7 @@ ${CINEMA_EXTRA_RULES}`;
         displayNum
       });
     }
-    function renderOutline(authoritative = false) {
+    function renderOutline(authoritative = false, afterLive) {
       if (!hostEl || !railEl || !popoverEl) return;
       syncChatContext();
       applyAnchorPosition();
@@ -6919,7 +7010,7 @@ ${CINEMA_EXTRA_RULES}`;
         resetOutline();
         return;
       }
-      const liveTurns = extractConversationOutline(document);
+      const liveTurns = afterLive ?? readOutline(document, queryCache);
       if (liveTurns.length === 0) {
         hostEl.style.display = "none";
         resetOutline();
@@ -6931,16 +7022,18 @@ ${CINEMA_EXTRA_RULES}`;
         staleNodesFromPrevChat.clear();
       }
       lastLiveTargets = liveTurns.map((t) => t.target);
+      scrollAncestors = /* @__PURE__ */ new WeakSet();
+      for (const target of lastLiveTargets) {
+        let parent = target.parentElement;
+        while (parent && !scrollAncestors.has(parent)) {
+          scrollAncestors.add(parent);
+          parent = parent.parentElement;
+        }
+      }
       const merged = mergeConversationTurns(cachedTurnsForChat, liveTurns, { authoritative });
       const turns = merged.turns;
       cachedTurnsForChat = merged.cacheTurns;
-      if (activeChatId && merged.cacheTurns.length > 0) {
-        const cacheSig = merged.cacheTurns.map((t) => t.fullText).join("\0");
-        if (cacheSig !== lastSavedCacheSig) {
-          lastSavedCacheSig = cacheSig;
-          saveConversationTocCache(activeChatId, merged.cacheTurns);
-        }
-      }
+      queueCacheSave(authoritative);
       hostEl.style.display = "block";
       const sig = turns.map((t) => `${t.index}:${t.loaded ? 1 : 0}:${t.label}:${t.fullText}`).join("|");
       currentTurns = turns;
@@ -7024,10 +7117,10 @@ ${CINEMA_EXTRA_RULES}`;
     function attachListeners() {
       if (!scheduleRefreshRef) {
         scheduleRefreshRef = () => {
-          if (mutTimer !== null || !deps.isEnabled()) return;
+          if (mutTimer !== null || !deps.isEnabled() || loadingMode !== "idle") return;
           mutTimer = window.setTimeout(() => {
             mutTimer = null;
-            renderOutline();
+            if (loadingMode === "idle") renderOutline();
           }, 520);
         };
       }
@@ -7035,19 +7128,27 @@ ${CINEMA_EXTRA_RULES}`;
         observedBody = document.body;
         const scheduleRefresh = scheduleRefreshRef;
         const observer = new MutationObserver((mutations) => {
-          if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) {
-            scheduleRefresh();
+          let changed = false;
+          for (const mutation of mutations) {
+            if (inspectMutation(mutation, queryCache)) changed = true;
           }
+          if (changed && loadingMode === "idle") scheduleRefresh();
         });
         observer.observe(document.body, { childList: true, characterData: true, subtree: true });
       }
       if (windowListenersAttached) return;
       windowListenersAttached = true;
+      window.addEventListener("pagehide", flushCache);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) flushCache();
+      });
       let scrollTimer = null;
       window.addEventListener(
         "scroll",
-        () => {
+        (event) => {
           if (scrollTimer !== null || !deps.isEnabled()) return;
+          const target = event.target;
+          if (!target || target !== document && target !== window && !scrollAncestors.has(target)) return;
           scrollTimer = window.setTimeout(() => {
             scrollTimer = null;
             updateActiveDot();
