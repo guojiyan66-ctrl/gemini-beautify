@@ -325,6 +325,17 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(buildThemeCss(cfg, url, { externalWallpaperLayer: true }), /data:image/);
   });
 
+  it('excludes tables from rainbow text and applies high-contrast themed table borders across all presets', () => {
+    for (const t of Object.values(THEMES)) {
+      const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: t.id, rainbowText: true });
+      assert.match(css, /:is\(p, li, h1, h2, h3, h4, blockquote\):not\(table \*\)/);
+      assert.ok(css.includes(`border: 1.5px solid ${hexToRgba(t.accent, 0.62)} !important;`));
+      assert.ok(css.includes(`border-bottom: 1px solid ${hexToRgba(t.accent, 0.34)} !important;`));
+      assert.ok(css.includes(`border-bottom: 1.5px solid ${hexToRgba(t.accent, 0.54)} !important;`));
+      assert.ok(css.includes(`background: linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)}) !important;`));
+    }
+  });
+
   it('decouples GPU wallpaper layer and supports performanceMode disabling glass blur and flow animations', () => {
     const wallCss = buildWallpaperCss(
       { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 20 },

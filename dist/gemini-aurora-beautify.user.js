@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.10.3
+// @version      1.10.4
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.10.3" : "1.10.3";
+  var APP_VERSION = true ? "1.10.4" : "1.10.4";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -2652,7 +2652,7 @@
     const stopButton = `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
     const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
     const streamingTargets = ["model-response", "generative-ui-response", ".response-container"].map((origin) => `${origin}[${STREAMING_ATTR}="true"]`);
-    const rainbowTarget = `:is(${streamingTargets.join(", ")}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)`;
+    const rainbowTarget = `:is(${streamingTargets.join(", ")}) .markdown :is(p, li, h1, h2, h3, h4, blockquote):not(table *)`;
     if (!cfg.performanceMode && cfg.glowHalo) {
       parts.push(`
       @keyframes ga-halo-breathe {
@@ -2745,9 +2745,9 @@
       const textGradient = "linear-gradient(95deg, #ff8fab 0%, #ffd166 10%, #5eead4 20%, #60a5fa 30%, #c084fc 40%, #ff8fab 50%, #ffd166 60%, #5eead4 70%, #60a5fa 80%, #c084fc 90%, #ff8fab 100%)";
       const replyTarget = ":is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown";
       parts.push(`
-      /* AI 回复高辨识度彩虹流光文字 */
+      /* AI 回复高辨识度彩虹流光文字（排除表格内部以保持数据易读性） */
       @supports (-webkit-background-clip: text) {
-        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote) {
+        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote):not(table *) {
           background-image: ${textGradient} !important;
           background-size: 200% 100% !important;
           -webkit-background-clip: text !important;
@@ -3583,8 +3583,14 @@ ${CINEMA_EXTRA_RULES}`;
     const bubbleShadow = "0 6px 20px rgba(0, 0, 0, 0.22)";
     const cardShadow = "0 8px 26px rgba(0, 0, 0, 0.18)";
     const quoteWash = "rgba(255, 255, 255, 0.035)";
-    const tableHeaderBg = "rgba(255, 255, 255, 0.045)";
-    const tableHoverBg = "rgba(255, 255, 255, 0.025)";
+    const tableSurfaceBg = hexToRgba(t.bg, 0.42);
+    const tableOuterBorder = hexToRgba(t.accent, 0.62);
+    const tableHeaderBorder = hexToRgba(t.accent, 0.54);
+    const tableCellBorder = hexToRgba(t.accent, 0.34);
+    const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)})`;
+    const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
+    const tableHoverBg = hexToRgba(t.accent, 0.13);
+    const tableOuterGlow = hexToRgba(t.accent, 0.18);
     const scrollThumb = "rgba(150, 165, 190, 0.26)";
     const scrollThumbHover = "rgba(150, 165, 190, 0.48)";
     const docCardRules = buildDocumentCardCss(cardSheen, cardShadow);
@@ -3872,29 +3878,36 @@ ${CINEMA_EXTRA_RULES}`;
       margin: 16px 0 !important;
     }
 
-    /* 表格精修 */
+    /* 表格精修（主题色高辨识度边框与清晰表头层次） */
     .markdown table {
       width: 100% !important;
       border-collapse: separate !important;
       border-spacing: 0 !important;
-      border: 1px solid var(--ga-border) !important;
+      background: ${tableSurfaceBg} !important;
+      border: 1.5px solid ${tableOuterBorder} !important;
       border-radius: 12px !important;
       overflow: hidden !important;
       margin: 12px 0 !important;
-    }
-
-    .markdown th {
-      background: ${tableHeaderBg} !important;
-      color: var(--ga-text) !important;
-      font-weight: 600 !important;
-      text-align: left !important;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 0 0 1px ${tableOuterGlow}, var(--ga-specular) !important;
     }
 
     .markdown th,
     .markdown td {
       padding: 8px 12px !important;
-      border-bottom: 1px solid var(--ga-border) !important;
-      border-right: 1px solid var(--ga-border) !important;
+      border-bottom: 1px solid ${tableCellBorder} !important;
+      border-right: 1px solid ${tableCellBorder} !important;
+    }
+
+    .markdown th {
+      background: ${tableHeaderBg} !important;
+      color: var(--ga-accent) !important;
+      font-weight: 600 !important;
+      text-align: left !important;
+      border-bottom: 1.5px solid ${tableHeaderBorder} !important;
+    }
+
+    .markdown td {
+      color: var(--ga-text) !important;
     }
 
     .markdown th:last-child,
@@ -3904,6 +3917,10 @@ ${CINEMA_EXTRA_RULES}`;
 
     .markdown tr:last-child td {
       border-bottom: none !important;
+    }
+
+    .markdown tbody tr:nth-child(even) td {
+      background: ${tableStripeBg} !important;
     }
 
     .markdown tbody tr:hover td {

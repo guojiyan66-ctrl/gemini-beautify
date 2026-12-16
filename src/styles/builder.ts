@@ -500,8 +500,14 @@ export function buildThemeCss(
   const bubbleShadow = '0 6px 20px rgba(0, 0, 0, 0.22)';
   const cardShadow = '0 8px 26px rgba(0, 0, 0, 0.18)';
   const quoteWash = 'rgba(255, 255, 255, 0.035)';
-  const tableHeaderBg = 'rgba(255, 255, 255, 0.045)';
-  const tableHoverBg = 'rgba(255, 255, 255, 0.025)';
+  const tableSurfaceBg = hexToRgba(t.bg, 0.42);
+  const tableOuterBorder = hexToRgba(t.accent, 0.62);
+  const tableHeaderBorder = hexToRgba(t.accent, 0.54);
+  const tableCellBorder = hexToRgba(t.accent, 0.34);
+  const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)})`;
+  const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
+  const tableHoverBg = hexToRgba(t.accent, 0.13);
+  const tableOuterGlow = hexToRgba(t.accent, 0.18);
   const scrollThumb = 'rgba(150, 165, 190, 0.26)';
   const scrollThumbHover = 'rgba(150, 165, 190, 0.48)';
 
@@ -800,29 +806,36 @@ export function buildThemeCss(
       margin: 16px 0 !important;
     }
 
-    /* 表格精修 */
+    /* 表格精修（主题色高辨识度边框与清晰表头层次） */
     .markdown table {
       width: 100% !important;
       border-collapse: separate !important;
       border-spacing: 0 !important;
-      border: 1px solid var(--ga-border) !important;
+      background: ${tableSurfaceBg} !important;
+      border: 1.5px solid ${tableOuterBorder} !important;
       border-radius: 12px !important;
       overflow: hidden !important;
       margin: 12px 0 !important;
-    }
-
-    .markdown th {
-      background: ${tableHeaderBg} !important;
-      color: var(--ga-text) !important;
-      font-weight: 600 !important;
-      text-align: left !important;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 0 0 1px ${tableOuterGlow}, var(--ga-specular) !important;
     }
 
     .markdown th,
     .markdown td {
       padding: 8px 12px !important;
-      border-bottom: 1px solid var(--ga-border) !important;
-      border-right: 1px solid var(--ga-border) !important;
+      border-bottom: 1px solid ${tableCellBorder} !important;
+      border-right: 1px solid ${tableCellBorder} !important;
+    }
+
+    .markdown th {
+      background: ${tableHeaderBg} !important;
+      color: var(--ga-accent) !important;
+      font-weight: 600 !important;
+      text-align: left !important;
+      border-bottom: 1.5px solid ${tableHeaderBorder} !important;
+    }
+
+    .markdown td {
+      color: var(--ga-text) !important;
     }
 
     .markdown th:last-child,
@@ -832,6 +845,10 @@ export function buildThemeCss(
 
     .markdown tr:last-child td {
       border-bottom: none !important;
+    }
+
+    .markdown tbody tr:nth-child(even) td {
+      background: ${tableStripeBg} !important;
     }
 
     .markdown tbody tr:hover td {

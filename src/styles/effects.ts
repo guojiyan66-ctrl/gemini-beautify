@@ -14,7 +14,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   const streamingTargets = ['model-response', 'generative-ui-response', '.response-container']
     .map(origin => `${origin}[${STREAMING_ATTR}="true"]`);
   const rainbowTarget =
-    `:is(${streamingTargets.join(', ')}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)`;
+    `:is(${streamingTargets.join(', ')}) .markdown :is(p, li, h1, h2, h3, h4, blockquote):not(table *)`;
 
   if (!cfg.performanceMode && cfg.glowHalo) {
     parts.push(`
@@ -119,9 +119,9 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
       ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown';
 
     parts.push(`
-      /* AI 回复高辨识度彩虹流光文字 */
+      /* AI 回复高辨识度彩虹流光文字（排除表格内部以保持数据易读性） */
       @supports (-webkit-background-clip: text) {
-        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote) {
+        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote):not(table *) {
           background-image: ${textGradient} !important;
           background-size: 200% 100% !important;
           -webkit-background-clip: text !important;
