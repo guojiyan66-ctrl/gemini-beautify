@@ -22,3 +22,14 @@ export {
   loadWallpaperLibrary,
   saveWallpaperLibrary,
 } from './config';
+export {
+  MAX_CACHED_CONVERSATIONS,
+  extractConversationId,
+  loadConversationTocCache,
+  mergeConversationTurns,
+  normalizeCachedText,
+  saveConversationTocCache,
+  type CachedTocTurn,
+  type ConversationTocCacheEntry,
+  type MergedTocTurn,
+} from './toc-cache';

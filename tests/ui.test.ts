@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import {
-  BG_LAYER_ID, DEFAULT_CONFIG, GALLERY_STORAGE_KEY, STYLE_ELEMENT_ID, TOC_FLASH_ATTR, TOC_HOST_ID,
-  UI_HOST_ID, WALLPAPER_STORAGE_KEY, WALLPAPER_STYLE_ID,
+  BG_LAYER_ID, DEFAULT_CONFIG, GALLERY_STORAGE_KEY, STYLE_ELEMENT_ID, TOC_CACHE_STORAGE_KEY,
+  TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID, WALLPAPER_STORAGE_KEY, WALLPAPER_STYLE_ID,
 } from '../src/constants';
 import { createWallpaperSpotlightSync, syncBackgroundWallpaperImage } from '../src/core/injector';
-import { createTocController, extractConversationOutline } from '../src/ui/toc';
+import { loadConversationTocCache, saveConversationTocCache } from '../src/storage';
+import { createTocController, extractConversationOutline, findChatScrollContainer } from '../src/ui/toc';
 import { setup, TestElement } from './ui-fixture';
 import { stubGlobal } from './test-globals';
 
@@ -373,4 +374,131 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   win.fire('pointerdown', { target: new TestElement('div') });
   assert.equal(ui.querySelector('.drawer').classList.contains('open'), false);
   assert.equal(ui.querySelector('.gallery-win').classList.contains('open'), false);
+});
+
+it('shows cached historical TOC turns immediately, loads on-demand when clicked, supports load-all, and prevents cross-chat cache leaks', async (t) => {
+  const { body, timers, win, shadow } = setup(t);
+  win.location.href = 'https://gemini.google.com/app/longchat01';
+  win.location.pathname = '/app/longchat01';
+  // Run short loader polling timers immediately while keeping long flash/status timers pending.
+  Object.assign(win, {
+    setTimeout(cb: () => void, ms: number) {
+      if (ms <= 200) {
+        queueMicrotask(cb);
+        return ms;
+      }
+      timers.set(ms, cb);
+      return ms;
+    },
+    clearTimeout(id: number) {
+      timers.delete(id);
+    },
+  });
+
+  const gm = new Map<string, unknown>();
+  stubGlobal(t, 'GM_getValue', (key: string, def: unknown) => (gm.has(key) ? gm.get(key) : def));
+  stubGlobal(t, 'GM_setValue', (key: string, val: unknown) => {
+    gm.set(key, val);
+  });
+
+  // Pre-seed cache with 4 turns (including duplicate "继续") while DOM initially only has turns 3-4.
+  saveConversationTocCache('app:longchat01', [
+    { label: '最初的问题', fullText: '最初的问题' },
+    { label: '继续', fullText: '继续' },
+    { label: '第三轮问题', fullText: '第三轮问题' },
+    { label: '继续', fullText: '继续' },
+  ]);
+
+  const scroller = Object.assign(new TestElement('infinite-scroller'), {
+    className: 'chat-history',
+    scrollTop: 900,
+    scrollHeight: 1600,
+    clientHeight: 600,
+  });
+  const q3 = new TestElement('user-query', '第三轮问题');
+  const q4 = new TestElement('user-query', '继续');
+  scroller.append(q3, q4);
+  body.append(scroller);
+
+  assert.equal(findChatScrollContainer(q3 as unknown as Element, document), scroller as unknown as HTMLElement);
+
+  // Prepare earlier batches that Gemini would prepend when scroller.scrollTop hits 0.
+  const q1 = new TestElement('user-query', '最初的问题');
+  const q2 = new TestElement('user-query', '继续');
+  let loadStage = 0;
+  let scrollEvents = 0;
+  Object.assign(scroller, {
+    dispatchEvent() {
+      scrollEvents += 1;
+      if (scroller.scrollTop === 0) {
+        if (loadStage === 0) {
+          loadStage = 1;
+          q2.parentElement = scroller;
+          scroller.children.unshift(q2);
+          scroller.scrollHeight += 500;
+          scroller.scrollTop = 500;
+        } else if (loadStage === 1) {
+          loadStage = 2;
+          q1.parentElement = scroller;
+          scroller.children.unshift(q1);
+          scroller.scrollHeight += 500;
+          scroller.scrollTop = 500;
+        }
+      }
+      return true;
+    },
+  });
+
+  const toc = createTocController({ isEnabled: () => true, getConfig: () => DEFAULT_CONFIG });
+  toc.mount();
+  const ui = shadow(TOC_HOST_ID);
+  const items = () => ui.querySelectorAll('.toc-item');
+  assert.equal(items().length, 4);
+  assert.equal(items()[0].classList.contains('cached'), true);
+  assert.equal(items()[1].classList.contains('cached'), true);
+  assert.equal(items()[2].classList.contains('cached'), false);
+  assert.equal(items()[3].classList.contains('cached'), false);
+
+  // Hovering a cached item still opens full-text preview with historical badge
+  items()[0].fire('mouseenter');
+  assert.equal(ui.querySelector('.toc-preview-header').textContent, '#01 我的提问 · 历史缓存');
+  assert.equal(ui.querySelector('.toc-preview-body').textContent, '最初的问题');
+
+  // Clicking cached item #2 ("继续", duplicate of #4) loads upward until q2 appears and jumps to q2 (not q4!)
+  items()[1].fire();
+  for (let i = 0; i < 15; i += 1) await setImmediate();
+  assert.ok(scrollEvents > 0);
+  assert.equal(q2.scrolls, 1);
+  assert.equal(q4.scrolls, 0);
+  assert.equal(q2.getAttribute(TOC_FLASH_ATTR), 'true');
+  assert.equal(items()[1].classList.contains('cached'), false);
+  assert.equal(items()[0].classList.contains('cached'), true);
+
+  // Clicking "载入全部" loads remaining history to the top, marks 已到顶, and restores scroll offset from bottom
+  scroller.scrollTop = 800;
+  const distFromBottomBefore = scroller.scrollHeight - scroller.scrollTop;
+  const loadBtn = ui.querySelector('.toc-load-btn');
+  assert.equal(loadBtn.textContent, '载入全部');
+  loadBtn.fire();
+  for (let i = 0; i < 40; i += 1) await setImmediate();
+  assert.equal(items()[0].classList.contains('cached'), false);
+  assert.equal(ui.querySelector('.toc-load-btn').textContent, '已到顶');
+  assert.equal(scroller.scrollHeight - scroller.scrollTop, distFromBottomBefore);
+  assert.equal(loadConversationTocCache('app:longchat01').length, 4);
+  assert.ok(gm.has(TOC_CACHE_STORAGE_KEY));
+
+  // SPA navigation race guard: href switches to chat02 BEFORE Angular removes chat01's DOM nodes
+  win.location.href = 'https://gemini.google.com/app/otherchat02';
+  win.location.pathname = '/app/otherchat02';
+  toc.refresh();
+  assert.deepEqual(loadConversationTocCache('app:otherchat02'), []);
+
+  // Once chat02's real DOM node mounts, chat02 caches only its own turns
+  scroller.children.splice(0, scroller.children.length);
+  const otherQ = new TestElement('user-query', '新会话的提问');
+  scroller.append(otherQ);
+  toc.refresh();
+  assert.deepEqual(loadConversationTocCache('app:otherchat02'), [
+    { label: '新会话的提问', fullText: '新会话的提问' },
+  ]);
 });

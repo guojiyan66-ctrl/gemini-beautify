@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { STREAMING_ATTR } from '../src/constants';
+import { STREAMING_ATTR, TOC_CACHE_STORAGE_KEY } from '../src/constants';
 import {
   BLUR_GRACE_MS,
   IDLE_PAUSE_MS,
@@ -11,7 +11,15 @@ import {
   isStreamingActive,
   syncStreamingTag,
 } from '../src/core';
+import {
+  MAX_CACHED_CONVERSATIONS,
+  extractConversationId,
+  loadConversationTocCache,
+  mergeConversationTurns,
+  saveConversationTocCache,
+} from '../src/storage';
 import { affectsOutline, extractConversationOutline } from '../src/ui/toc';
+import { stubGlobal } from './test-globals';
 
 interface MockElem {
   tagName: string;
@@ -287,5 +295,113 @@ describe('outline mutation filtering', () => {
     for (const key of ['addedNodes', 'removedNodes']) {
       assert.equal(affectsOutline({ ...replacement, [key]: [{ nodeType: 1 }] }), true);
     }
+  });
+});
+
+describe('conversation TOC cache & merging', () => {
+  it('extracts stable conversation IDs for standard, multi-account, and gem URLs while ignoring new chats', () => {
+    assert.equal(
+      extractConversationId('https://gemini.google.com/app/255f82656cb636bd?hl=zh-CN'),
+      'app:255f82656cb636bd'
+    );
+    assert.equal(
+      extractConversationId('https://gemini.google.com/u/2/app/chat_9988'),
+      'app:chat_9988'
+    );
+    assert.equal(
+      extractConversationId('https://gemini.google.com/u/1/gem/verilog-tutor/conv1234'),
+      'gem:verilog-tutor:conv1234'
+    );
+    assert.equal(extractConversationId('https://gemini.google.com/app'), null);
+    assert.equal(extractConversationId('/u/0/app/'), null);
+    assert.equal(extractConversationId(''), null);
+  });
+
+  it('merges cached prefix with partial live tail, handles duplicate prompts, new messages, and authoritative reset', () => {
+    const cached = [
+      { label: '第一题', fullText: '第一题' },
+      { label: '继续', fullText: '继续' },
+      { label: '第二题', fullText: '第二题' },
+      { label: '继续', fullText: '继续' },
+    ];
+
+    // Reopen long chat with only the last turn ("继续") loaded -> aligns to rightmost tail match
+    const reopen = mergeConversationTurns(cached, [
+      { label: '继续', fullText: '继续', target: 'el-4' },
+    ]);
+    assert.equal(reopen.turns.length, 4);
+    assert.deepEqual(
+      reopen.turns.map((t) => [t.index, t.fullText, t.loaded, t.target]),
+      [
+        [1, '第一题', false, null],
+        [2, '继续', false, null],
+        [3, '第二题', false, null],
+        [4, '继续', true, 'el-4'],
+      ]
+    );
+
+    // User sends a new 5th turn while turns 1-2 are still unloaded
+    const appended = mergeConversationTurns(cached, [
+      { label: '第二题', fullText: '第二题', target: 'el-3' },
+      { label: '继续', fullText: '继续', target: 'el-4' },
+      { label: '第三题', fullText: '第三题', target: 'el-5' },
+    ]);
+    assert.equal(appended.turns.length, 5);
+    assert.deepEqual(
+      appended.turns.map((t) => [t.fullText, t.loaded]),
+      [
+        ['第一题', false],
+        ['继续', false],
+        ['第二题', true],
+        ['继续', true],
+        ['第三题', true],
+      ]
+    );
+    assert.equal(appended.cacheTurns.length, 5);
+
+    // Reaching top (authoritative) replaces stale cache entries cleanly
+    const auth = mergeConversationTurns(
+      cached,
+      [
+        { label: '修改后第一题', fullText: '修改后第一题', target: 'el-a' },
+        { label: '继续', fullText: '继续', target: 'el-b' },
+      ],
+      { authoritative: true }
+    );
+    assert.deepEqual(
+      auth.turns.map((t) => [t.fullText, t.loaded]),
+      [
+        ['修改后第一题', true],
+        ['继续', true],
+      ]
+    );
+
+    // Transient empty live DOM must not wipe cached turns
+    const empty = mergeConversationTurns(cached, []);
+    assert.equal(empty.turns.length, 0);
+    assert.equal(empty.cacheTurns.length, 4);
+  });
+
+  it('persists per-conversation cache via GM storage and prunes oldest chats beyond LRU limit', (t) => {
+    const gm = new Map<string, unknown>();
+    stubGlobal(t, 'GM_getValue', (key: string, def: unknown) => (gm.has(key) ? gm.get(key) : def));
+    stubGlobal(t, 'GM_setValue', (key: string, val: unknown) => {
+      gm.set(key, val);
+    });
+
+    for (let i = 0; i < MAX_CACHED_CONVERSATIONS + 5; i += 1) {
+      saveConversationTocCache(
+        `app:chat${String(i).padStart(3, '0')}`,
+        [{ label: `Q${i}`, fullText: `Question ${i}` }],
+        1000 + i
+      );
+    }
+
+    const raw = gm.get(TOC_CACHE_STORAGE_KEY) as Record<string, unknown>;
+    assert.equal(Object.keys(raw).length, MAX_CACHED_CONVERSATIONS);
+    assert.deepEqual(loadConversationTocCache('app:chat000'), []);
+    assert.deepEqual(loadConversationTocCache(`app:chat${String(MAX_CACHED_CONVERSATIONS + 4).padStart(3, '0')}`), [
+      { label: `Q${MAX_CACHED_CONVERSATIONS + 4}`, fullText: `Question ${MAX_CACHED_CONVERSATIONS + 4}` },
+    ]);
   });
 });

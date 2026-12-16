@@ -1,6 +1,6 @@
 import type { BeautifyConfig, FontPreset, FontPresetMeta, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.10.2';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.10.3';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',
@@ -25,6 +25,7 @@ export const ZEN_SCHEMES: ZenSchemeMeta[] = [
 export const CONFIG_STORAGE_KEY = 'gemini_aurora_beautify_config_v1';
 export const WALLPAPER_STORAGE_KEY = 'gemini_aurora_beautify_wallpaper_v1';
 export const GALLERY_STORAGE_KEY = 'gemini_aurora_beautify_gallery_v1';
+export const TOC_CACHE_STORAGE_KEY = 'gemini_aurora_beautify_toc_cache_v1';
 
 export const STYLE_ELEMENT_ID = 'gemini-aurora-beautify-style';
 export const WALLPAPER_STYLE_ID = 'gemini-aurora-beautify-wallpaper';

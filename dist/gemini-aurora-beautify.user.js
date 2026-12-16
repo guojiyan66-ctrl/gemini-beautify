@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.10.2
+// @version      1.10.3
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.10.2" : "1.10.2";
+  var APP_VERSION = true ? "1.10.3" : "1.10.3";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -42,6 +42,7 @@
   var CONFIG_STORAGE_KEY = "gemini_aurora_beautify_config_v1";
   var WALLPAPER_STORAGE_KEY = "gemini_aurora_beautify_wallpaper_v1";
   var GALLERY_STORAGE_KEY = "gemini_aurora_beautify_gallery_v1";
+  var TOC_CACHE_STORAGE_KEY = "gemini_aurora_beautify_toc_cache_v1";
   var STYLE_ELEMENT_ID = "gemini-aurora-beautify-style";
   var WALLPAPER_STYLE_ID = "gemini-aurora-beautify-wallpaper";
   var BG_LAYER_ID = "gemini-aurora-beautify-bg";
@@ -868,6 +869,210 @@
       }
     }
     return lib;
+  }
+
+  // src/storage/toc-cache.ts
+  var MAX_CACHED_CONVERSATIONS = 40;
+  var MAX_CACHED_TURNS_PER_CHAT = 200;
+  var MAX_CACHED_TEXT_LEN = 2400;
+  var MAX_CACHE_SERIALIZED_CHARS = 18e4;
+  var APP_CHAT_RE = /^(?:\/u\/\d+)?\/app\/([a-zA-Z0-9_-]{4,})(?:\/|$)/;
+  var GEM_CHAT_RE = /^(?:\/u\/\d+)?\/gem\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]{4,})(?:\/|$)/;
+  function extractConversationId(hrefOrPath) {
+    if (!hrefOrPath || typeof hrefOrPath !== "string") return null;
+    let pathname = hrefOrPath.trim();
+    if (!pathname) return null;
+    if (/^https?:\/\//i.test(pathname)) {
+      try {
+        pathname = new URL(pathname).pathname;
+      } catch {
+        return null;
+      }
+    } else {
+      pathname = pathname.split(/[?#]/, 1)[0];
+    }
+    const appMatch = pathname.match(APP_CHAT_RE);
+    if (appMatch) return `app:${appMatch[1]}`;
+    const gemMatch = pathname.match(GEM_CHAT_RE);
+    if (gemMatch) return `gem:${gemMatch[1]}:${gemMatch[2]}`;
+    return null;
+  }
+  function normalizeCachedText(text) {
+    const trimmed = text.trim();
+    return trimmed.length > MAX_CACHED_TEXT_LEN ? trimmed.slice(0, MAX_CACHED_TEXT_LEN) : trimmed;
+  }
+  function toCachedTurn(turn) {
+    return {
+      label: turn.label.trim().slice(0, 64),
+      fullText: normalizeCachedText(turn.fullText)
+    };
+  }
+  function trimCachedTurns(turns) {
+    if (turns.length <= MAX_CACHED_TURNS_PER_CHAT) return turns;
+    return turns.slice(turns.length - MAX_CACHED_TURNS_PER_CHAT);
+  }
+  function mergeConversationTurns(cached, live, opts) {
+    if (live.length === 0) {
+      return { turns: [], cacheTurns: cached };
+    }
+    if (opts?.authoritative || cached.length === 0) {
+      const turns2 = live.map((item, idx) => ({
+        index: idx + 1,
+        label: item.label,
+        fullText: item.fullText,
+        target: item.target,
+        loaded: true
+      }));
+      return {
+        turns: turns2,
+        cacheTurns: trimCachedTurns(live.map(toCachedTurn))
+      };
+    }
+    const cachedKeys = cached.map((t) => normalizeCachedText(t.fullText));
+    const liveKeys = live.map((t) => normalizeCachedText(t.fullText));
+    let best = null;
+    for (let pos = 0; pos < cachedKeys.length; pos += 1) {
+      let len = 0;
+      while (pos + len < cachedKeys.length && len < liveKeys.length && cachedKeys[pos + len] === liveKeys[len]) {
+        len += 1;
+      }
+      if (len === 0) continue;
+      const reachesTail = pos + len === cachedKeys.length;
+      if (!reachesTail && len < 2 && len < liveKeys.length) continue;
+      if (!best || len > best.len || len === best.len && reachesTail && !best.reachesTail || len === best.len && reachesTail === best.reachesTail && pos > best.pos) {
+        best = { pos, len, reachesTail };
+      }
+    }
+    if (!best || best.pos === 0) {
+      const turns2 = live.map((item, idx) => ({
+        index: idx + 1,
+        label: item.label,
+        fullText: item.fullText,
+        target: item.target,
+        loaded: true
+      }));
+      return {
+        turns: turns2,
+        cacheTurns: trimCachedTurns(live.map(toCachedTurn))
+      };
+    }
+    const prefix = cached.slice(0, best.pos);
+    const turns = [
+      ...prefix.map((item, idx) => ({
+        index: idx + 1,
+        label: item.label,
+        fullText: item.fullText,
+        target: null,
+        loaded: false
+      })),
+      ...live.map((item, idx) => ({
+        index: prefix.length + idx + 1,
+        label: item.label,
+        fullText: item.fullText,
+        target: item.target,
+        loaded: true
+      }))
+    ];
+    const cacheTurns = trimCachedTurns([
+      ...prefix.map(toCachedTurn),
+      ...live.map(toCachedTurn)
+    ]);
+    return { turns, cacheTurns };
+  }
+  function sanitizeTurnList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item;
+      if (typeof rec.label !== "string" || typeof rec.fullText !== "string") continue;
+      const label = rec.label.trim().slice(0, 64);
+      const fullText = normalizeCachedText(rec.fullText);
+      if (!label || !fullText) continue;
+      out.push({ label, fullText });
+    }
+    return trimCachedTurns(out);
+  }
+  function sanitizeStore(raw) {
+    const store = /* @__PURE__ */ Object.create(null);
+    let parsed = raw;
+    if (typeof raw === "string") {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return store;
+      }
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return store;
+    for (const [chatId, entry] of Object.entries(parsed)) {
+      if (!chatId || !entry || typeof entry !== "object") continue;
+      const rec = entry;
+      const turns = sanitizeTurnList(rec.turns);
+      if (turns.length === 0) continue;
+      const updatedAt = typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt) ? rec.updatedAt : 0;
+      store[chatId] = { turns, updatedAt };
+    }
+    return store;
+  }
+  function readRawStore() {
+    try {
+      if (typeof GM_getValue === "function") {
+        const gmVal = GM_getValue(TOC_CACHE_STORAGE_KEY, null);
+        if (gmVal !== null && gmVal !== void 0) {
+          return sanitizeStore(gmVal);
+        }
+      }
+    } catch {
+    }
+    try {
+      if (typeof localStorage !== "undefined") {
+        const raw = localStorage.getItem(TOC_CACHE_STORAGE_KEY);
+        if (raw) return sanitizeStore(raw);
+      }
+    } catch {
+    }
+    return /* @__PURE__ */ Object.create(null);
+  }
+  function writeRawStore(store) {
+    const entries = Object.entries(store).filter(([, entry]) => entry.turns.length > 0).sort((a, b) => b[1].updatedAt - a[1].updatedAt).slice(0, MAX_CACHED_CONVERSATIONS);
+    const trimmed = {};
+    for (const [chatId, entry] of entries) {
+      trimmed[chatId] = entry;
+    }
+    let serialized = JSON.stringify(trimmed);
+    while (serialized.length > MAX_CACHE_SERIALIZED_CHARS && entries.length > 1) {
+      const oldest = entries.pop();
+      if (oldest) delete trimmed[oldest[0]];
+      serialized = JSON.stringify(trimmed);
+    }
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(TOC_CACHE_STORAGE_KEY, trimmed);
+        return;
+      }
+    } catch {
+    }
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(TOC_CACHE_STORAGE_KEY, serialized);
+      }
+    } catch {
+    }
+  }
+  function loadConversationTocCache(chatId) {
+    if (!chatId) return [];
+    const store = readRawStore();
+    if (!Object.hasOwn(store, chatId)) return [];
+    return store[chatId].turns;
+  }
+  function saveConversationTocCache(chatId, turns, now = Date.now()) {
+    if (!chatId || turns.length === 0) return;
+    const store = readRawStore();
+    store[chatId] = {
+      turns: trimCachedTurns(turns.map(toCachedTurn)),
+      updatedAt: now
+    };
+    writeRawStore(store);
   }
 
   // src/core/injector.ts
@@ -5771,9 +5976,17 @@ ${CINEMA_EXTRA_RULES}`;
 
   // src/ui/toc.ts
   var QUERY_SELECTOR = "user-query, .user-query-container";
+  var SCROLLER_FALLBACK_SELECTOR = 'infinite-scroller.chat-history, [data-test-id="chat-history-container"], .chat-history-scroll-container, infinite-scroller, .chat-history';
+  var LOADING_INDICATOR_SELECTOR = 'mat-progress-spinner, [role="progressbar"], .loading-history, .chat-history-loading';
   var SPEAKER_PREFIX_RE = /^(?:你说|你說|you said)\s+/i;
   var HIDDEN_TEXT_CLASS_RE = /\b(?:cdk-visually-hidden|visually-hidden|sr-only)\b/i;
   var BLOCK_TEXT_TAGS = /* @__PURE__ */ new Set(["P", "DIV", "LI", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6"]);
+  var MAX_LOAD_ROUNDS = 40;
+  var HISTORY_POLL_MS = 140;
+  var HISTORY_IDLE_WAIT_MS = 1800;
+  var HISTORY_BUSY_WAIT_MS = 4200;
+  var HISTORY_SETTLE_MS = 120;
+  var SCROLL_NUDGE_MS = 40;
   function extractVisibleQueryText(node) {
     if (node.nodeType === 3) return node.textContent ?? "";
     if (node.nodeType !== 1) return "";
@@ -5830,6 +6043,32 @@ ${CINEMA_EXTRA_RULES}`;
     });
     return turns;
   }
+  function findChatScrollContainer(anchorEl = null, doc = typeof document !== "undefined" ? document : null) {
+    let cur = anchorEl?.parentElement ?? null;
+    while (cur && (!doc || cur !== doc.body && cur !== doc.documentElement)) {
+      const htmlCur = cur;
+      const scrollHeight = typeof htmlCur.scrollHeight === "number" ? htmlCur.scrollHeight : 0;
+      const clientHeight = typeof htmlCur.clientHeight === "number" ? htmlCur.clientHeight : 0;
+      if (scrollHeight > clientHeight + 2) {
+        if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+          const overflowY = window.getComputedStyle(htmlCur).overflowY || "";
+          if (/auto|scroll|overlay/i.test(overflowY) || typeof htmlCur.matches === "function" && htmlCur.matches(SCROLLER_FALLBACK_SELECTOR)) {
+            return htmlCur;
+          }
+        } else {
+          return htmlCur;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    if (doc) {
+      const known = doc.querySelector(SCROLLER_FALLBACK_SELECTOR);
+      if (known) return known;
+      const fallback = doc.scrollingElement ?? doc.documentElement;
+      if (fallback) return fallback;
+    }
+    return null;
+  }
   function affectsOutline(mutation) {
     const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
     if (!target) return false;
@@ -5847,6 +6086,40 @@ ${CINEMA_EXTRA_RULES}`;
       if (nodes[i].nodeType === 1) return true;
     }
     return false;
+  }
+  function dispatchScrollEvent(scroller) {
+    try {
+      if (typeof Event === "function" && typeof scroller.dispatchEvent === "function") {
+        scroller.dispatchEvent(new Event("scroll"));
+      }
+    } catch {
+    }
+  }
+  function hasLoadingIndicator(scroller) {
+    if (!scroller || typeof scroller.querySelector !== "function") return false;
+    return Boolean(scroller.querySelector(LOADING_INDICATOR_SELECTOR));
+  }
+  function countFromBottomByKey(turns, turnIndex) {
+    const target = turns[turnIndex];
+    if (!target) return null;
+    const key = normalizeCachedText(target.fullText);
+    let rankFromBottom = 0;
+    for (let i = turns.length - 1; i > turnIndex; i -= 1) {
+      if (normalizeCachedText(turns[i].fullText) === key) {
+        rankFromBottom += 1;
+      }
+    }
+    return { key, rankFromBottom };
+  }
+  function findIndexByKeyFromBottom(turns, key, rankFromBottom) {
+    let seen = 0;
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (normalizeCachedText(turns[i].fullText) === key) {
+        if (seen === rankFromBottom) return i;
+        seen += 1;
+      }
+    }
+    return -1;
   }
   function buildTocCss(cfg) {
     const t = getThemePreset(cfg.theme);
@@ -5913,6 +6186,9 @@ ${CINEMA_EXTRA_RULES}`;
       flex-shrink: 0;
       transition: width 0.18s ease, background 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
     }
+    .toc-dot.cached {
+      opacity: 0.42;
+    }
     .toc-dot:hover,
     .toc-dot.active {
       width: 20px;
@@ -5924,9 +6200,8 @@ ${CINEMA_EXTRA_RULES}`;
       position: absolute;
       right: 36px;
       top: 0;
-      width: 256px;
-      max-height: 56vh;
-      overflow-y: auto;
+      width: 268px;
+      max-height: 58vh;
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
@@ -5948,19 +6223,76 @@ ${CINEMA_EXTRA_RULES}`;
     .toc-wrap.pinned .toc-popover {
       display: flex;
     }
-    .toc-popover::-webkit-scrollbar { width: 4px; }
-    .toc-popover::-webkit-scrollbar-track { background: transparent; }
-    .toc-popover::-webkit-scrollbar-thumb {
-      background: rgba(150, 165, 190, 0.28);
-      border-radius: 999px;
-    }
     .toc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       font-size: 11px;
       font-weight: 600;
       color: ${t.textMuted};
-      padding: 2px 6px 6px;
+      padding: 2px 4px 7px;
       border-bottom: 1px solid ${t.border};
       margin-bottom: 2px;
+      flex-shrink: 0;
+    }
+    .toc-header-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .toc-load-btn {
+      border: 1px solid ${t.border};
+      background: rgba(255, 255, 255, 0.06);
+      color: ${t.text};
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .toc-load-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: ${t.borderGlow};
+    }
+    .toc-load-btn.active {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: ${t.borderGlow};
+      color: ${t.accent};
+    }
+    .toc-load-btn.done {
+      color: ${t.textMuted};
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .toc-status {
+      display: none;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: ${t.accent};
+      padding: 5px 8px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid ${t.border};
+      flex-shrink: 0;
+    }
+    .toc-status.visible {
+      display: block;
+    }
+    .toc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .toc-list::-webkit-scrollbar { width: 4px; }
+    .toc-list::-webkit-scrollbar-track { background: transparent; }
+    .toc-list::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
     }
     .toc-item {
       display: flex;
@@ -5976,12 +6308,19 @@ ${CINEMA_EXTRA_RULES}`;
       line-height: 1.35;
       text-align: left;
       cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+    .toc-item.cached {
+      opacity: 0.78;
+      border-style: dashed;
+      border-color: rgba(255, 255, 255, 0.09);
     }
     .toc-item:hover {
+      opacity: 1;
       background: rgba(255, 255, 255, 0.08);
     }
     .toc-item.active {
+      opacity: 1;
       background: rgba(255, 255, 255, 0.09);
       border-color: ${t.borderGlow};
     }
@@ -5993,13 +6332,24 @@ ${CINEMA_EXTRA_RULES}`;
       flex-shrink: 0;
     }
     .toc-text {
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .toc-tag {
+      font-size: 9.5px;
+      line-height: 1.2;
+      padding: 1px 5px;
+      border-radius: 999px;
+      color: ${t.textMuted};
+      background: rgba(255, 255, 255, 0.07);
+      flex-shrink: 0;
+    }
     .toc-preview {
       position: absolute;
-      right: 292px;
+      right: 304px;
       top: 0;
       padding-right: 8px;
       display: none;
@@ -6014,7 +6364,7 @@ ${CINEMA_EXTRA_RULES}`;
       display: block;
     }
     .toc-preview-card {
-      width: min(360px, calc(100vw - 328px));
+      width: min(360px, calc(100vw - 340px));
       min-width: 180px;
       max-height: 56vh;
       overflow-y: auto;
@@ -6063,6 +6413,10 @@ ${CINEMA_EXTRA_RULES}`;
     let wrapEl = null;
     let railEl = null;
     let popoverEl = null;
+    let badgeEl = null;
+    let headerTitleEl = null;
+    let loadBtnEl = null;
+    let statusEl = null;
     let previewEl = null;
     let previewHeaderEl = null;
     let previewBodyEl = null;
@@ -6081,6 +6435,100 @@ ${CINEMA_EXTRA_RULES}`;
     let scheduleRefreshRef = null;
     let pinned = false;
     let lastHref = typeof window !== "undefined" ? window.location.href : "";
+    let activeChatId = null;
+    let chatContextInitialized = false;
+    let cachedTurnsForChat = [];
+    let lastSavedCacheSig = "";
+    let lastLiveTargets = [];
+    let staleNodesFromPrevChat = /* @__PURE__ */ new Set();
+    let loadRunId = 0;
+    let loadingMode = "idle";
+    let reachedTopChatId = null;
+    let statusMessage = "";
+    let statusTimer = null;
+    function currentChatId() {
+      if (typeof window === "undefined") return null;
+      return extractConversationId(window.location.href || window.location.pathname);
+    }
+    function clearStatusTimer() {
+      if (statusTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(statusTimer);
+        statusTimer = null;
+      }
+    }
+    function setStatus(message, autoClearMs = 0) {
+      clearStatusTimer();
+      statusMessage = message;
+      if (statusEl) {
+        statusEl.textContent = message;
+        statusEl.classList.toggle("visible", Boolean(message));
+      }
+      if (message && autoClearMs > 0 && typeof window !== "undefined") {
+        statusTimer = window.setTimeout(() => {
+          statusTimer = null;
+          statusMessage = "";
+          if (statusEl) {
+            statusEl.textContent = "";
+            statusEl.classList.remove("visible");
+          }
+        }, autoClearMs);
+      }
+    }
+    function syncActionControls() {
+      const liveCount = currentTurns.filter((t) => t.loaded).length;
+      if (badgeEl) {
+        badgeEl.textContent = loadingMode === "idle" ? `≡${currentTurns.length}` : `↻${currentTurns.length}`;
+      }
+      if (headerTitleEl) {
+        headerTitleEl.textContent = `对话目录 (${currentTurns.length})`;
+      }
+      if (loadBtnEl) {
+        const isDone = loadingMode === "idle" && reachedTopChatId !== null && reachedTopChatId === activeChatId;
+        if (loadingMode === "all") {
+          loadBtnEl.textContent = `停止 (${liveCount})`;
+          loadBtnEl.title = "点击停止继续向上加载历史对话";
+          loadBtnEl.className = "toc-load-btn active";
+        } else if (loadingMode === "target") {
+          loadBtnEl.textContent = "停止定位";
+          loadBtnEl.title = "点击停止自动向上查找该历史提问";
+          loadBtnEl.className = "toc-load-btn active";
+        } else if (isDone) {
+          loadBtnEl.textContent = "已到顶";
+          loadBtnEl.title = "已加载到对话顶部，点击可再次检查更早历史";
+          loadBtnEl.className = "toc-load-btn done";
+        } else {
+          loadBtnEl.textContent = "载入全部";
+          loadBtnEl.title = "自动向上滚动触发加载本对话的全部更早历史";
+          loadBtnEl.className = "toc-load-btn";
+        }
+      }
+      if (statusEl) {
+        statusEl.textContent = statusMessage;
+        statusEl.classList.toggle("visible", Boolean(statusMessage));
+      }
+    }
+    function cancelHistoryLoad(clearStatus = false) {
+      loadRunId += 1;
+      loadingMode = "idle";
+      if (clearStatus) setStatus("");
+      syncActionControls();
+    }
+    function syncChatContext() {
+      const nextChatId = currentChatId();
+      if (chatContextInitialized && nextChatId === activeChatId) return;
+      if (chatContextInitialized && lastLiveTargets.length > 0) {
+        staleNodesFromPrevChat = new Set(lastLiveTargets);
+      } else {
+        staleNodesFromPrevChat.clear();
+      }
+      chatContextInitialized = true;
+      activeChatId = nextChatId;
+      reachedTopChatId = null;
+      lastSignature = "";
+      lastSavedCacheSig = "";
+      cancelHistoryLoad(true);
+      cachedTurnsForChat = loadConversationTocCache(activeChatId);
+    }
     function syncWrapClasses() {
       if (!wrapEl) return;
       const bottomAnchor = deps.getConfig().fabTopPct < 42;
@@ -6101,14 +6549,22 @@ ${CINEMA_EXTRA_RULES}`;
       }
       syncWrapClasses();
     }
+    function getDotClass(idx, active) {
+      const cached = currentTurns[idx] && !currentTurns[idx].loaded;
+      return `toc-dot${cached ? " cached" : ""}${active ? " active" : ""}`;
+    }
+    function getItemClass(idx, active) {
+      const cached = currentTurns[idx] && !currentTurns[idx].loaded;
+      return `toc-item${cached ? " cached" : ""}${active ? " active" : ""}`;
+    }
     function updateActiveDot(force = false) {
       if (!railEl || !popoverEl || currentTurns.length === 0) return;
       const viewportPivot = (window.innerHeight || 800) * 0.28;
-      let bestIdx = 0;
+      let bestIdx = -1;
       let bestDist = Infinity;
       for (let idx = 0; idx < currentTurns.length; idx += 1) {
         const turn = currentTurns[idx];
-        if (!turn.target.isConnected) continue;
+        if (!turn.target || !turn.target.isConnected) continue;
         const rect = turn.target.getBoundingClientRect();
         const dist = Math.abs(rect.top - viewportPivot);
         if (dist < bestDist) {
@@ -6118,15 +6574,16 @@ ${CINEMA_EXTRA_RULES}`;
           break;
         }
       }
+      if (bestIdx < 0) return;
       if (!force && bestIdx === activeIndex) {
         return;
       }
       const prevIdx = activeIndex;
       activeIndex = bestIdx;
-      if (dotEls[prevIdx]) dotEls[prevIdx].className = "toc-dot";
-      if (itemEls[prevIdx]) itemEls[prevIdx].className = "toc-item";
-      if (dotEls[activeIndex]) dotEls[activeIndex].className = "toc-dot active";
-      if (itemEls[activeIndex]) itemEls[activeIndex].className = "toc-item active";
+      if (dotEls[prevIdx]) dotEls[prevIdx].className = getDotClass(prevIdx, false);
+      if (itemEls[prevIdx]) itemEls[prevIdx].className = getItemClass(prevIdx, false);
+      if (dotEls[activeIndex]) dotEls[activeIndex].className = getDotClass(activeIndex, true);
+      if (itemEls[activeIndex]) itemEls[activeIndex].className = getItemClass(activeIndex, true);
     }
     function clearFlash() {
       if (flashTimer !== null) window.clearTimeout(flashTimer);
@@ -6160,49 +6617,245 @@ ${CINEMA_EXTRA_RULES}`;
       cancelHidePreview();
       previewIndex = turnIndex;
       const numStr = String(turn.index).padStart(2, "0");
-      previewHeaderEl.textContent = `#${numStr} 我的提问`;
+      previewHeaderEl.textContent = turn.loaded ? `#${numStr} 我的提问` : `#${numStr} 我的提问 · 历史缓存`;
       previewBodyEl.textContent = turn.fullText;
       previewEl.classList.add("open");
     }
     function resetOutline() {
+      cancelHistoryLoad(true);
       clearFlash();
       hidePreview(true);
       lastSignature = "";
       currentTurns = [];
+      lastLiveTargets = [];
+      staleNodesFromPrevChat.clear();
       dotEls = [];
       itemEls = [];
+      badgeEl = null;
+      headerTitleEl = null;
+      loadBtnEl = null;
+      statusEl = null;
       activeIndex = -1;
       pinned = false;
       syncWrapClasses();
       if (railEl) railEl.textContent = "";
       if (popoverEl) popoverEl.textContent = "";
     }
-    function scrollToTarget(turnIndex) {
-      const target = currentTurns[turnIndex]?.target;
-      if (!target?.isConnected) return;
+    function scrollToLiveElement(target) {
+      if (!target.isConnected) return;
       clearFlash();
       target.scrollIntoView({ behavior: "smooth", block: "start" });
       target.setAttribute(TOC_FLASH_ATTR, "true");
       lastFlashEl = target;
       flashTimer = window.setTimeout(clearFlash, 1150);
     }
-    function renderOutline() {
+    function sleep(ms) {
+      return new Promise((resolve) => {
+        window.setTimeout(resolve, ms);
+      });
+    }
+    async function nudgeScrollTop(scroller, runId) {
+      const scrollHeight = typeof scroller.scrollHeight === "number" ? scroller.scrollHeight : 0;
+      const clientHeight = typeof scroller.clientHeight === "number" ? scroller.clientHeight : 0;
+      const scrollTop = typeof scroller.scrollTop === "number" ? scroller.scrollTop : 0;
+      const maxScroll = Math.max(0, scrollHeight - clientHeight);
+      if (scrollTop <= 2 && maxScroll > 8) {
+        scroller.scrollTop = Math.min(28, Math.max(4, maxScroll));
+        dispatchScrollEvent(scroller);
+        await sleep(SCROLL_NUDGE_MS);
+        if (runId !== loadRunId) return;
+      }
+      scroller.scrollTop = 0;
+      dispatchScrollEvent(scroller);
+    }
+    async function runHistoryLoader(mode, targetInfo) {
+      syncChatContext();
+      const myRunId = ++loadRunId;
+      const myChatId = activeChatId;
+      loadingMode = mode;
+      const firstLive = currentTurns.find((t) => t.loaded && t.target)?.target ?? null;
+      const scroller = findChatScrollContainer(firstLive, document);
+      const savedDistFromBottom = mode === "all" && scroller ? Math.max(
+        0,
+        (typeof scroller.scrollHeight === "number" ? scroller.scrollHeight : 0) - (typeof scroller.scrollTop === "number" ? scroller.scrollTop : 0)
+      ) : null;
+      const restoreReadingPosition = () => {
+        if (mode !== "all" || !scroller || savedDistFromBottom === null) return;
+        if (loadingMode !== "idle" || currentChatId() !== myChatId) return;
+        const nextHeight = typeof scroller.scrollHeight === "number" ? scroller.scrollHeight : 0;
+        scroller.scrollTop = Math.max(0, nextHeight - savedDistFromBottom);
+        updateActiveDot(true);
+      };
+      if (!scroller) {
+        loadingMode = "idle";
+        setStatus("未检测到可滚动的对话区域", 2200);
+        syncActionControls();
+        return;
+      }
+      if (mode === "all") {
+        setStatus("正在向上滚动载入更早历史…");
+      } else if (targetInfo) {
+        setStatus(`正在向上加载以定位 #${targetInfo.displayNum}…`);
+      }
+      syncActionControls();
+      const isAborted = () => myRunId !== loadRunId || !deps.isEnabled() || !hostEl || currentChatId() !== myChatId;
+      const tryJumpToTarget = (liveTurns) => {
+        if (mode !== "target" || !targetInfo) return false;
+        const liveIdx = findIndexByKeyFromBottom(
+          liveTurns,
+          targetInfo.key,
+          targetInfo.rankFromBottom
+        );
+        if (liveIdx < 0) return false;
+        const targetEl = liveTurns[liveIdx].target;
+        loadingMode = "idle";
+        renderOutline();
+        scrollToLiveElement(targetEl);
+        setStatus(`已定位到 #${targetInfo.displayNum}`, 2e3);
+        syncActionControls();
+        return true;
+      };
+      try {
+        for (let round = 0; round < MAX_LOAD_ROUNDS; round += 1) {
+          if (isAborted()) {
+            restoreReadingPosition();
+            return;
+          }
+          const beforeLive = extractConversationOutline(document);
+          if (tryJumpToTarget(beforeLive)) return;
+          const beforeCount = beforeLive.length;
+          const beforeFirstTarget = beforeLive[0]?.target ?? null;
+          const beforeFirstText = beforeLive[0]?.fullText ?? "";
+          await nudgeScrollTop(scroller, myRunId);
+          if (isAborted()) {
+            restoreReadingPosition();
+            return;
+          }
+          let grew = false;
+          let elapsed = 0;
+          while (elapsed < HISTORY_BUSY_WAIT_MS) {
+            await sleep(HISTORY_POLL_MS);
+            elapsed += HISTORY_POLL_MS;
+            if (isAborted()) {
+              restoreReadingPosition();
+              return;
+            }
+            const afterLive = extractConversationOutline(document);
+            const headChanged = afterLive.length > beforeCount || afterLive.length > 0 && (afterLive[0].target !== beforeFirstTarget || afterLive[0].fullText !== beforeFirstText);
+            if (headChanged) {
+              grew = true;
+              renderOutline();
+              if (tryJumpToTarget(afterLive)) return;
+              if (mode === "all") {
+                setStatus(`正在载入更早历史… 已载入 ${afterLive.length} 条`);
+              }
+              syncActionControls();
+              break;
+            }
+            if (elapsed >= HISTORY_IDLE_WAIT_MS && !hasLoadingIndicator(scroller)) {
+              break;
+            }
+          }
+          if (!grew) {
+            reachedTopChatId = myChatId;
+            loadingMode = "idle";
+            renderOutline(true);
+            const finalLive = extractConversationOutline(document);
+            if (mode === "target") {
+              if (tryJumpToTarget(finalLive)) return;
+              setStatus("已到达顶部，该条历史可能已被编辑或删除", 3200);
+              syncActionControls();
+              return;
+            }
+            restoreReadingPosition();
+            setStatus(`已载入全部 ${currentTurns.length} 条历史`, 2600);
+            syncActionControls();
+            return;
+          }
+          await sleep(HISTORY_SETTLE_MS);
+        }
+        if (!isAborted()) {
+          loadingMode = "idle";
+          renderOutline();
+          restoreReadingPosition();
+          setStatus(`已分批载入 ${currentTurns.length} 条（可再次点击继续）`, 3e3);
+          syncActionControls();
+        }
+      } catch {
+        if (myRunId === loadRunId) {
+          loadingMode = "idle";
+          restoreReadingPosition();
+          setStatus("载入中断，请稍后重试", 2400);
+          syncActionControls();
+        }
+      }
+    }
+    function handleLoadButtonClick() {
+      if (loadingMode !== "idle") {
+        const liveCount = currentTurns.filter((t) => t.loaded).length;
+        cancelHistoryLoad(false);
+        setStatus(`已停止，当前已载入 ${liveCount} 条`, 2200);
+        syncActionControls();
+        return;
+      }
+      void runHistoryLoader("all");
+    }
+    function scrollToTarget(turnIndex) {
+      const turn = currentTurns[turnIndex];
+      if (!turn) return;
+      if (turn.loaded && turn.target?.isConnected) {
+        scrollToLiveElement(turn.target);
+        return;
+      }
+      const matchInfo = countFromBottomByKey(currentTurns, turnIndex);
+      if (!matchInfo) return;
+      const displayNum = String(turn.index).padStart(2, "0");
+      void runHistoryLoader("target", {
+        key: matchInfo.key,
+        rankFromBottom: matchInfo.rankFromBottom,
+        displayNum
+      });
+    }
+    function renderOutline(authoritative = false) {
       if (!hostEl || !railEl || !popoverEl) return;
+      syncChatContext();
       applyAnchorPosition();
-      const turns = deps.isEnabled() ? extractConversationOutline(document) : [];
-      if (turns.length === 0) {
+      if (!deps.isEnabled()) {
         hostEl.style.display = "none";
         resetOutline();
         return;
       }
+      const liveTurns = extractConversationOutline(document);
+      if (liveTurns.length === 0) {
+        hostEl.style.display = "none";
+        resetOutline();
+        return;
+      }
+      if (staleNodesFromPrevChat.size > 0) {
+        const allStale = liveTurns.every((t) => staleNodesFromPrevChat.has(t.target));
+        if (allStale) return;
+        staleNodesFromPrevChat.clear();
+      }
+      lastLiveTargets = liveTurns.map((t) => t.target);
+      const merged = mergeConversationTurns(cachedTurnsForChat, liveTurns, { authoritative });
+      const turns = merged.turns;
+      cachedTurnsForChat = merged.cacheTurns;
+      if (activeChatId && merged.cacheTurns.length > 0) {
+        const cacheSig = merged.cacheTurns.map((t) => t.fullText).join("\0");
+        if (cacheSig !== lastSavedCacheSig) {
+          lastSavedCacheSig = cacheSig;
+          saveConversationTocCache(activeChatId, merged.cacheTurns);
+        }
+      }
       hostEl.style.display = "block";
-      const sig = turns.map((t) => `${t.index}:${t.label}:${t.fullText}`).join("|");
+      const sig = turns.map((t) => `${t.index}:${t.loaded ? 1 : 0}:${t.label}:${t.fullText}`).join("|");
       currentTurns = turns;
       if (previewIndex >= 0) {
         if (currentTurns[previewIndex]) showPreview(previewIndex);
         else hidePreview(true);
       }
       if (sig === lastSignature) {
+        syncActionControls();
         updateActiveDot();
         return;
       }
@@ -6211,47 +6864,67 @@ ${CINEMA_EXTRA_RULES}`;
       itemEls = [];
       railEl.textContent = "";
       popoverEl.textContent = "";
-      railEl.appendChild(
-        el(
-          "button",
-          {
-            class: "toc-badge",
-            title: "悬浮或点击展开对话目录大纲",
-            onClick: () => {
-              pinned = !pinned;
-              syncWrapClasses();
-            }
-          },
-          [`≡${turns.length}`]
-        )
+      badgeEl = el(
+        "button",
+        {
+          class: "toc-badge",
+          title: "悬浮或点击展开对话目录大纲",
+          onClick: () => {
+            pinned = !pinned;
+            syncWrapClasses();
+          }
+        },
+        [`≡${turns.length}`]
       );
-      popoverEl.appendChild(
-        el("div", { class: "toc-header" }, [`对话目录 (${turns.length})`])
+      railEl.appendChild(badgeEl);
+      headerTitleEl = el("span", { class: "toc-header-title" }, [`对话目录 (${turns.length})`]);
+      loadBtnEl = el(
+        "button",
+        {
+          class: "toc-load-btn",
+          onClick: () => handleLoadButtonClick()
+        },
+        ["载入全部"]
+      );
+      statusEl = el("div", { class: "toc-status" });
+      const listEl = el("div", { class: "toc-list" });
+      popoverEl.append(
+        el("div", { class: "toc-header" }, [headerTitleEl, loadBtnEl]),
+        statusEl,
+        listEl
       );
       turns.forEach((turn, idx) => {
         const dot = el("button", {
-          class: `toc-dot${idx === activeIndex ? " active" : ""}`,
-          title: `${turn.index}. ${turn.label}`,
+          class: getDotClass(idx, idx === activeIndex),
+          title: turn.loaded ? `${turn.index}. ${turn.label}` : `${turn.index}. ${turn.label}（历史缓存，点击自动加载并定位）`,
           onClick: () => scrollToTarget(idx)
         });
         dotEls.push(dot);
         railEl?.appendChild(dot);
         const numStr = String(turn.index).padStart(2, "0");
+        const children = [
+          el("span", { class: "toc-num" }, [numStr]),
+          el("span", { class: "toc-text" }, [turn.label])
+        ];
+        if (!turn.loaded) {
+          children.push(el("span", { class: "toc-tag" }, ["历史"]));
+        }
         const itemBtn = el(
           "button",
           {
-            class: `toc-item${idx === activeIndex ? " active" : ""}`,
+            class: getItemClass(idx, idx === activeIndex),
             onClick: () => scrollToTarget(idx),
             onMouseenter: () => showPreview(idx),
             onMouseleave: () => hidePreview(false),
             onFocus: () => showPreview(idx),
             onBlur: () => hidePreview(false)
           },
-          [el("span", { class: "toc-num" }, [numStr]), el("span", { class: "toc-text" }, [turn.label])]
+          children
         );
         itemEls.push(itemBtn);
-        popoverEl?.appendChild(itemBtn);
+        listEl.appendChild(itemBtn);
       });
+      syncActionControls();
       updateActiveDot(true);
     }
     function attachListeners() {
@@ -6268,7 +6941,9 @@ ${CINEMA_EXTRA_RULES}`;
         observedBody = document.body;
         const scheduleRefresh = scheduleRefreshRef;
         const observer = new MutationObserver((mutations) => {
-          if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) scheduleRefresh();
+          if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) {
+            scheduleRefresh();
+          }
         });
         observer.observe(document.body, { childList: true, characterData: true, subtree: true });
       }
@@ -6613,9 +7288,6 @@ ${CINEMA_EXTRA_RULES}`;
     observeStreamingState(shouldTrackStreaming);
     power.start();
     resetAutoSwitchTimer();
-    if (typeof window !== "undefined") {
-      window.addEventListener("pagehide", flushPendingConfigSave);
-    }
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", flushPendingConfigSave);
     }

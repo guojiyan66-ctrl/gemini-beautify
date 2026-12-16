@@ -2,6 +2,7 @@ export { createPanelController, type PanelController, type PanelDependencies } f
 export {
   createTocController,
   extractConversationOutline,
+  findChatScrollContainer,
   type TocController,
   type TocDependencies,
   type TocTurn,

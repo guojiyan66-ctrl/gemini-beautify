@@ -341,9 +341,6 @@ function bootstrap(): void {
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', flushPendingConfigSave);
   }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('pagehide', flushPendingConfigSave);
-  }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {

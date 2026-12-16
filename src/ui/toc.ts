@@ -1,4 +1,13 @@
 import { TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID } from '../constants';
+import {
+  extractConversationId,
+  loadConversationTocCache,
+  mergeConversationTurns,
+  normalizeCachedText,
+  saveConversationTocCache,
+  type CachedTocTurn,
+  type MergedTocTurn,
+} from '../storage/toc-cache';
 import { getThemePreset } from '../themes';
 import type { BeautifyConfig } from '../types';
 import { el, floatingGlass } from './dom';
@@ -22,9 +31,20 @@ export interface TocDependencies {
 }
 
 const QUERY_SELECTOR = 'user-query, .user-query-container';
+const SCROLLER_FALLBACK_SELECTOR =
+  'infinite-scroller.chat-history, [data-test-id="chat-history-container"], .chat-history-scroll-container, infinite-scroller, .chat-history';
+const LOADING_INDICATOR_SELECTOR =
+  'mat-progress-spinner, [role="progressbar"], .loading-history, .chat-history-loading';
 const SPEAKER_PREFIX_RE = /^(?:你说|你說|you said)\s+/i;
 const HIDDEN_TEXT_CLASS_RE = /\b(?:cdk-visually-hidden|visually-hidden|sr-only)\b/i;
 const BLOCK_TEXT_TAGS = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+
+const MAX_LOAD_ROUNDS = 40;
+const HISTORY_POLL_MS = 140;
+const HISTORY_IDLE_WAIT_MS = 1800;
+const HISTORY_BUSY_WAIT_MS = 4200;
+const HISTORY_SETTLE_MS = 120;
+const SCROLL_NUDGE_MS = 40;
 
 function extractVisibleQueryText(node: Node): string {
   if (node.nodeType === 3) return node.textContent ?? '';
@@ -101,10 +121,45 @@ export function extractConversationOutline(
   return turns;
 }
 
+export function findChatScrollContainer(
+  anchorEl: Element | null = null,
+  doc: Document | null = typeof document !== 'undefined' ? document : null
+): HTMLElement | null {
+  let cur: Element | null = anchorEl?.parentElement ?? null;
+  while (cur && (!doc || (cur !== doc.body && cur !== doc.documentElement))) {
+    const htmlCur = cur as HTMLElement;
+    const scrollHeight = typeof htmlCur.scrollHeight === 'number' ? htmlCur.scrollHeight : 0;
+    const clientHeight = typeof htmlCur.clientHeight === 'number' ? htmlCur.clientHeight : 0;
+    if (scrollHeight > clientHeight + 2) {
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        const overflowY = window.getComputedStyle(htmlCur).overflowY || '';
+        if (
+          /auto|scroll|overlay/i.test(overflowY) ||
+          (typeof htmlCur.matches === 'function' && htmlCur.matches(SCROLLER_FALLBACK_SELECTOR))
+        ) {
+          return htmlCur;
+        }
+      } else {
+        return htmlCur;
+      }
+    }
+    cur = cur.parentElement;
+  }
+
+  if (doc) {
+    const known = doc.querySelector(SCROLLER_FALLBACK_SELECTOR);
+    if (known) return known as HTMLElement;
+    const fallback = (doc.scrollingElement ?? doc.documentElement) as HTMLElement | null;
+    if (fallback) return fallback;
+  }
+  return null;
+}
+
 export function affectsOutline(mutation: MutationRecord): boolean {
-  const target = mutation.target.nodeType === 1
-    ? mutation.target as Element
-    : mutation.target.parentElement;
+  const target =
+    mutation.target.nodeType === 1
+      ? (mutation.target as Element)
+      : mutation.target.parentElement;
   if (!target) return false;
   if (
     target.closest(
@@ -123,6 +178,52 @@ function hasElement(nodes: NodeList): boolean {
     if (nodes[i].nodeType === 1) return true;
   }
   return false;
+}
+
+function dispatchScrollEvent(scroller: HTMLElement): void {
+  try {
+    if (typeof Event === 'function' && typeof scroller.dispatchEvent === 'function') {
+      scroller.dispatchEvent(new Event('scroll'));
+    }
+  } catch {
+    // ignore synthetic scroll event failures in restricted environments
+  }
+}
+
+function hasLoadingIndicator(scroller: HTMLElement | null): boolean {
+  if (!scroller || typeof scroller.querySelector !== 'function') return false;
+  return Boolean(scroller.querySelector(LOADING_INDICATOR_SELECTOR));
+}
+
+function countFromBottomByKey(
+  turns: Array<{ fullText: string }>,
+  turnIndex: number
+): { key: string; rankFromBottom: number } | null {
+  const target = turns[turnIndex];
+  if (!target) return null;
+  const key = normalizeCachedText(target.fullText);
+  let rankFromBottom = 0;
+  for (let i = turns.length - 1; i > turnIndex; i -= 1) {
+    if (normalizeCachedText(turns[i].fullText) === key) {
+      rankFromBottom += 1;
+    }
+  }
+  return { key, rankFromBottom };
+}
+
+function findIndexByKeyFromBottom(
+  turns: Array<{ fullText: string }>,
+  key: string,
+  rankFromBottom: number
+): number {
+  let seen = 0;
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (normalizeCachedText(turns[i].fullText) === key) {
+      if (seen === rankFromBottom) return i;
+      seen += 1;
+    }
+  }
+  return -1;
 }
 
 function buildTocCss(cfg: BeautifyConfig): string {
@@ -190,6 +291,9 @@ function buildTocCss(cfg: BeautifyConfig): string {
       flex-shrink: 0;
       transition: width 0.18s ease, background 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
     }
+    .toc-dot.cached {
+      opacity: 0.42;
+    }
     .toc-dot:hover,
     .toc-dot.active {
       width: 20px;
@@ -201,9 +305,8 @@ function buildTocCss(cfg: BeautifyConfig): string {
       position: absolute;
       right: 36px;
       top: 0;
-      width: 256px;
-      max-height: 56vh;
-      overflow-y: auto;
+      width: 268px;
+      max-height: 58vh;
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
@@ -225,19 +328,76 @@ function buildTocCss(cfg: BeautifyConfig): string {
     .toc-wrap.pinned .toc-popover {
       display: flex;
     }
-    .toc-popover::-webkit-scrollbar { width: 4px; }
-    .toc-popover::-webkit-scrollbar-track { background: transparent; }
-    .toc-popover::-webkit-scrollbar-thumb {
-      background: rgba(150, 165, 190, 0.28);
-      border-radius: 999px;
-    }
     .toc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       font-size: 11px;
       font-weight: 600;
       color: ${t.textMuted};
-      padding: 2px 6px 6px;
+      padding: 2px 4px 7px;
       border-bottom: 1px solid ${t.border};
       margin-bottom: 2px;
+      flex-shrink: 0;
+    }
+    .toc-header-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .toc-load-btn {
+      border: 1px solid ${t.border};
+      background: rgba(255, 255, 255, 0.06);
+      color: ${t.text};
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .toc-load-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: ${t.borderGlow};
+    }
+    .toc-load-btn.active {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: ${t.borderGlow};
+      color: ${t.accent};
+    }
+    .toc-load-btn.done {
+      color: ${t.textMuted};
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .toc-status {
+      display: none;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: ${t.accent};
+      padding: 5px 8px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid ${t.border};
+      flex-shrink: 0;
+    }
+    .toc-status.visible {
+      display: block;
+    }
+    .toc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .toc-list::-webkit-scrollbar { width: 4px; }
+    .toc-list::-webkit-scrollbar-track { background: transparent; }
+    .toc-list::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
     }
     .toc-item {
       display: flex;
@@ -253,12 +413,19 @@ function buildTocCss(cfg: BeautifyConfig): string {
       line-height: 1.35;
       text-align: left;
       cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+    .toc-item.cached {
+      opacity: 0.78;
+      border-style: dashed;
+      border-color: rgba(255, 255, 255, 0.09);
     }
     .toc-item:hover {
+      opacity: 1;
       background: rgba(255, 255, 255, 0.08);
     }
     .toc-item.active {
+      opacity: 1;
       background: rgba(255, 255, 255, 0.09);
       border-color: ${t.borderGlow};
     }
@@ -270,13 +437,24 @@ function buildTocCss(cfg: BeautifyConfig): string {
       flex-shrink: 0;
     }
     .toc-text {
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .toc-tag {
+      font-size: 9.5px;
+      line-height: 1.2;
+      padding: 1px 5px;
+      border-radius: 999px;
+      color: ${t.textMuted};
+      background: rgba(255, 255, 255, 0.07);
+      flex-shrink: 0;
+    }
     .toc-preview {
       position: absolute;
-      right: 292px;
+      right: 304px;
       top: 0;
       padding-right: 8px;
       display: none;
@@ -291,7 +469,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       display: block;
     }
     .toc-preview-card {
-      width: min(360px, calc(100vw - 328px));
+      width: min(360px, calc(100vw - 340px));
       min-width: 180px;
       max-height: 56vh;
       overflow-y: auto;
@@ -341,12 +519,16 @@ export function createTocController(deps: TocDependencies): TocController {
   let wrapEl: HTMLDivElement | null = null;
   let railEl: HTMLDivElement | null = null;
   let popoverEl: HTMLDivElement | null = null;
+  let badgeEl: HTMLButtonElement | null = null;
+  let headerTitleEl: HTMLSpanElement | null = null;
+  let loadBtnEl: HTMLButtonElement | null = null;
+  let statusEl: HTMLDivElement | null = null;
   let previewEl: HTMLDivElement | null = null;
   let previewHeaderEl: HTMLDivElement | null = null;
   let previewBodyEl: HTMLDivElement | null = null;
   let hidePreviewTimer: number | null = null;
   let previewIndex = -1;
-  let currentTurns: TocTurn[] = [];
+  let currentTurns: MergedTocTurn<Element>[] = [];
   let dotEls: HTMLButtonElement[] = [];
   let itemEls: HTMLButtonElement[] = [];
   let lastSignature = '';
@@ -359,6 +541,111 @@ export function createTocController(deps: TocDependencies): TocController {
   let scheduleRefreshRef: (() => void) | null = null;
   let pinned = false;
   let lastHref = typeof window !== 'undefined' ? window.location.href : '';
+
+  let activeChatId: string | null = null;
+  let chatContextInitialized = false;
+  let cachedTurnsForChat: CachedTocTurn[] = [];
+  let lastSavedCacheSig = '';
+  let lastLiveTargets: Element[] = [];
+  let staleNodesFromPrevChat = new Set<Element>();
+
+  let loadRunId = 0;
+  let loadingMode: 'idle' | 'all' | 'target' = 'idle';
+  let reachedTopChatId: string | null = null;
+  let statusMessage = '';
+  let statusTimer: number | null = null;
+
+  function currentChatId(): string | null {
+    if (typeof window === 'undefined') return null;
+    return extractConversationId(window.location.href || window.location.pathname);
+  }
+
+  function clearStatusTimer(): void {
+    if (statusTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+  }
+
+  function setStatus(message: string, autoClearMs = 0): void {
+    clearStatusTimer();
+    statusMessage = message;
+    if (statusEl) {
+      statusEl.textContent = message;
+      statusEl.classList.toggle('visible', Boolean(message));
+    }
+    if (message && autoClearMs > 0 && typeof window !== 'undefined') {
+      statusTimer = window.setTimeout(() => {
+        statusTimer = null;
+        statusMessage = '';
+        if (statusEl) {
+          statusEl.textContent = '';
+          statusEl.classList.remove('visible');
+        }
+      }, autoClearMs);
+    }
+  }
+
+  function syncActionControls(): void {
+    const liveCount = currentTurns.filter((t) => t.loaded).length;
+    if (badgeEl) {
+      badgeEl.textContent = loadingMode === 'idle' ? `≡${currentTurns.length}` : `↻${currentTurns.length}`;
+    }
+    if (headerTitleEl) {
+      headerTitleEl.textContent = `对话目录 (${currentTurns.length})`;
+    }
+    if (loadBtnEl) {
+      const isDone =
+        loadingMode === 'idle' &&
+        reachedTopChatId !== null &&
+        reachedTopChatId === activeChatId;
+      if (loadingMode === 'all') {
+        loadBtnEl.textContent = `停止 (${liveCount})`;
+        loadBtnEl.title = '点击停止继续向上加载历史对话';
+        loadBtnEl.className = 'toc-load-btn active';
+      } else if (loadingMode === 'target') {
+        loadBtnEl.textContent = '停止定位';
+        loadBtnEl.title = '点击停止自动向上查找该历史提问';
+        loadBtnEl.className = 'toc-load-btn active';
+      } else if (isDone) {
+        loadBtnEl.textContent = '已到顶';
+        loadBtnEl.title = '已加载到对话顶部，点击可再次检查更早历史';
+        loadBtnEl.className = 'toc-load-btn done';
+      } else {
+        loadBtnEl.textContent = '载入全部';
+        loadBtnEl.title = '自动向上滚动触发加载本对话的全部更早历史';
+        loadBtnEl.className = 'toc-load-btn';
+      }
+    }
+    if (statusEl) {
+      statusEl.textContent = statusMessage;
+      statusEl.classList.toggle('visible', Boolean(statusMessage));
+    }
+  }
+
+  function cancelHistoryLoad(clearStatus = false): void {
+    loadRunId += 1;
+    loadingMode = 'idle';
+    if (clearStatus) setStatus('');
+    syncActionControls();
+  }
+
+  function syncChatContext(): void {
+    const nextChatId = currentChatId();
+    if (chatContextInitialized && nextChatId === activeChatId) return;
+    if (chatContextInitialized && lastLiveTargets.length > 0) {
+      staleNodesFromPrevChat = new Set(lastLiveTargets);
+    } else {
+      staleNodesFromPrevChat.clear();
+    }
+    chatContextInitialized = true;
+    activeChatId = nextChatId;
+    reachedTopChatId = null;
+    lastSignature = '';
+    lastSavedCacheSig = '';
+    cancelHistoryLoad(true);
+    cachedTurnsForChat = loadConversationTocCache(activeChatId);
+  }
 
   function syncWrapClasses(): void {
     if (!wrapEl) return;
@@ -382,15 +669,25 @@ export function createTocController(deps: TocDependencies): TocController {
     syncWrapClasses();
   }
 
+  function getDotClass(idx: number, active: boolean): string {
+    const cached = currentTurns[idx] && !currentTurns[idx].loaded;
+    return `toc-dot${cached ? ' cached' : ''}${active ? ' active' : ''}`;
+  }
+
+  function getItemClass(idx: number, active: boolean): string {
+    const cached = currentTurns[idx] && !currentTurns[idx].loaded;
+    return `toc-item${cached ? ' cached' : ''}${active ? ' active' : ''}`;
+  }
+
   function updateActiveDot(force = false): void {
     if (!railEl || !popoverEl || currentTurns.length === 0) return;
     const viewportPivot = (window.innerHeight || 800) * 0.28;
-    let bestIdx = 0;
+    let bestIdx = -1;
     let bestDist = Infinity;
 
     for (let idx = 0; idx < currentTurns.length; idx += 1) {
       const turn = currentTurns[idx];
-      if (!turn.target.isConnected) continue;
+      if (!turn.target || !turn.target.isConnected) continue;
       const rect = turn.target.getBoundingClientRect();
       const dist = Math.abs(rect.top - viewportPivot);
       if (dist < bestDist) {
@@ -401,16 +698,17 @@ export function createTocController(deps: TocDependencies): TocController {
       }
     }
 
+    if (bestIdx < 0) return;
     if (!force && bestIdx === activeIndex) {
       return;
     }
 
     const prevIdx = activeIndex;
     activeIndex = bestIdx;
-    if (dotEls[prevIdx]) dotEls[prevIdx].className = 'toc-dot';
-    if (itemEls[prevIdx]) itemEls[prevIdx].className = 'toc-item';
-    if (dotEls[activeIndex]) dotEls[activeIndex].className = 'toc-dot active';
-    if (itemEls[activeIndex]) itemEls[activeIndex].className = 'toc-item active';
+    if (dotEls[prevIdx]) dotEls[prevIdx].className = getDotClass(prevIdx, false);
+    if (itemEls[prevIdx]) itemEls[prevIdx].className = getItemClass(prevIdx, false);
+    if (dotEls[activeIndex]) dotEls[activeIndex].className = getDotClass(activeIndex, true);
+    if (itemEls[activeIndex]) itemEls[activeIndex].className = getItemClass(activeIndex, true);
   }
 
   function clearFlash(): void {
@@ -448,18 +746,27 @@ export function createTocController(deps: TocDependencies): TocController {
     cancelHidePreview();
     previewIndex = turnIndex;
     const numStr = String(turn.index).padStart(2, '0');
-    previewHeaderEl.textContent = `#${numStr} 我的提问`;
+    previewHeaderEl.textContent = turn.loaded
+      ? `#${numStr} 我的提问`
+      : `#${numStr} 我的提问 · 历史缓存`;
     previewBodyEl.textContent = turn.fullText;
     previewEl.classList.add('open');
   }
 
   function resetOutline(): void {
+    cancelHistoryLoad(true);
     clearFlash();
     hidePreview(true);
     lastSignature = '';
     currentTurns = [];
+    lastLiveTargets = [];
+    staleNodesFromPrevChat.clear();
     dotEls = [];
     itemEls = [];
+    badgeEl = null;
+    headerTitleEl = null;
+    loadBtnEl = null;
+    statusEl = null;
     activeIndex = -1;
     pinned = false;
     syncWrapClasses();
@@ -467,9 +774,8 @@ export function createTocController(deps: TocDependencies): TocController {
     if (popoverEl) popoverEl.textContent = '';
   }
 
-  function scrollToTarget(turnIndex: number): void {
-    const target = currentTurns[turnIndex]?.target;
-    if (!target?.isConnected) return;
+  function scrollToLiveElement(target: Element): void {
+    if (!target.isConnected) return;
     clearFlash();
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     target.setAttribute(TOC_FLASH_ATTR, 'true');
@@ -477,25 +783,259 @@ export function createTocController(deps: TocDependencies): TocController {
     flashTimer = window.setTimeout(clearFlash, 1150);
   }
 
-  function renderOutline(): void {
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      window.setTimeout(resolve, ms);
+    });
+  }
+
+  async function nudgeScrollTop(scroller: HTMLElement, runId: number): Promise<void> {
+    const scrollHeight = typeof scroller.scrollHeight === 'number' ? scroller.scrollHeight : 0;
+    const clientHeight = typeof scroller.clientHeight === 'number' ? scroller.clientHeight : 0;
+    const scrollTop = typeof scroller.scrollTop === 'number' ? scroller.scrollTop : 0;
+    const maxScroll = Math.max(0, scrollHeight - clientHeight);
+    if (scrollTop <= 2 && maxScroll > 8) {
+      scroller.scrollTop = Math.min(28, Math.max(4, maxScroll));
+      dispatchScrollEvent(scroller);
+      await sleep(SCROLL_NUDGE_MS);
+      if (runId !== loadRunId) return;
+    }
+    scroller.scrollTop = 0;
+    dispatchScrollEvent(scroller);
+  }
+
+  async function runHistoryLoader(
+    mode: 'all' | 'target',
+    targetInfo?: { key: string; rankFromBottom: number; displayNum: string }
+  ): Promise<void> {
+    syncChatContext();
+    const myRunId = ++loadRunId;
+    const myChatId = activeChatId;
+    loadingMode = mode;
+
+    const firstLive = currentTurns.find((t) => t.loaded && t.target)?.target ?? null;
+    const scroller = findChatScrollContainer(firstLive, document);
+    const savedDistFromBottom =
+      mode === 'all' && scroller
+        ? Math.max(
+            0,
+            (typeof scroller.scrollHeight === 'number' ? scroller.scrollHeight : 0) -
+              (typeof scroller.scrollTop === 'number' ? scroller.scrollTop : 0)
+          )
+        : null;
+
+    const restoreReadingPosition = (): void => {
+      if (mode !== 'all' || !scroller || savedDistFromBottom === null) return;
+      if (loadingMode !== 'idle' || currentChatId() !== myChatId) return;
+      const nextHeight = typeof scroller.scrollHeight === 'number' ? scroller.scrollHeight : 0;
+      scroller.scrollTop = Math.max(0, nextHeight - savedDistFromBottom);
+      updateActiveDot(true);
+    };
+
+    if (!scroller) {
+      loadingMode = 'idle';
+      setStatus('未检测到可滚动的对话区域', 2200);
+      syncActionControls();
+      return;
+    }
+
+    if (mode === 'all') {
+      setStatus('正在向上滚动载入更早历史…');
+    } else if (targetInfo) {
+      setStatus(`正在向上加载以定位 #${targetInfo.displayNum}…`);
+    }
+    syncActionControls();
+
+    const isAborted = (): boolean =>
+      myRunId !== loadRunId || !deps.isEnabled() || !hostEl || currentChatId() !== myChatId;
+
+    const tryJumpToTarget = (liveTurns: TocTurn[]): boolean => {
+      if (mode !== 'target' || !targetInfo) return false;
+      const liveIdx = findIndexByKeyFromBottom(
+        liveTurns,
+        targetInfo.key,
+        targetInfo.rankFromBottom
+      );
+      if (liveIdx < 0) return false;
+      const targetEl = liveTurns[liveIdx].target;
+      loadingMode = 'idle';
+      renderOutline();
+      scrollToLiveElement(targetEl);
+      setStatus(`已定位到 #${targetInfo.displayNum}`, 2000);
+      syncActionControls();
+      return true;
+    };
+
+    try {
+      for (let round = 0; round < MAX_LOAD_ROUNDS; round += 1) {
+        if (isAborted()) {
+          restoreReadingPosition();
+          return;
+        }
+
+        const beforeLive = extractConversationOutline(document);
+        if (tryJumpToTarget(beforeLive)) return;
+
+        const beforeCount = beforeLive.length;
+        const beforeFirstTarget = beforeLive[0]?.target ?? null;
+        const beforeFirstText = beforeLive[0]?.fullText ?? '';
+
+        await nudgeScrollTop(scroller, myRunId);
+        if (isAborted()) {
+          restoreReadingPosition();
+          return;
+        }
+
+        let grew = false;
+        let elapsed = 0;
+        while (elapsed < HISTORY_BUSY_WAIT_MS) {
+          await sleep(HISTORY_POLL_MS);
+          elapsed += HISTORY_POLL_MS;
+          if (isAborted()) {
+            restoreReadingPosition();
+            return;
+          }
+
+          const afterLive = extractConversationOutline(document);
+          const headChanged =
+            afterLive.length > beforeCount ||
+            (afterLive.length > 0 &&
+              (afterLive[0].target !== beforeFirstTarget ||
+                afterLive[0].fullText !== beforeFirstText));
+
+          if (headChanged) {
+            grew = true;
+            renderOutline();
+            if (tryJumpToTarget(afterLive)) return;
+            if (mode === 'all') {
+              setStatus(`正在载入更早历史… 已载入 ${afterLive.length} 条`);
+            }
+            syncActionControls();
+            break;
+          }
+
+          if (elapsed >= HISTORY_IDLE_WAIT_MS && !hasLoadingIndicator(scroller)) {
+            break;
+          }
+        }
+
+        if (!grew) {
+          reachedTopChatId = myChatId;
+          loadingMode = 'idle';
+          renderOutline(true);
+          const finalLive = extractConversationOutline(document);
+          if (mode === 'target') {
+            if (tryJumpToTarget(finalLive)) return;
+            setStatus('已到达顶部，该条历史可能已被编辑或删除', 3200);
+            syncActionControls();
+            return;
+          }
+          restoreReadingPosition();
+          setStatus(`已载入全部 ${currentTurns.length} 条历史`, 2600);
+          syncActionControls();
+          return;
+        }
+
+        await sleep(HISTORY_SETTLE_MS);
+      }
+
+      if (!isAborted()) {
+        loadingMode = 'idle';
+        renderOutline();
+        restoreReadingPosition();
+        setStatus(`已分批载入 ${currentTurns.length} 条（可再次点击继续）`, 3000);
+        syncActionControls();
+      }
+    } catch {
+      if (myRunId === loadRunId) {
+        loadingMode = 'idle';
+        restoreReadingPosition();
+        setStatus('载入中断，请稍后重试', 2400);
+        syncActionControls();
+      }
+    }
+  }
+
+  function handleLoadButtonClick(): void {
+    if (loadingMode !== 'idle') {
+      const liveCount = currentTurns.filter((t) => t.loaded).length;
+      cancelHistoryLoad(false);
+      setStatus(`已停止，当前已载入 ${liveCount} 条`, 2200);
+      syncActionControls();
+      return;
+    }
+    void runHistoryLoader('all');
+  }
+
+  function scrollToTarget(turnIndex: number): void {
+    const turn = currentTurns[turnIndex];
+    if (!turn) return;
+    if (turn.loaded && turn.target?.isConnected) {
+      scrollToLiveElement(turn.target);
+      return;
+    }
+    const matchInfo = countFromBottomByKey(currentTurns, turnIndex);
+    if (!matchInfo) return;
+    const displayNum = String(turn.index).padStart(2, '0');
+    void runHistoryLoader('target', {
+      key: matchInfo.key,
+      rankFromBottom: matchInfo.rankFromBottom,
+      displayNum,
+    });
+  }
+
+  function renderOutline(authoritative = false): void {
     if (!hostEl || !railEl || !popoverEl) return;
 
+    syncChatContext();
     applyAnchorPosition();
-    const turns = deps.isEnabled() ? extractConversationOutline(document) : [];
-    if (turns.length === 0) {
+
+    if (!deps.isEnabled()) {
       hostEl.style.display = 'none';
       resetOutline();
       return;
     }
 
+    const liveTurns = extractConversationOutline(document);
+    if (liveTurns.length === 0) {
+      hostEl.style.display = 'none';
+      resetOutline();
+      return;
+    }
+
+    // During Gemini SPA route switches, location.href may update slightly before Angular removes
+    // the previous conversation's DOM nodes. Skip writing stale nodes into the new chat's cache.
+    if (staleNodesFromPrevChat.size > 0) {
+      const allStale = liveTurns.every((t) => staleNodesFromPrevChat.has(t.target));
+      if (allStale) return;
+      staleNodesFromPrevChat.clear();
+    }
+
+    lastLiveTargets = liveTurns.map((t) => t.target);
+
+    const merged = mergeConversationTurns(cachedTurnsForChat, liveTurns, { authoritative });
+    const turns = merged.turns;
+    cachedTurnsForChat = merged.cacheTurns;
+
+    if (activeChatId && merged.cacheTurns.length > 0) {
+      const cacheSig = merged.cacheTurns.map((t) => t.fullText).join('\0');
+      if (cacheSig !== lastSavedCacheSig) {
+        lastSavedCacheSig = cacheSig;
+        saveConversationTocCache(activeChatId, merged.cacheTurns);
+      }
+    }
+
     hostEl.style.display = 'block';
-    const sig = turns.map((t) => `${t.index}:${t.label}:${t.fullText}`).join('|');
+    const sig = turns
+      .map((t) => `${t.index}:${t.loaded ? 1 : 0}:${t.label}:${t.fullText}`)
+      .join('|');
     currentTurns = turns;
     if (previewIndex >= 0) {
       if (currentTurns[previewIndex]) showPreview(previewIndex);
       else hidePreview(true);
     }
     if (sig === lastSignature) {
+      syncActionControls();
       updateActiveDot();
       return;
     }
@@ -505,50 +1045,76 @@ export function createTocController(deps: TocDependencies): TocController {
     itemEls = [];
     railEl.textContent = '';
     popoverEl.textContent = '';
-    railEl.appendChild(
-      el(
-        'button',
-        {
-          class: 'toc-badge',
-          title: '悬浮或点击展开对话目录大纲',
-          onClick: () => {
-            pinned = !pinned;
-            syncWrapClasses();
-          },
+
+    badgeEl = el(
+      'button',
+      {
+        class: 'toc-badge',
+        title: '悬浮或点击展开对话目录大纲',
+        onClick: () => {
+          pinned = !pinned;
+          syncWrapClasses();
         },
-        [`≡${turns.length}`]
-      )
+      },
+      [`≡${turns.length}`]
     );
-    popoverEl.appendChild(
-      el('div', { class: 'toc-header' }, [`对话目录 (${turns.length})`])
+    railEl.appendChild(badgeEl);
+
+    headerTitleEl = el('span', { class: 'toc-header-title' }, [`对话目录 (${turns.length})`]);
+    loadBtnEl = el(
+      'button',
+      {
+        class: 'toc-load-btn',
+        onClick: () => handleLoadButtonClick(),
+      },
+      ['载入全部']
+    );
+    statusEl = el('div', { class: 'toc-status' });
+    const listEl = el('div', { class: 'toc-list' });
+
+    popoverEl.append(
+      el('div', { class: 'toc-header' }, [headerTitleEl, loadBtnEl]),
+      statusEl,
+      listEl
     );
 
     turns.forEach((turn, idx) => {
       const dot = el('button', {
-        class: `toc-dot${idx === activeIndex ? ' active' : ''}`,
-        title: `${turn.index}. ${turn.label}`,
+        class: getDotClass(idx, idx === activeIndex),
+        title: turn.loaded
+          ? `${turn.index}. ${turn.label}`
+          : `${turn.index}. ${turn.label}（历史缓存，点击自动加载并定位）`,
         onClick: () => scrollToTarget(idx),
       });
       dotEls.push(dot);
       railEl?.appendChild(dot);
 
       const numStr = String(turn.index).padStart(2, '0');
+      const children: Node[] = [
+        el('span', { class: 'toc-num' }, [numStr]),
+        el('span', { class: 'toc-text' }, [turn.label]),
+      ];
+      if (!turn.loaded) {
+        children.push(el('span', { class: 'toc-tag' }, ['历史']));
+      }
+
       const itemBtn = el(
         'button',
         {
-          class: `toc-item${idx === activeIndex ? ' active' : ''}`,
+          class: getItemClass(idx, idx === activeIndex),
           onClick: () => scrollToTarget(idx),
           onMouseenter: () => showPreview(idx),
           onMouseleave: () => hidePreview(false),
           onFocus: () => showPreview(idx),
           onBlur: () => hidePreview(false),
         },
-        [el('span', { class: 'toc-num' }, [numStr]), el('span', { class: 'toc-text' }, [turn.label])]
+        children
       );
       itemEls.push(itemBtn);
-      popoverEl?.appendChild(itemBtn);
+      listEl.appendChild(itemBtn);
     });
 
+    syncActionControls();
     updateActiveDot(true);
   }
 
@@ -567,7 +1133,9 @@ export function createTocController(deps: TocDependencies): TocController {
       observedBody = document.body;
       const scheduleRefresh = scheduleRefreshRef;
       const observer = new MutationObserver((mutations) => {
-        if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) scheduleRefresh();
+        if (mutTimer === null && deps.isEnabled() && mutations.some(affectsOutline)) {
+          scheduleRefresh();
+        }
       });
       observer.observe(document.body, { childList: true, characterData: true, subtree: true });
     }
