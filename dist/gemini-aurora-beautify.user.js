@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.10.1
+// @version      1.10.2
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.10.1" : "1.10.1";
+  var APP_VERSION = true ? "1.10.2" : "1.10.2";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -5773,20 +5773,37 @@ ${CINEMA_EXTRA_RULES}`;
   var QUERY_SELECTOR = "user-query, .user-query-container";
   var SPEAKER_PREFIX_RE = /^(?:你说|你說|you said)\s+/i;
   var HIDDEN_TEXT_CLASS_RE = /\b(?:cdk-visually-hidden|visually-hidden|sr-only)\b/i;
+  var BLOCK_TEXT_TAGS = /* @__PURE__ */ new Set(["P", "DIV", "LI", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6"]);
   function extractVisibleQueryText(node) {
     if (node.nodeType === 3) return node.textContent ?? "";
     if (node.nodeType !== 1) return "";
     const elem = node;
+    const tag = typeof elem.tagName === "string" ? elem.tagName.toUpperCase() : "";
+    if (tag === "BR") return "\n";
     const cls = typeof elem.getAttribute === "function" ? elem.getAttribute("class") : null;
     if (cls && HIDDEN_TEXT_CLASS_RE.test(cls)) return "";
     if (elem.childNodes && elem.childNodes.length > 0) {
       let out = "";
       for (let i = 0; i < elem.childNodes.length; i += 1) {
-        out += extractVisibleQueryText(elem.childNodes[i]);
+        const child = elem.childNodes[i];
+        const part = extractVisibleQueryText(child);
+        if (!part) continue;
+        const childTag = child.nodeType === 1 && typeof child.tagName === "string" ? child.tagName.toUpperCase() : "";
+        if (BLOCK_TEXT_TAGS.has(childTag) && out && !out.endsWith("\n")) {
+          out += "\n";
+        }
+        out += part;
+        if (BLOCK_TEXT_TAGS.has(childTag) && !out.endsWith("\n")) {
+          out += "\n";
+        }
       }
       return out;
     }
     return elem.textContent ?? "";
+  }
+  function normalizeFullText(raw) {
+    const cleaned = raw.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t]+/g, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    return cleaned.replace(SPEAKER_PREFIX_RE, "").trim();
   }
   function truncateText(raw, maxLen) {
     const normalized = raw.replace(/\s+/g, " ").trim().replace(SPEAKER_PREFIX_RE, "").trim();
@@ -5802,10 +5819,12 @@ ${CINEMA_EXTRA_RULES}`;
     queryNodes.forEach((queryEl, idx) => {
       const textSource = queryEl.querySelector(".query-text, .user-query-bubble-with-background, p") ?? queryEl;
       const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? "");
-      const label = truncateText(rawText, 30) || `提问 #${idx + 1}`;
+      const fullText = normalizeFullText(rawText) || `提问 #${idx + 1}`;
+      const label = truncateText(fullText, 30) || `提问 #${idx + 1}`;
       turns.push({
         index: idx + 1,
         label,
+        fullText,
         target: queryEl
       });
     });
@@ -5978,6 +5997,64 @@ ${CINEMA_EXTRA_RULES}`;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .toc-preview {
+      position: absolute;
+      right: 292px;
+      top: 0;
+      padding-right: 8px;
+      display: none;
+      pointer-events: auto;
+      z-index: 2;
+    }
+    .toc-wrap.bottom-anchor .toc-preview {
+      top: auto;
+      bottom: 0;
+    }
+    .toc-preview.open {
+      display: block;
+    }
+    .toc-preview-card {
+      width: min(360px, calc(100vw - 328px));
+      min-width: 180px;
+      max-height: 56vh;
+      overflow-y: auto;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: ${t.surfaceElevated};
+      ${floatingGlass(cfg.performanceMode, 22, 160)}
+      border: 1px solid ${t.border};
+      box-shadow: ${t.shadow}, ${t.specular};
+      color: ${t.text};
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+    .toc-preview-card::-webkit-scrollbar { width: 4px; }
+    .toc-preview-card::-webkit-scrollbar-track { background: transparent; }
+    .toc-preview-card::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .toc-preview-header {
+      font-size: 11px;
+      font-weight: 600;
+      color: ${t.accent};
+      padding-bottom: 6px;
+      border-bottom: 1px solid ${t.border};
+      flex-shrink: 0;
+    }
+    .toc-preview-body {
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: ${t.text};
+    }
+    @media (max-width: 540px) {
+      .toc-preview {
+        display: none !important;
+      }
+    }
   `;
   }
   function createTocController(deps) {
@@ -5986,6 +6063,11 @@ ${CINEMA_EXTRA_RULES}`;
     let wrapEl = null;
     let railEl = null;
     let popoverEl = null;
+    let previewEl = null;
+    let previewHeaderEl = null;
+    let previewBodyEl = null;
+    let hidePreviewTimer = null;
+    let previewIndex = -1;
     let currentTurns = [];
     let dotEls = [];
     let itemEls = [];
@@ -6052,8 +6134,39 @@ ${CINEMA_EXTRA_RULES}`;
       lastFlashEl?.removeAttribute(TOC_FLASH_ATTR);
       lastFlashEl = null;
     }
+    function cancelHidePreview() {
+      if (hidePreviewTimer !== null) {
+        window.clearTimeout(hidePreviewTimer);
+        hidePreviewTimer = null;
+      }
+    }
+    function hidePreview(immediate = false) {
+      cancelHidePreview();
+      if (!immediate) {
+        hidePreviewTimer = window.setTimeout(() => {
+          hidePreviewTimer = null;
+          hidePreview(true);
+        }, 140);
+        return;
+      }
+      previewIndex = -1;
+      previewEl?.classList.remove("open");
+      if (previewHeaderEl) previewHeaderEl.textContent = "";
+      if (previewBodyEl) previewBodyEl.textContent = "";
+    }
+    function showPreview(turnIndex) {
+      const turn = currentTurns[turnIndex];
+      if (!turn || !previewEl || !previewHeaderEl || !previewBodyEl) return;
+      cancelHidePreview();
+      previewIndex = turnIndex;
+      const numStr = String(turn.index).padStart(2, "0");
+      previewHeaderEl.textContent = `#${numStr} 我的提问`;
+      previewBodyEl.textContent = turn.fullText;
+      previewEl.classList.add("open");
+    }
     function resetOutline() {
       clearFlash();
+      hidePreview(true);
       lastSignature = "";
       currentTurns = [];
       dotEls = [];
@@ -6083,8 +6196,12 @@ ${CINEMA_EXTRA_RULES}`;
         return;
       }
       hostEl.style.display = "block";
-      const sig = turns.map((t) => `${t.index}:${t.label}`).join("|");
+      const sig = turns.map((t) => `${t.index}:${t.label}:${t.fullText}`).join("|");
       currentTurns = turns;
+      if (previewIndex >= 0) {
+        if (currentTurns[previewIndex]) showPreview(previewIndex);
+        else hidePreview(true);
+      }
       if (sig === lastSignature) {
         updateActiveDot();
         return;
@@ -6124,8 +6241,11 @@ ${CINEMA_EXTRA_RULES}`;
           "button",
           {
             class: `toc-item${idx === activeIndex ? " active" : ""}`,
-            title: turn.label,
-            onClick: () => scrollToTarget(idx)
+            onClick: () => scrollToTarget(idx),
+            onMouseenter: () => showPreview(idx),
+            onMouseleave: () => hidePreview(false),
+            onFocus: () => showPreview(idx),
+            onBlur: () => hidePreview(false)
           },
           [el("span", { class: "toc-num" }, [numStr]), el("span", { class: "toc-text" }, [turn.label])]
         );
@@ -6177,6 +6297,7 @@ ${CINEMA_EXTRA_RULES}`;
             return;
           }
           pinned = false;
+          hidePreview(true);
           syncWrapClasses();
         },
         true
@@ -6213,7 +6334,26 @@ ${CINEMA_EXTRA_RULES}`;
       styleEl = el("style", {}, [buildTocCss(deps.getConfig())]);
       railEl = el("div", { class: "toc-rail" });
       popoverEl = el("div", { class: "toc-popover" });
-      wrapEl = el("div", { class: "toc-wrap" }, [popoverEl, railEl]);
+      previewHeaderEl = el("div", { class: "toc-preview-header" });
+      previewBodyEl = el("div", { class: "toc-preview-body" });
+      previewEl = el(
+        "div",
+        {
+          class: "toc-preview",
+          role: "tooltip",
+          onMouseenter: () => cancelHidePreview(),
+          onMouseleave: () => hidePreview(false)
+        },
+        [el("div", { class: "toc-preview-card" }, [previewHeaderEl, previewBodyEl])]
+      );
+      wrapEl = el(
+        "div",
+        {
+          class: "toc-wrap",
+          onMouseleave: () => hidePreview(true)
+        },
+        [previewEl, popoverEl, railEl]
+      );
       shadow.append(styleEl, wrapEl);
       document.body.appendChild(host);
       attachListeners();

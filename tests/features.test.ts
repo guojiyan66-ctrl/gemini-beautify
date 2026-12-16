@@ -229,9 +229,11 @@ describe('power save & adaptive frame rate', () => {
 });
 
 describe('extractConversationOutline', () => {
-  it('extracts only user queries, strips speaker prefixes, and omits reply headings', () => {
+  it('extracts only user queries, keeps fullText with line breaks, strips speaker prefixes, and omits reply headings', () => {
+    const longPrompt =
+      '帮我解释一下一维卡尔曼滤波器的完整推导原理与离散化步骤，并补充一个带噪声观测的 Python 仿真示例\n第二段：请顺便对比一下均值滤波的滞后特性';
     const q1Text = createMockElem('p', {
-      textContent: '  你说   帮我解释一下   一维卡尔曼滤波器的原理与步骤  ',
+      textContent: `  你说   ${longPrompt}  `,
       selectors: ['.query-text'],
     });
     const q1 = createMockElem('user-query', { children: [q1Text] });
@@ -245,10 +247,13 @@ describe('extractConversationOutline', () => {
     const outline = extractConversationOutline(root as unknown as ParentNode);
     assert.equal(outline.length, 3);
     assert.equal(outline[0].index, 1);
-    assert.equal(outline[0].label, '帮我解释一下 一维卡尔曼滤波器的原理与步骤');
+    assert.equal(outline[0].label.length, 30);
+    assert.equal(outline[0].label.endsWith('…'), true);
+    assert.equal(outline[0].fullText, longPrompt);
     assert.equal('headings' in outline[0], false);
     assert.equal(outline[1].index, 2);
     assert.equal(outline[1].label, '继续补充 Python 实现');
+    assert.equal(outline[1].fullText, '继续补充 Python 实现');
     assert.equal(outline[2].index, 3);
     assert.equal(outline[2].label, '你说得对，继续下一题');
   });

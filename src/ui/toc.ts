@@ -6,6 +6,7 @@ import { el, floatingGlass } from './dom';
 export interface TocTurn {
   index: number;
   label: string;
+  fullText: string;
   target: Element;
 }
 
@@ -23,21 +24,48 @@ export interface TocDependencies {
 const QUERY_SELECTOR = 'user-query, .user-query-container';
 const SPEAKER_PREFIX_RE = /^(?:你说|你說|you said)\s+/i;
 const HIDDEN_TEXT_CLASS_RE = /\b(?:cdk-visually-hidden|visually-hidden|sr-only)\b/i;
+const BLOCK_TEXT_TAGS = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 
 function extractVisibleQueryText(node: Node): string {
   if (node.nodeType === 3) return node.textContent ?? '';
   if (node.nodeType !== 1) return '';
   const elem = node as Element;
+  const tag = typeof elem.tagName === 'string' ? elem.tagName.toUpperCase() : '';
+  if (tag === 'BR') return '\n';
   const cls = typeof elem.getAttribute === 'function' ? elem.getAttribute('class') : null;
   if (cls && HIDDEN_TEXT_CLASS_RE.test(cls)) return '';
   if (elem.childNodes && elem.childNodes.length > 0) {
     let out = '';
     for (let i = 0; i < elem.childNodes.length; i += 1) {
-      out += extractVisibleQueryText(elem.childNodes[i]);
+      const child = elem.childNodes[i];
+      const part = extractVisibleQueryText(child);
+      if (!part) continue;
+      const childTag =
+        child.nodeType === 1 && typeof (child as Element).tagName === 'string'
+          ? (child as Element).tagName.toUpperCase()
+          : '';
+      if (BLOCK_TEXT_TAGS.has(childTag) && out && !out.endsWith('\n')) {
+        out += '\n';
+      }
+      out += part;
+      if (BLOCK_TEXT_TAGS.has(childTag) && !out.endsWith('\n')) {
+        out += '\n';
+      }
     }
     return out;
   }
   return elem.textContent ?? '';
+}
+
+function normalizeFullText(raw: string): string {
+  const cleaned = raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return cleaned.replace(SPEAKER_PREFIX_RE, '').trim();
 }
 
 function truncateText(raw: string, maxLen: number): string {
@@ -59,11 +87,13 @@ export function extractConversationOutline(
     const textSource =
       queryEl.querySelector('.query-text, .user-query-bubble-with-background, p') ?? queryEl;
     const rawText = extractVisibleQueryText(textSource) || (textSource.textContent ?? '');
-    const label = truncateText(rawText, 30) || `提问 #${idx + 1}`;
+    const fullText = normalizeFullText(rawText) || `提问 #${idx + 1}`;
+    const label = truncateText(fullText, 30) || `提问 #${idx + 1}`;
 
     turns.push({
       index: idx + 1,
       label,
+      fullText,
       target: queryEl,
     });
   });
@@ -244,6 +274,64 @@ function buildTocCss(cfg: BeautifyConfig): string {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .toc-preview {
+      position: absolute;
+      right: 292px;
+      top: 0;
+      padding-right: 8px;
+      display: none;
+      pointer-events: auto;
+      z-index: 2;
+    }
+    .toc-wrap.bottom-anchor .toc-preview {
+      top: auto;
+      bottom: 0;
+    }
+    .toc-preview.open {
+      display: block;
+    }
+    .toc-preview-card {
+      width: min(360px, calc(100vw - 328px));
+      min-width: 180px;
+      max-height: 56vh;
+      overflow-y: auto;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: ${t.surfaceElevated};
+      ${floatingGlass(cfg.performanceMode, 22, 160)}
+      border: 1px solid ${t.border};
+      box-shadow: ${t.shadow}, ${t.specular};
+      color: ${t.text};
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+    .toc-preview-card::-webkit-scrollbar { width: 4px; }
+    .toc-preview-card::-webkit-scrollbar-track { background: transparent; }
+    .toc-preview-card::-webkit-scrollbar-thumb {
+      background: rgba(150, 165, 190, 0.28);
+      border-radius: 999px;
+    }
+    .toc-preview-header {
+      font-size: 11px;
+      font-weight: 600;
+      color: ${t.accent};
+      padding-bottom: 6px;
+      border-bottom: 1px solid ${t.border};
+      flex-shrink: 0;
+    }
+    .toc-preview-body {
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: ${t.text};
+    }
+    @media (max-width: 540px) {
+      .toc-preview {
+        display: none !important;
+      }
+    }
   `;
 }
 
@@ -253,6 +341,11 @@ export function createTocController(deps: TocDependencies): TocController {
   let wrapEl: HTMLDivElement | null = null;
   let railEl: HTMLDivElement | null = null;
   let popoverEl: HTMLDivElement | null = null;
+  let previewEl: HTMLDivElement | null = null;
+  let previewHeaderEl: HTMLDivElement | null = null;
+  let previewBodyEl: HTMLDivElement | null = null;
+  let hidePreviewTimer: number | null = null;
+  let previewIndex = -1;
   let currentTurns: TocTurn[] = [];
   let dotEls: HTMLButtonElement[] = [];
   let itemEls: HTMLButtonElement[] = [];
@@ -327,8 +420,42 @@ export function createTocController(deps: TocDependencies): TocController {
     lastFlashEl = null;
   }
 
+  function cancelHidePreview(): void {
+    if (hidePreviewTimer !== null) {
+      window.clearTimeout(hidePreviewTimer);
+      hidePreviewTimer = null;
+    }
+  }
+
+  function hidePreview(immediate = false): void {
+    cancelHidePreview();
+    if (!immediate) {
+      hidePreviewTimer = window.setTimeout(() => {
+        hidePreviewTimer = null;
+        hidePreview(true);
+      }, 140);
+      return;
+    }
+    previewIndex = -1;
+    previewEl?.classList.remove('open');
+    if (previewHeaderEl) previewHeaderEl.textContent = '';
+    if (previewBodyEl) previewBodyEl.textContent = '';
+  }
+
+  function showPreview(turnIndex: number): void {
+    const turn = currentTurns[turnIndex];
+    if (!turn || !previewEl || !previewHeaderEl || !previewBodyEl) return;
+    cancelHidePreview();
+    previewIndex = turnIndex;
+    const numStr = String(turn.index).padStart(2, '0');
+    previewHeaderEl.textContent = `#${numStr} 我的提问`;
+    previewBodyEl.textContent = turn.fullText;
+    previewEl.classList.add('open');
+  }
+
   function resetOutline(): void {
     clearFlash();
+    hidePreview(true);
     lastSignature = '';
     currentTurns = [];
     dotEls = [];
@@ -362,8 +489,12 @@ export function createTocController(deps: TocDependencies): TocController {
     }
 
     hostEl.style.display = 'block';
-    const sig = turns.map((t) => `${t.index}:${t.label}`).join('|');
+    const sig = turns.map((t) => `${t.index}:${t.label}:${t.fullText}`).join('|');
     currentTurns = turns;
+    if (previewIndex >= 0) {
+      if (currentTurns[previewIndex]) showPreview(previewIndex);
+      else hidePreview(true);
+    }
     if (sig === lastSignature) {
       updateActiveDot();
       return;
@@ -406,8 +537,11 @@ export function createTocController(deps: TocDependencies): TocController {
         'button',
         {
           class: `toc-item${idx === activeIndex ? ' active' : ''}`,
-          title: turn.label,
           onClick: () => scrollToTarget(idx),
+          onMouseenter: () => showPreview(idx),
+          onMouseleave: () => hidePreview(false),
+          onFocus: () => showPreview(idx),
+          onBlur: () => hidePreview(false),
         },
         [el('span', { class: 'toc-num' }, [numStr]), el('span', { class: 'toc-text' }, [turn.label])]
       );
@@ -464,6 +598,7 @@ export function createTocController(deps: TocDependencies): TocController {
           return;
         }
         pinned = false;
+        hidePreview(true);
         syncWrapClasses();
       },
       true
@@ -503,7 +638,26 @@ export function createTocController(deps: TocDependencies): TocController {
     styleEl = el('style', {}, [buildTocCss(deps.getConfig())]);
     railEl = el('div', { class: 'toc-rail' });
     popoverEl = el('div', { class: 'toc-popover' });
-    wrapEl = el('div', { class: 'toc-wrap' }, [popoverEl, railEl]);
+    previewHeaderEl = el('div', { class: 'toc-preview-header' });
+    previewBodyEl = el('div', { class: 'toc-preview-body' });
+    previewEl = el(
+      'div',
+      {
+        class: 'toc-preview',
+        role: 'tooltip',
+        onMouseenter: () => cancelHidePreview(),
+        onMouseleave: () => hidePreview(false),
+      },
+      [el('div', { class: 'toc-preview-card' }, [previewHeaderEl, previewBodyEl])]
+    );
+    wrapEl = el(
+      'div',
+      {
+        class: 'toc-wrap',
+        onMouseleave: () => hidePreview(true),
+      },
+      [previewEl, popoverEl, railEl]
+    );
 
     shadow.append(styleEl, wrapEl);
     document.body.appendChild(host);
