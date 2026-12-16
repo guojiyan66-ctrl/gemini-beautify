@@ -13,8 +13,10 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
   const streamingTargets = ['model-response', 'generative-ui-response', '.response-container']
     .map(origin => `${origin}[${STREAMING_ATTR}="true"]`);
+  const excludedRainbowScope =
+    ':not(table *):not(source-footnote *):not(sources-carousel-inline *):not(source-inline-chip *):not(.source-inline-chip-container *):not([class*="source-inline"] *):not([class*="source-footnote"] *):not([class*="source-card"] *):not([class*="citation"] *):not([role="tooltip"] *)';
   const rainbowTarget =
-    `:is(${streamingTargets.join(', ')}) .markdown :is(p, li, h1, h2, h3, h4, blockquote):not(table *)`;
+    `:is(${streamingTargets.join(', ')}) .markdown :is(p, li, h1, h2, h3, h4, blockquote)${excludedRainbowScope}`;
 
   if (!cfg.performanceMode && cfg.glowHalo) {
     parts.push(`
@@ -119,9 +121,9 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
       ':is(model-response, generative-ui-response, .response-container, message-content:not(user-query *)) .markdown';
 
     parts.push(`
-      /* AI 回复高辨识度彩虹流光文字（排除表格内部以保持数据易读性） */
+      /* AI 回复高辨识度彩虹流光文字（排除表格与行内资料引用组件以保持清晰易读） */
       @supports (-webkit-background-clip: text) {
-        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote):not(table *) {
+        ${replyTarget} :is(p, li, h1, h2, h3, h4, blockquote)${excludedRainbowScope} {
           background-image: ${textGradient} !important;
           background-size: 200% 100% !important;
           -webkit-background-clip: text !important;
@@ -180,6 +182,23 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         }
 
         ${replyTarget} :is(code, pre) * {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          -webkit-text-fill-color: currentColor !important;
+          animation: none !important;
+        }
+
+        ${replyTarget} :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-inline"], [class*="source-footnote"], [class*="source-card"], [class*="citation"], [role="tooltip"]) {
+          background-image: none !important;
+          -webkit-background-clip: border-box !important;
+          background-clip: border-box !important;
+          color: var(--ga-text) !important;
+          -webkit-text-fill-color: var(--ga-text) !important;
+          animation: none !important;
+        }
+
+        ${replyTarget} :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-inline"], [class*="source-footnote"], [class*="source-card"], [class*="citation"], [role="tooltip"]) * {
           background-image: none !important;
           -webkit-background-clip: border-box !important;
           background-clip: border-box !important;

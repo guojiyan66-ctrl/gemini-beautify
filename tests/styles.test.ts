@@ -325,14 +325,17 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(buildThemeCss(cfg, url, { externalWallpaperLayer: true }), /data:image/);
   });
 
-  it('excludes tables from rainbow text and applies high-contrast themed table borders across all presets', () => {
+  it('excludes tables and inline citations from rainbow text and styles themed tables and citation pills', () => {
     for (const t of Object.values(THEMES)) {
       const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: t.id, rainbowText: true });
-      assert.match(css, /:is\(p, li, h1, h2, h3, h4, blockquote\):not\(table \*\)/);
+      assert.match(css, /:is\(p, li, h1, h2, h3, h4, blockquote\):not\(table \*\):not\(source-footnote \*\)/);
+      assert.match(css, /\.markdown button\.multiple-button/);
+      assert.match(css, /:is\(source-footnote, sources-carousel-inline[\s\S]*-webkit-text-fill-color:\s*var\(--ga-text\) !important;/);
       assert.ok(css.includes(`border: 1.5px solid ${hexToRgba(t.accent, 0.62)} !important;`));
       assert.ok(css.includes(`border-bottom: 1px solid ${hexToRgba(t.accent, 0.34)} !important;`));
       assert.ok(css.includes(`border-bottom: 1.5px solid ${hexToRgba(t.accent, 0.54)} !important;`));
       assert.ok(css.includes(`background: linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)}) !important;`));
+      assert.ok(css.includes(`border: 1px solid ${hexToRgba(t.accent, 0.44)} !important;`));
     }
   });
 

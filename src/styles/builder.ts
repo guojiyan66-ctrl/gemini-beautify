@@ -508,6 +508,9 @@ export function buildThemeCss(
   const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
   const tableHoverBg = hexToRgba(t.accent, 0.13);
   const tableOuterGlow = hexToRgba(t.accent, 0.18);
+  const sourcePillBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.18)}, ${hexToRgba(t.accentSecondary, 0.14)}), linear-gradient(${hexToRgba(t.bg, 0.72)}, ${hexToRgba(t.bg, 0.72)})`;
+  const sourcePillHoverBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.28)}, ${hexToRgba(t.accentSecondary, 0.22)}), linear-gradient(${hexToRgba(t.bg, 0.82)}, ${hexToRgba(t.bg, 0.82)})`;
+  const sourcePillBorder = hexToRgba(t.accent, 0.44);
   const scrollThumb = 'rgba(150, 165, 190, 0.26)';
   const scrollThumbHover = 'rgba(150, 165, 190, 0.48)';
 
@@ -855,6 +858,58 @@ export function buildThemeCss(
       background: ${tableHoverBg} !important;
     }
 
+    /* 行内资料引用胶囊与悬停来源浮窗美化 */
+    .markdown :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container) button,
+    .markdown button.multiple-button,
+    message-content :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container) button,
+    message-content button.multiple-button {
+      background: ${sourcePillBg} !important;
+      border: 1px solid ${sourcePillBorder} !important;
+      border-radius: 999px !important;
+      color: var(--ga-text) !important;
+      -webkit-text-fill-color: var(--ga-text) !important;
+      padding: 2px 10px !important;
+      margin: 0 3px !important;
+      max-width: min(320px, 100%) !important;
+      box-shadow: var(--ga-specular) !important;
+      vertical-align: middle !important;
+      transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease !important;
+    }
+
+    .markdown :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container) button:hover,
+    .markdown button.multiple-button:hover,
+    message-content :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container) button:hover,
+    message-content button.multiple-button:hover {
+      background: ${sourcePillHoverBg} !important;
+      border-color: var(--ga-accent) !important;
+      box-shadow: 0 0 14px -4px var(--ga-border-glow), var(--ga-specular) !important;
+      transform: translateY(-0.5px) !important;
+    }
+
+    .markdown :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container) button :is(span, div),
+    .markdown button.multiple-button :is(span, div),
+    message-content button.multiple-button :is(span, div) {
+      max-width: min(296px, 100%) !important;
+      color: inherit !important;
+      -webkit-text-fill-color: inherit !important;
+    }
+
+    .markdown :is(inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]),
+    .cdk-overlay-container :is(inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]) {
+      background: var(--ga-surface-elevated) !important;
+      border: 1px solid ${sourcePillBorder} !important;
+      border-radius: 14px !important;
+      box-shadow: var(--ga-shadow), var(--ga-specular) !important;
+      color: var(--ga-text) !important;
+      -webkit-text-fill-color: var(--ga-text) !important;
+    }
+
+    .markdown :is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container, inline-source-card, source-card, [class*="source-card"], [class*="citation"], [class*="footnote"]) :is(div, span, p, h1, h2, h3, h4):not(button):not(button *):not(a):not(a *),
+    .cdk-overlay-container :is(sources-carousel-inline, source-footnote, inline-source-card, source-card, [class*="source-card"], [class*="citation"], [class*="footnote"]) :is(div, span, p, h1, h2, h3, h4):not(button):not(button *):not(a):not(a *) {
+      color: var(--ga-text) !important;
+      -webkit-text-fill-color: var(--ga-text) !important;
+    }
+
     ${docCardRules}
     ${codeMathRules}
 
@@ -931,13 +986,15 @@ export function buildThemeCss(
     .mat-mdc-menu-panel,
     .mdc-menu-surface,
     mdc-dialog-container,
-    .mat-mdc-dialog-surface {
+    .mat-mdc-dialog-surface,
+    .cdk-overlay-container :is(sources-carousel-inline, source-footnote, inline-source-card, source-card, [class*="source-card"], [class*="citation-card"], [class*="source-tooltip"], [class*="footnote-tooltip"]) {
       background: var(--ga-surface-elevated) !important;
       backdrop-filter: ${popupGlass} !important;
       -webkit-backdrop-filter: ${popupGlass} !important;
       border: 1px solid var(--ga-border) !important;
       border-radius: 16px !important;
       box-shadow: var(--ga-shadow), var(--ga-specular) !important;
+      color: var(--ga-text) !important;
     }
 
     /* 10. 细长滚动条 */
@@ -973,6 +1030,8 @@ export function buildThemeCss(
       .markdown > .katex-display,
       .chip-lr,
       .chip-lr :is(button, [role="button"]),
+      .markdown button.multiple-button,
+      message-content button.multiple-button,
       suggestion-chip,
       input-area-v2,
       input-area,
