@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.1
+// @version      1.11.2
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.1" : "1.11.1";
+  var APP_VERSION = true ? "1.11.2" : "1.11.2";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -5478,6 +5478,7 @@ ${CINEMA_EXTRA_RULES}`;
       }, [
         el("div", { class: "header" }, [closeGalleryBtn, galleryTitle]),
         el("div", { class: "btn-row" }, [galleryAddBtn]),
+        galleryAutoBar,
         galleryThemeBar,
         galleryGrid,
         galleryStatusEl
@@ -5774,7 +5775,7 @@ ${CINEMA_EXTRA_RULES}`;
         refreshTypoRef?.();
       };
       syncAllControlsRef = syncAllControls;
-      const closeRotationBtn = el("button", { class: "back-btn", title: "返回控制台" }, ["← 返回"]);
+      const closeRotationBtn = el("button", { class: "back-btn", title: "返回预设壁纸" }, ["← 返回"]);
       const rotEnableCheck = el("input", {
         id: `toggle-${++controlId}`,
         type: "checkbox"
@@ -6134,8 +6135,7 @@ ${CINEMA_EXTRA_RULES}`;
             el("div", { class: "section-title" }, ["审美主题与壁纸"]),
             themeGrid,
             el("div", { class: "btn-row" }, [presetWallBtn, auroraBgBtn, fileInput]),
-            statusEl,
-            galleryAutoBar
+            statusEl
           ]),
           el("div", { class: "section" }, [
             el("div", { class: "section-title" }, ["壁纸对比度与护眼"]),

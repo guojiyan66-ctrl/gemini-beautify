@@ -609,6 +609,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     }, [
       el('div', { class: 'header' }, [closeGalleryBtn, galleryTitle]),
       el('div', { class: 'btn-row' }, [galleryAddBtn]),
+      galleryAutoBar,
       galleryThemeBar,
       galleryGrid,
       galleryStatusEl,
@@ -948,7 +949,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     };
     syncAllControlsRef = syncAllControls;
 
-    const closeRotationBtn = el('button', { class: 'back-btn', title: '返回控制台' }, ['← 返回']);
+    const closeRotationBtn = el('button', { class: 'back-btn', title: '返回预设壁纸' }, ['← 返回']);
     const rotEnableCheck = el('input', {
       id: `toggle-${++controlId}`,
       type: 'checkbox',
@@ -1346,7 +1347,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           themeGrid,
           el('div', { class: 'btn-row' }, [presetWallBtn, auroraBgBtn, fileInput]),
           statusEl,
-          galleryAutoBar,
         ]),
         el('div', { class: 'section' }, [
           el('div', { class: 'section-title' }, ['壁纸对比度与护眼']),

@@ -311,7 +311,9 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   });
 
   await t.test('labels all sliders and toggles and closes nested windows in order', () => {
-    ui.querySelectorAll('button').find(btn => btn.textContent === '顺序与时间')!.fire();
+    assert.ok(ui.querySelector('.gallery-win').querySelector('.gallery-auto-bar'));
+    assert.equal(ui.querySelector('.tab-panel').querySelector('.gallery-auto-bar'), undefined);
+    ui.querySelector('.gallery-win').querySelectorAll('button').find(btn => btn.textContent === '顺序与时间')!.fire();
     const labels = ui.querySelectorAll('label');
     assert.ok(labels.some(l => l.textContent === '流光呼吸光环（侧栏/输入坞）'));
     assert.ok(labels.some(l => l.textContent === '流畅性能模式（关闭毛玻璃与 CSS 流光动画）'));
