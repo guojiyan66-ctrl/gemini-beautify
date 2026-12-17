@@ -263,10 +263,13 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
     dim.fire('input');
     dim.fire('change');
     assert.notEqual(wall.textContent, before);
+    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.84\)/);
+    guard.checked = false;
+    guard.fire('change');
     assert.match(wall.textContent, /--ga-reading-base: transparent/);
     guard.checked = true;
     guard.fire('change');
-    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.82\)/);
+    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.84\)/);
     assert.match(wall.textContent, /var\(--ga-wall-image, none\)/);
     assert.doesNotMatch(wall.textContent, /data:image/);
     assert.ok(!lookups.mock.calls.some(call => call.arguments[0] === STYLE_ELEMENT_ID));
@@ -334,13 +337,32 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   await setImmediate();
   assert.notEqual(ui.querySelector('.gallery-card'), previousCard);
 
+  await t.test('applies one-click scene presets and requires 2-step confirmation for reset', () => {
+    const fxScene = ui.querySelectorAll('.scene-btn').find(btn => btn.textContent.includes('炫彩演示'))!;
+    fxScene.fire();
+    assert.equal(control('彩虹流光回复文字').checked, true);
+    assert.equal(control('打字光点粒子与输入拖尾').checked, true);
+    assert.equal(ui.querySelector('.palette-wrap').classList.contains('is-hidden'), false);
+    const resetBtn = ui.querySelectorAll('button').find(btn => btn.textContent === '恢复默认设置')!;
+    resetBtn.fire();
+    assert.equal(resetBtn.textContent, '再次点击确认恢复');
+    assert.equal(control('彩虹流光回复文字').checked, true);
+    resetBtn.fire();
+    assert.equal(resetBtn.textContent, '恢复默认设置');
+    assert.equal(control('彩虹流光回复文字').checked, false);
+    assert.equal(ui.querySelector('.palette-wrap').classList.contains('is-hidden'), true);
+    // Restore dim=85% for subsequent wallpaper mode checks in this test.
+    dim.value = '85';
+    dim.fire('change');
+  });
+
   failGallery = true;
   const status = () => ui.querySelector('.gallery-win').querySelector('.err');
   const unbind = ui.querySelector('.matched');
   unbind.value = '';
   await unbind.fire('change');
   assert.match(status().textContent, /取消绑定保存失败/);
-  ui.querySelector('.gallery-win').querySelector('.close-btn').fire();
+  ui.querySelector('.gallery-win').querySelector('.back-btn').fire();
   ui.querySelectorAll('button').find(btn => btn.textContent === '极光背景')!.fire();
   await setImmediate();
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), '');
@@ -348,9 +370,13 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   checkControls(true, '仅对自定义壁纸生效，当前使用极光背景');
   assert.match(wall.textContent, /--ga-reading-base: transparent/);
   assert.match(status().textContent, /保存失败/);
+  // Opening gallery no longer implicitly leaves Aurora mode until a card is clicked.
   openGallery();
   await setImmediate();
-  assert.match(status().textContent, /启用预设壁纸保存失败/);
+  assert.equal(gm.get(WALLPAPER_STORAGE_KEY), '');
+  checkControls(true, '仅对自定义壁纸生效，当前使用极光背景');
+  await ui.querySelector('.gallery-card').fire();
+  assert.match(status().textContent, /本地保存失败/);
   checkControls(false, '调节边缘暗化与四角主题光晕，0% 关闭');
 
   failGallery = false;

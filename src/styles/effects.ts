@@ -34,9 +34,9 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
 
   if (cfg.glowHalo) {
     const haloGradient =
-      'conic-gradient(from 135deg, #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)';
+      'conic-gradient(from 135deg, var(--ga-accent) 0deg, var(--ga-accent-secondary) 120deg, var(--ga-border-glow) 240deg, var(--ga-accent) 360deg)';
     const outerBloom =
-      '0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)';
+      '0 10px 30px rgba(0, 0, 0, 0.40), 0 0 22px -6px var(--ga-border-glow)';
 
     parts.push(`
       /* 流光呼吸光环：悬浮输入坞 */
@@ -83,7 +83,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         position: relative !important;
         border-radius: 12px !important;
         background: var(--ga-surface-elevated) !important;
-        box-shadow: 0 0 16px -4px rgba(251, 191, 36, 0.34), 0 0 24px -8px rgba(168, 85, 247, 0.28) !important;
+        box-shadow: 0 0 18px -6px var(--ga-border-glow) !important;
       }
 
       [${ACTIVE_CONV_ATTR}="true"]::after,

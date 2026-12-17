@@ -8,6 +8,7 @@ import {
   type CachedTocTurn,
   type MergedTocTurn,
 } from '../storage/toc-cache';
+import { hexToRgba } from '../styles/color';
 import { getThemePreset } from '../themes';
 import type { BeautifyConfig } from '../types';
 import { el, floatingGlass } from './dom';
@@ -260,8 +261,15 @@ function findIndexByKeyFromBottom(
 
 function buildTocCss(cfg: BeautifyConfig): string {
   const t = getThemePreset(cfg.theme);
+  const tintSubtle = hexToRgba(t.text, 0.055);
+  const tintHover = hexToRgba(t.text, 0.11);
+  const tintActive = hexToRgba(t.accent, 0.15);
   return `
     * { box-sizing: border-box; }
+    button:focus-visible {
+      outline: 2px solid ${t.accent};
+      outline-offset: 2px;
+    }
     .toc-wrap {
       position: relative;
       display: flex;
@@ -277,9 +285,9 @@ function buildTocCss(cfg: BeautifyConfig): string {
       max-height: calc(42vh - 20px);
       overflow-y: auto;
       scrollbar-width: none;
-      border-radius: 14px;
+      border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, 16, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
       transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
@@ -288,11 +296,11 @@ function buildTocCss(cfg: BeautifyConfig): string {
     .toc-rail::-webkit-scrollbar { display: none; }
     .toc-badge {
       border: none;
-      background: rgba(255, 255, 255, 0.08);
+      background: ${tintSubtle};
       color: ${t.accent};
       border-radius: 999px;
       padding: 2px 6px;
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
       line-height: 1.2;
@@ -302,7 +310,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       transition: background 0.15s ease, color 0.15s ease;
     }
     .toc-badge:hover {
-      background: rgba(255, 255, 255, 0.16);
+      background: ${tintHover};
       color: ${t.text};
     }
     .toc-wrap:hover .toc-rail,
@@ -335,14 +343,14 @@ function buildTocCss(cfg: BeautifyConfig): string {
     }
     .toc-popover {
       position: absolute;
-      right: 36px;
+      right: calc(100% + 8px);
       top: 0;
       width: 268px;
       max-height: 58vh;
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, 22, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -350,6 +358,14 @@ function buildTocCss(cfg: BeautifyConfig): string {
       flex-direction: column;
       gap: 4px;
       font-size: 12px;
+    }
+    .toc-popover::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: -10px;
+      width: 10px;
     }
     .toc-wrap.bottom-anchor .toc-popover {
       top: auto;
@@ -380,11 +396,11 @@ function buildTocCss(cfg: BeautifyConfig): string {
     }
     .toc-load-btn {
       border: 1px solid ${t.border};
-      background: rgba(255, 255, 255, 0.06);
+      background: ${tintSubtle};
       color: ${t.text};
       border-radius: 999px;
       padding: 2px 8px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       line-height: 1.35;
       cursor: pointer;
@@ -392,26 +408,26 @@ function buildTocCss(cfg: BeautifyConfig): string {
       transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .toc-load-btn:hover {
-      background: rgba(255, 255, 255, 0.14);
+      background: ${tintHover};
       border-color: ${t.borderGlow};
     }
     .toc-load-btn.active {
-      background: rgba(255, 255, 255, 0.12);
+      background: ${tintActive};
       border-color: ${t.borderGlow};
       color: ${t.accent};
     }
     .toc-load-btn.done {
       color: ${t.textMuted};
-      background: rgba(255, 255, 255, 0.04);
+      background: transparent;
     }
     .toc-status {
       display: none;
-      font-size: 10.5px;
+      font-size: 11px;
       line-height: 1.4;
       color: ${t.accent};
       padding: 5px 8px;
-      border-radius: 9px;
-      background: rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      background: ${tintSubtle};
       border: 1px solid ${t.border};
       flex-shrink: 0;
     }
@@ -437,7 +453,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       gap: 6px;
       width: 100%;
       padding: 6px 8px;
-      border-radius: 9px;
+      border-radius: 10px;
       border: 1px solid transparent;
       background: transparent;
       color: ${t.text};
@@ -450,19 +466,19 @@ function buildTocCss(cfg: BeautifyConfig): string {
     .toc-item.cached {
       opacity: 0.78;
       border-style: dashed;
-      border-color: rgba(255, 255, 255, 0.09);
+      border-color: ${t.border};
     }
     .toc-item:hover {
       opacity: 1;
-      background: rgba(255, 255, 255, 0.08);
+      background: ${tintSubtle};
     }
     .toc-item.active {
       opacity: 1;
-      background: rgba(255, 255, 255, 0.09);
+      background: ${tintActive};
       border-color: ${t.borderGlow};
     }
     .toc-num {
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       color: ${t.accent};
       font-variant-numeric: tabular-nums;
@@ -476,17 +492,17 @@ function buildTocCss(cfg: BeautifyConfig): string {
       white-space: nowrap;
     }
     .toc-tag {
-      font-size: 9.5px;
+      font-size: 11px;
       line-height: 1.2;
-      padding: 1px 5px;
+      padding: 1px 6px;
       border-radius: 999px;
       color: ${t.textMuted};
-      background: rgba(255, 255, 255, 0.07);
+      background: ${tintSubtle};
       flex-shrink: 0;
     }
     .toc-preview {
       position: absolute;
-      right: 304px;
+      right: calc(100% + 276px);
       top: 0;
       padding-right: 8px;
       display: none;
@@ -501,21 +517,21 @@ function buildTocCss(cfg: BeautifyConfig): string {
       display: block;
     }
     .toc-preview-card {
-      width: min(360px, calc(100vw - 340px));
+      width: min(320px, calc(100vw - 340px));
       min-width: 180px;
       max-height: 56vh;
       overflow-y: auto;
       padding: 12px 14px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, 22, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
       display: flex;
       flex-direction: column;
       gap: 6px;
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.6;
     }
     .toc-preview-card::-webkit-scrollbar { width: 4px; }
@@ -540,6 +556,11 @@ function buildTocCss(cfg: BeautifyConfig): string {
     @media (max-width: 540px) {
       .toc-preview {
         display: none !important;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
       }
     }
   `;

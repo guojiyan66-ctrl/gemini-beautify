@@ -51,10 +51,78 @@ export interface PanelDependencies {
   triggerNextThemeNow(): void;
 }
 
+interface ScenePresetDef {
+  id: 'study' | 'glass' | 'aurora-fx';
+  label: string;
+  desc: string;
+  patch: Partial<BeautifyConfig>;
+}
+
+const SCENE_PRESETS: ScenePresetDef[] = [
+  {
+    id: 'study',
+    label: '专注学习',
+    desc: '护眼底衬 · 零干扰',
+    patch: {
+      enabled: true,
+      wallpaperReadingGuard: true,
+      rainbowText: false,
+      glowHalo: false,
+      typingFx: false,
+      mouseTrail: false,
+      streamingGlow: true,
+      codeMathPolish: true,
+      miniToc: true,
+      performanceMode: false,
+      zenPreset: 'clean',
+    },
+  },
+  {
+    id: 'glass',
+    label: '玻璃美学',
+    desc: '通透壁纸 · 主题微光',
+    patch: {
+      enabled: true,
+      wallpaperReadingGuard: false,
+      rainbowText: false,
+      glowHalo: true,
+      typingFx: false,
+      mouseTrail: false,
+      streamingGlow: true,
+      cardOpacity: 78,
+      blurPx: 22,
+      performanceMode: false,
+      zenPreset: 'off',
+    },
+  },
+  {
+    id: 'aurora-fx',
+    label: '炫彩演示',
+    desc: '彩虹流光 · 粒子拖尾',
+    patch: {
+      enabled: true,
+      wallpaperReadingGuard: false,
+      rainbowText: true,
+      glowHalo: true,
+      typingFx: true,
+      mouseTrail: true,
+      streamingGlow: true,
+      performanceMode: false,
+      zenPreset: 'off',
+    },
+  },
+];
+
+function formatBlurReadout(val: number): string {
+  if (val <= 0) return '关闭';
+  return `${Math.round((val / CONFIG_LIMITS.blurPx.max) * 100)}%`;
+}
+
 export function createPanelController(deps: PanelDependencies): PanelController {
   let hostEl: HTMLDivElement | null = null;
   let uiStyleEl: HTMLStyleElement | null = null;
   let drawerEl: HTMLDivElement | null = null;
+  let fabEl: HTMLButtonElement | null = null;
   let galleryBusy = false;
   let subwindows: HTMLDivElement[] = [];
   let controlId = 0;
@@ -65,9 +133,15 @@ export function createPanelController(deps: PanelDependencies): PanelController 
   let syncAllControlsRef: ((nextCfg: BeautifyConfig) => void) | null = null;
   let globalListenersAttached = false;
 
+  function syncDrawerExpanded(): void {
+    const isOpen = Boolean(drawerEl?.classList.contains('open'));
+    fabEl?.setAttribute('aria-expanded', String(isOpen));
+  }
+
   function closeDrawer(): void {
     for (const win of subwindows) win.classList.remove('open');
     drawerEl?.classList.remove('open');
+    syncDrawerExpanded();
   }
 
   function bindSubwindow(
@@ -143,11 +217,12 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     min: number,
     max: number,
     step: number,
-    unit: string,
+    formatValue: string | ((val: number) => string),
     getVal: () => number,
     onChange: (nextVal: number, deferSave: boolean) => void
   ): { row: HTMLDivElement; range: HTMLInputElement; sync: () => void } {
-    const valSpan = el('span', { class: 'val' }, [`${getVal()}${unit}`]);
+    const format = typeof formatValue === 'function' ? formatValue : (v: number) => `${v}${formatValue}`;
+    const valSpan = el('span', { class: 'val' }, [format(getVal())]);
     const range = el('input', {
       id: `slider-${++controlId}`,
       type: 'range',
@@ -164,7 +239,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     };
     range.addEventListener('input', () => {
       const num = Number(range.value);
-      valSpan.textContent = `${num}${unit}`;
+      valSpan.textContent = format(num);
       latestNum = num;
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         if (!rafId) {
@@ -180,7 +255,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         rafId = 0;
       }
       const num = Number(range.value);
-      valSpan.textContent = `${num}${unit}`;
+      valSpan.textContent = format(num);
       latestNum = num;
       onChange(num, false);
     });
@@ -191,7 +266,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const sync = () => {
       const current = getVal();
       range.value = String(current);
-      valSpan.textContent = `${current}${unit}`;
+      valSpan.textContent = format(current);
     };
     return { row, range, sync };
   }
@@ -241,15 +316,29 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const shadow = host.attachShadow({ mode: 'open' });
     uiStyleEl = el('style', {}, [buildPanelCss(cfg)]);
 
-    const fab = el('button', { class: 'fab', title: '点击打开面板 · 上下拖拽可调位置' }, [
-      '✦',
-    ]);
-    const drawer = el('div', { class: 'drawer' });
+    const fab = el(
+      'button',
+      {
+        class: 'fab',
+        title: '点击打开面板 · 上下拖拽可调位置',
+        'aria-label': '打开或收起 Aurora 美化控制台',
+        'aria-expanded': 'false',
+      },
+      ['✦']
+    );
+    fabEl = fab;
+    const drawer = el('div', {
+      class: 'drawer',
+      role: 'dialog',
+      'aria-label': 'Aurora 美化控制台',
+    });
     drawerEl = drawer;
 
-    const closeBtn = el('button', { class: 'close-btn', title: '收起' }, ['✕']);
+    const closeBtn = el('button', { class: 'close-btn', title: '收起', 'aria-label': '收起面板' }, [
+      '✕',
+    ]);
     const header = el('div', { class: 'header' }, [
-      el('span', { class: 'title' }, [`✦ Aurora 美化控制台 v${APP_VERSION}`]),
+      el('span', { class: 'title' }, ['✦ Aurora 美化控制台']),
       closeBtn,
     ]);
 
@@ -258,16 +347,51 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().enabled,
       (checked) => {
         deps.updateConfig({ enabled: checked });
-        syncWallpaperControls();
+        syncDependentControls();
         refreshTheme();
       }
     );
+
+    const sceneGrid = el('div', { class: 'scene-grid' });
+    const sceneButtons: Partial<Record<ScenePresetDef['id'], HTMLButtonElement>> = {};
+    const syncSceneButtons = (current: BeautifyConfig) => {
+      for (const scene of SCENE_PRESETS) {
+        const matched = (Object.entries(scene.patch) as Array<[keyof BeautifyConfig, unknown]>).every(
+          ([k, v]) => current[k] === v
+        );
+        const btn = sceneButtons[scene.id];
+        if (btn) btn.className = `scene-btn${matched ? ' active' : ''}`;
+      }
+    };
+
+    for (const scene of SCENE_PRESETS) {
+      const btn = el(
+        'button',
+        {
+          class: 'scene-btn',
+          title: `${scene.label}：${scene.desc}`,
+          onClick: () => {
+            deps.updateConfig(scene.patch);
+            refreshConfig();
+            refreshTheme();
+            setStatus(`已切换至「${scene.label}」场景`, 'ok');
+          },
+        },
+        [
+          el('span', { class: 'scene-name' }, [scene.label]),
+          el('span', { class: 'scene-desc' }, [scene.desc]),
+        ]
+      );
+      sceneButtons[scene.id] = btn;
+      sceneGrid.appendChild(btn);
+    }
 
     const codeMathToggle = makeCheckbox(
       '代码块与公式精修',
       () => deps.getConfig().codeMathPolish,
       (checked) => {
         deps.updateConfig({ codeMathPolish: checked });
+        syncSceneButtons(deps.getConfig());
       }
     );
 
@@ -277,20 +401,26 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const zenDescEl = el('div', { class: 'hint' }, [currentZenScheme.description]);
     const zenButtons: Partial<Record<ZenPreset, HTMLButtonElement>> = {};
 
+    const syncZenButtons = (activeZen: ZenPreset) => {
+      (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(([k, b]) => {
+        const full = k === 'cinema' ? ' span-full' : '';
+        b.className = `zen-btn${full}${k === activeZen ? ' active' : ''}`;
+      });
+      const zenMeta = ZEN_SCHEMES.find((s) => s.id === activeZen) ?? ZEN_SCHEMES[0];
+      zenDescEl.textContent = zenMeta.description;
+    };
+
     for (const scheme of ZEN_SCHEMES) {
+      const full = scheme.id === 'cinema' ? ' span-full' : '';
       const btn = el(
         'button',
         {
-          class: `zen-btn${cfg.zenPreset === scheme.id ? ' active' : ''}`,
+          class: `zen-btn${full}${cfg.zenPreset === scheme.id ? ' active' : ''}`,
           title: scheme.description,
           onClick: () => {
             deps.updateConfig({ zenPreset: scheme.id });
-            (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(
-              ([k, b]) => {
-                b.className = `zen-btn${k === scheme.id ? ' active' : ''}`;
-              }
-            );
-            zenDescEl.textContent = scheme.description;
+            syncZenButtons(scheme.id);
+            syncSceneButtons(deps.getConfig());
           },
         },
         [scheme.label]
@@ -304,6 +434,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().rainbowText,
       (checked) => {
         deps.updateConfig({ rainbowText: checked });
+        syncSceneButtons(deps.getConfig());
       }
     );
 
@@ -312,6 +443,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().glowHalo,
       (checked) => {
         deps.updateConfig({ glowHalo: checked });
+        syncSceneButtons(deps.getConfig());
       }
     );
 
@@ -320,6 +452,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().typingFx,
       (checked) => {
         deps.updateConfig({ typingFx: checked });
+        syncDependentControls();
       }
     );
 
@@ -328,6 +461,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().mouseTrail,
       (checked) => {
         deps.updateConfig({ mouseTrail: checked });
+        syncDependentControls();
       }
     );
 
@@ -336,6 +470,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().streamingGlow,
       (checked) => {
         deps.updateConfig({ streamingGlow: checked });
+        syncSceneButtons(deps.getConfig());
       }
     );
 
@@ -344,6 +479,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().miniToc,
       (checked) => {
         deps.updateConfig({ miniToc: checked });
+        syncSceneButtons(deps.getConfig());
       }
     );
 
@@ -352,6 +488,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       () => deps.getConfig().performanceMode,
       (checked) => {
         deps.updateConfig({ performanceMode: checked });
+        syncDependentControls();
       }
     );
 
@@ -381,6 +518,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       paletteButtons[opt.id] = btn;
       fxPaletteRow.appendChild(btn);
     }
+    const paletteWrap = el('div', { class: 'palette-wrap' }, [
+      el('label', {}, ['粒子配色']),
+      fxPaletteRow,
+    ]);
 
     const themeGrid = el('div', { class: 'theme-grid' });
     const themeButtons: Partial<Record<ThemeId, HTMLButtonElement>> = {};
@@ -394,7 +535,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       if (galleryBusy || deps.getConfig().theme === theme) return;
       deps.updateConfig({ theme });
       syncThemeButtonsUI(theme);
-      syncWallpaperControls();
+      syncDependentControls();
       refreshTheme();
     };
 
@@ -436,10 +577,17 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.blurPx.min,
       CONFIG_LIMITS.blurPx.max,
       CONFIG_LIMITS.blurPx.step,
-      '',
+      formatBlurReadout,
       () => deps.getConfig().blurPx,
-      (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
+      (v, defer) => {
+        deps.updateConfig({ blurPx: v }, { deferSave: defer });
+        syncSceneButtons(deps.getConfig());
+      }
     );
+    const blurHint = el('div', { class: 'hint', id: 'blur-mode-hint' });
+    blurSlider.range.setAttribute('aria-describedby', blurHint.id);
+    blurSlider.row.appendChild(blurHint);
+
     const opacitySlider = makeSlider(
       '卡片透明度',
       CONFIG_LIMITS.cardOpacity.min,
@@ -447,7 +595,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.cardOpacity.step,
       '%',
       () => deps.getConfig().cardOpacity,
-      (v, defer) => deps.updateConfig({ cardOpacity: v }, { deferSave: defer })
+      (v, defer) => {
+        deps.updateConfig({ cardOpacity: v }, { deferSave: defer });
+        syncSceneButtons(deps.getConfig());
+      }
     );
     const fontSlider = makeSlider(
       '正文字号',
@@ -474,7 +625,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const readingGuard = makeCheckbox(
       '亮色壁纸阅读保护',
       () => deps.getConfig().wallpaperReadingGuard,
-      (checked) => deps.updateConfig({ wallpaperReadingGuard: checked })
+      (checked) => {
+        deps.updateConfig({ wallpaperReadingGuard: checked });
+        syncSceneButtons(deps.getConfig());
+      }
     );
     const guardHint = el('div', { class: 'hint', id: 'wallpaper-guard-hint' }, [
       '开启后在壁纸上方为消息卡片与气泡垫入深色护眼底衬，防止浅色壁纸影响阅读对比度。',
@@ -482,26 +636,44 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     readingGuard.checkbox.setAttribute('aria-describedby', guardHint.id);
     const guardRow = el('div', { class: 'row' }, [readingGuard.row, guardHint]);
 
-    const syncWallpaperControls = () => {
-      const { enabled } = deps.getConfig();
-      const active = enabled && !deps.getWallpaperLibrary().auroraMode && Boolean(deps.getWallpaper());
+    const syncDependentControls = () => {
+      const current = deps.getConfig();
+      const wallActive =
+        current.enabled && !deps.getWallpaperLibrary().auroraMode && Boolean(deps.getWallpaper());
       dimSlider.sync();
       readingGuard.sync();
-      dimSlider.range.disabled = !active;
-      readingGuard.checkbox.disabled = !active;
-      dimSlider.row.classList.toggle('is-disabled', !active);
-      guardRow.classList.toggle('is-disabled', !active);
-      dimHint.textContent = !enabled
+      dimSlider.range.disabled = !wallActive;
+      readingGuard.checkbox.disabled = !wallActive;
+      dimSlider.row.classList.toggle('is-disabled', !wallActive);
+      guardRow.classList.toggle('is-disabled', !wallActive);
+      dimHint.textContent = !current.enabled
         ? '启用界面美化后生效'
-        : active
+        : wallActive
           ? '调节边缘暗化与四角主题光晕，0% 关闭'
           : '仅对自定义壁纸生效，当前使用极光背景';
+
+      const blurDisabled = !current.enabled || current.performanceMode;
+      blurSlider.sync();
+      blurSlider.range.disabled = blurDisabled;
+      blurSlider.row.classList.toggle('is-disabled', blurDisabled);
+      blurHint.textContent = !current.enabled
+        ? '启用界面美化后生效'
+        : current.performanceMode
+          ? '已由流畅性能模式统一关闭毛玻璃'
+          : '同步控制页面浮层、控制面板与悬浮目录的模糊度';
+
+      const particlesActive = current.typingFx || current.mouseTrail;
+      paletteWrap.classList.toggle('is-hidden', !particlesActive);
+
+      syncSceneButtons(current);
     };
 
-    const statusEl = el('div', { class: 'status' }, [getActiveWallpaperLabel()]);
+    const statusEl = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' }, [
+      getActiveWallpaperLabel(),
+    ]);
     statusElRef = statusEl;
 
-    const galleryStatusEl = el('div', { class: 'status' }, [
+    const galleryStatusEl = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' }, [
       `点击卡片一键切换，最多保存 ${MAX_WALLPAPER_PRESETS} 张壁纸预设`,
     ]);
 
@@ -525,13 +697,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const auroraBgBtn = el('button', { class: 'btn' }, ['极光背景']);
 
     const galleryTitle = el('span', { class: 'title' }, [
-      `✦ 预设壁纸 (0/${MAX_WALLPAPER_PRESETS})`,
+      `预设壁纸 (0/${MAX_WALLPAPER_PRESETS})`,
     ]);
-    const closeGalleryBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
+    const closeGalleryBtn = el('button', { class: 'back-btn', title: '返回控制台' }, ['← 返回']);
     const galleryAddBtn = el('button', { class: 'btn btn-accent', onClick: () => fileInput.click() }, [
       '+ 添加壁纸',
     ]);
     const autoSwitchMainCheck = el('input', {
+      id: `toggle-${++controlId}`,
       type: 'checkbox',
     }) as HTMLInputElement;
     autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
@@ -539,25 +712,41 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const autoSwitchSummaryEl = el('div', { class: 'status' });
     const galleryAutoBar = el('div', { class: 'gallery-auto-bar' }, [
       el('div', { class: 'row-inline' }, [
-        el('label', { class: 'row-inline', style: { cursor: 'pointer', gap: '6px', color: 'inherit' } }, [
-          autoSwitchMainCheck,
+        el('label', { for: autoSwitchMainCheck.id, style: { color: 'inherit', fontWeight: '600' } }, [
           '定时自动轮换',
         ]),
-        autoSwitchOpenBtn,
+        el('div', { class: 'row-inline', style: { gap: '8px' } }, [
+          autoSwitchOpenBtn,
+          autoSwitchMainCheck,
+        ]),
       ]),
       autoSwitchSummaryEl,
     ]);
     const galleryThemeBar = el('div', { class: 'gallery-theme-bar' });
     const galleryGrid = el('div', { class: 'gallery-grid' });
 
-    const galleryWin = el('div', { class: 'gallery-win' }, [
-      el('div', { class: 'header' }, [galleryTitle, closeGalleryBtn]),
+    const galleryWin = el('div', {
+      class: 'gallery-win',
+      role: 'dialog',
+      'aria-label': '预设壁纸库',
+    }, [
+      el('div', { class: 'header' }, [closeGalleryBtn, galleryTitle]),
       el('div', { class: 'btn-row' }, [galleryAddBtn]),
-      galleryAutoBar,
       galleryThemeBar,
       galleryGrid,
       galleryStatusEl,
     ]);
+
+    let pendingDeleteId: string | null = null;
+    let pendingDeleteTimer: number | null = null;
+
+    const clearPendingDelete = () => {
+      if (pendingDeleteTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(pendingDeleteTimer);
+        pendingDeleteTimer = null;
+      }
+      pendingDeleteId = null;
+    };
 
     const syncGalleryControls = () => {
       galleryAddBtn.disabled = presetWallBtn.disabled = auroraBgBtn.disabled = galleryBusy;
@@ -584,7 +773,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const refreshGallery = () => {
       syncGalleryControls();
-      syncWallpaperControls();
+      syncDependentControls();
       const lib = deps.getWallpaperLibrary();
       const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
 
@@ -598,7 +787,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const renderGallery = (lib: WallpaperLibraryState) => {
       const currentTheme = deps.getConfig().theme;
-      galleryTitle.textContent = `✦ 预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
+      galleryTitle.textContent = `预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
       galleryThemeBar.textContent = '';
 
       for (const theme of Object.values(THEMES)) {
@@ -652,13 +841,35 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             ([, pid]) => pid === preset.id
           )?.[0] ?? null;
 
+        const isConfirmingDel = pendingDeleteId === preset.id;
         const delBtn = el(
           'button',
           {
-            class: 'gallery-del',
-            title: '从预设库删除',
+            class: `gallery-del${isConfirmingDel ? ' confirming' : ''}`,
+            title: isConfirmingDel ? '再次点击确认删除' : '从预设库删除',
+            'aria-label': isConfirmingDel ? `确认删除 ${preset.name}` : `删除 ${preset.name}`,
             onClick: async (e: Event) => {
               e.stopPropagation();
+              if (galleryBusy) return;
+              if (pendingDeleteId !== preset.id) {
+                clearPendingDelete();
+                pendingDeleteId = preset.id;
+                setGalleryStatus(`再次点击「确认?」将移除「${preset.name}」`, 'neutral');
+                renderGallery(deps.getWallpaperLibrary());
+                if (typeof window !== 'undefined') {
+                  pendingDeleteTimer = window.setTimeout(() => {
+                    pendingDeleteTimer = null;
+                    if (pendingDeleteId === preset.id) {
+                      pendingDeleteId = null;
+                      if (galleryWin.classList.contains('open')) {
+                        renderGallery(deps.getWallpaperLibrary());
+                      }
+                    }
+                  }, 3000);
+                }
+                return;
+              }
+              clearPendingDelete();
               await runGalleryMutation(async () => {
                 const res = await deps.removeWallpaperFromLibrary(preset.id);
                 setStatus(getActiveWallpaperLabel(), 'neutral');
@@ -669,7 +880,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
               });
             },
           },
-          ['✕']
+          [isConfirmingDel ? '确认?' : '✕']
         );
 
         const bindSelect = el(
@@ -677,6 +888,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           {
             class: `gallery-bind${boundTheme ? ' matched' : ''}`,
             title: '为此壁纸匹配对应主题',
+            'aria-label': `为 ${preset.name} 匹配主题`,
             onPointerdown: (e: Event) => e.stopPropagation(),
             onClick: (e: Event) => e.stopPropagation(),
             onChange: async (e: Event) => {
@@ -686,7 +898,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
                 const nextTheme = Object.hasOwn(THEMES, rawVal) ? (rawVal as ThemeId) : null;
                 const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
                 if (!res.ok) {
-                  const message = nextTheme ? '匹配保存失败' : '取消绑定保存失败';
+                  const message = nextTheme ? '匹配保存失败，请检查存储空间后重试' : '取消绑定保存失败';
                   setStatus(message, 'err');
                   setGalleryStatus(message, 'err');
                   return;
@@ -725,14 +937,15 @@ export function createPanelController(deps: PanelDependencies): PanelController 
               card.click();
             },
             onClick: async () => {
+              clearPendingDelete();
               await runGalleryMutation(async () => {
                 const res = await deps.selectWallpaperFromLibrary(preset.id);
                 setStatus(
-                  res.ok ? `已切换为「${preset.name}」` : '切换壁纸失败',
+                  res.ok ? `已切换为「${preset.name}」` : '切换壁纸保存失败，请重试',
                   res.ok ? 'ok' : 'err'
                 );
                 setGalleryStatus(
-                  res.ok ? `正在使用「${preset.name}」` : '持久化失败，已临时应用',
+                  res.ok ? `正在使用「${preset.name}」` : '本地保存失败，已临时应用',
                   res.ok ? 'ok' : 'err'
                 );
               });
@@ -756,13 +969,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     refreshGalleryRef = refreshGallery;
     refreshGallery();
 
+    // Opening the wallpaper gallery lets users browse/upload without unexpectedly overwriting Aurora mode.
     bindSubwindow(galleryWin, presetWallBtn, closeGalleryBtn, () => {
-      void runGalleryMutation(async () => {
-        const res = await deps.activatePresetWallpaperMode();
-        const message = res.ok ? getActiveWallpaperLabel() : '启用预设壁纸保存失败';
-        setStatus(message, res.ok ? 'neutral' : 'err');
-        setGalleryStatus(message, res.ok ? 'neutral' : 'err');
-      });
+      clearPendingDelete();
+      renderGallery(deps.getWallpaperLibrary());
+      setGalleryStatus(getActiveWallpaperLabel(), 'neutral');
     });
 
     auroraBgBtn.addEventListener('click', () => {
@@ -786,7 +997,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
         let addedCount = 0;
         let lastDetail = '';
-        let lastVia = '';
         let hitFull = false;
 
         for (const file of files) {
@@ -801,12 +1011,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
               hitFull = true;
               break;
             }
-            setStatus('壁纸已临时预览，但存储写入失败', 'err');
-            setGalleryStatus('存储写入失败', 'err');
+            setStatus('本地空间不足，壁纸仅临时预览（可先删除旧壁纸释放空间）', 'err');
+            setGalleryStatus('本地空间不足，请先删除旧壁纸后重试', 'err');
             return;
           }
           addedCount += 1;
-          lastVia = saveRes.via ?? '';
           lastDetail = processed.compressed
             ? `${formatBytes(processed.originalBytes)} → ${formatBytes(processed.finalBytes)}`
             : formatBytes(processed.finalBytes);
@@ -820,11 +1029,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           setStatus(fullMsg, 'err');
           setGalleryStatus(fullMsg, 'err');
         } else if (addedCount === 1) {
-          const okMsg = `壁纸已存入预设库并应用 (${lastDetail}, ${lastVia})`;
+          const okMsg = `壁纸已存入本地预设库并应用 (${lastDetail})`;
           setStatus(okMsg, 'ok');
           setGalleryStatus(okMsg, 'ok');
         } else if (addedCount > 1) {
-          const multiMsg = `已批量存入 ${addedCount} 张壁纸 (${lastVia})`;
+          const multiMsg = `已批量存入 ${addedCount} 张壁纸至本地预设库`;
           setStatus(multiMsg, 'ok');
           setGalleryStatus(multiMsg, 'ok');
         }
@@ -843,11 +1052,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       mouseTrailToggle.sync();
       host.style.top = `${nextCfg.fabTopPct}%`;
 
-      (Object.entries(zenButtons) as Array<[ZenPreset, HTMLButtonElement]>).forEach(([k, b]) => {
-        b.className = `zen-btn${k === nextCfg.zenPreset ? ' active' : ''}`;
-      });
-      const zenMeta = ZEN_SCHEMES.find((s) => s.id === nextCfg.zenPreset) ?? ZEN_SCHEMES[0];
-      zenDescEl.textContent = zenMeta.description;
+      syncZenButtons(nextCfg.zenPreset);
 
       (Object.entries(paletteButtons) as Array<[FxPalette, HTMLButtonElement]>).forEach(
         ([k, b]) => {
@@ -861,29 +1066,38 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       blurSlider.sync();
       opacitySlider.sync();
       fontSlider.sync();
+      syncDependentControls();
       refreshTypoRef?.();
     };
     syncAllControlsRef = syncAllControls;
 
-    const closeRotationBtn = el('button', { class: 'close-btn', title: '返回预设壁纸' }, ['✕']);
-    const rotEnableCheck = el('input', { type: 'checkbox' }) as HTMLInputElement;
+    const closeRotationBtn = el('button', { class: 'back-btn', title: '返回控制台' }, ['← 返回']);
+    const rotEnableCheck = el('input', {
+      id: `toggle-${++controlId}`,
+      type: 'checkbox',
+    }) as HTMLInputElement;
     const rotIntervalGrid = el('div', { class: 'rotation-intervals' });
     const rotCustomNum = el('input', {
       type: 'number',
       min: '1',
       class: 'rot-num',
       value: '1',
+      'aria-label': '自定义轮换数值',
     }) as HTMLInputElement;
-    const rotCustomUnit = el('select', { class: 'rot-unit' }, [
-      el('option', { value: '1' }, ['秒']),
-      el('option', { value: '60' }, ['分钟']),
-      el('option', { value: '3600' }, ['小时']),
-    ]) as HTMLSelectElement;
+    const rotCustomUnit = el(
+      'select',
+      { class: 'rot-unit', 'aria-label': '自定义轮换时间单位' },
+      [
+        el('option', { value: '1' }, ['秒']),
+        el('option', { value: '60' }, ['分钟']),
+        el('option', { value: '3600' }, ['小时']),
+      ]
+    ) as HTMLSelectElement;
     const rotCustomApplyBtn = el('button', { class: 'btn-compact' }, ['应用']);
     const rotOrderList = el('div', { class: 'rotation-list' });
     const rotResetBtn = el('button', { class: 'btn' }, ['恢复默认顺序']);
     const rotNextNowBtn = el('button', { class: 'btn btn-accent' }, ['立即切下一套']);
-    const rotStatusEl = el('div', { class: 'status' }, [
+    const rotStatusEl = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' }, [
       '开启后按顺序定时切换主题及对应匹配壁纸',
     ]);
 
@@ -892,10 +1106,14 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       rotStatusEl.className = tone === 'neutral' ? 'status' : `status ${tone}`;
     };
 
-    const rotationWin = el('div', { class: 'rotation-win' }, [
-      el('div', { class: 'header' }, [el('span', { class: 'title' }, ['✦ 自动轮换设置']), closeRotationBtn]),
-      el('label', { class: 'row-inline', style: { cursor: 'pointer', color: 'inherit' } }, [
-        el('span', {}, ['开启定时自动轮换']),
+    const rotationWin = el('div', {
+      class: 'rotation-win',
+      role: 'dialog',
+      'aria-label': '自动轮换设置',
+    }, [
+      el('div', { class: 'header' }, [closeRotationBtn, el('span', { class: 'title' }, ['自动轮换设置'])]),
+      el('div', { class: 'row-inline' }, [
+        el('label', { for: rotEnableCheck.id, style: { color: 'inherit' } }, ['开启定时自动轮换']),
         rotEnableCheck,
       ]),
       el('div', { class: 'row' }, [
@@ -1023,12 +1241,22 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
         const upBtn = el(
           'button',
-          { class: 'rot-move', title: '上移', onClick: () => moveItem(-1) },
+          {
+            class: 'rot-move',
+            title: '上移',
+            'aria-label': `上移 ${theme.fullLabel}`,
+            onClick: () => moveItem(-1),
+          },
           ['↑']
         ) as HTMLButtonElement;
         const downBtn = el(
           'button',
-          { class: 'rot-move', title: '下移', onClick: () => moveItem(1) },
+          {
+            class: 'rot-move',
+            title: '下移',
+            'aria-label': `下移 ${theme.fullLabel}`,
+            onClick: () => moveItem(1),
+          },
           ['↓']
         ) as HTMLButtonElement;
         upBtn.disabled = !isIncluded || enabledIdx === 0;
@@ -1089,32 +1317,11 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       setRotStatus(`已切换至「${THEMES[deps.getConfig().theme].fullLabel}」`, 'ok');
     });
 
-    const fontOpenBtn = el('button', { class: 'btn-compact' }, ['选择字体']);
-    const fontSummaryEl = el('div', { class: 'status' });
-    const fontLaunchBar = el('div', { class: 'typo-launch-bar' }, [
-      el('div', { class: 'row-inline' }, [
-        el('span', { style: { fontSize: '12px', fontWeight: '600' } }, ['阅读字体风格']),
-        fontOpenBtn,
-      ]),
-      fontSummaryEl,
-    ]);
-
-    const spacingOpenBtn = el('button', { class: 'btn-compact' }, ['调整间距']);
-    const spacingSummaryEl = el('div', { class: 'status' });
-    const spacingLaunchBar = el('div', { class: 'typo-launch-bar' }, [
-      el('div', { class: 'row-inline' }, [
-        el('span', { style: { fontSize: '12px', fontWeight: '600' } }, ['间距与阅读排版']),
-        spacingOpenBtn,
-      ]),
-      spacingSummaryEl,
-    ]);
-
-    const closeFontBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
-    const closeSpacingBtn = el('button', { class: 'close-btn', title: '返回控制台' }, ['✕']);
+    // Inline font picker & collapsible fine spacing inside Tab 2 (eliminates redundant modal subwindows).
     const typoFontList = el('div', { class: 'typo-fonts' });
-    const fontResetBtn = el('button', { class: 'btn' }, ['恢复默认字体']);
-    const spacingResetBtn = el('button', { class: 'btn' }, ['恢复默认间距']);
     const typoFontBtns: Partial<Record<FontPreset, HTMLButtonElement>> = {};
+    const spacingFoldMeta = el('span', { class: 'fold-meta' });
+    const spacingResetBtn = el('button', { class: 'btn-compact' }, ['恢复默认间距']);
 
     const lineHeightSlider = makeSlider(
       '正文行高比例',
@@ -1143,11 +1350,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const renderTypo = () => {
       const cfgNow = deps.getConfig();
-      const activeFontMeta = Object.hasOwn(FONT_PRESETS, cfgNow.fontPreset)
-        ? FONT_PRESETS[cfgNow.fontPreset]
-        : FONT_PRESETS.sans;
-      fontSummaryEl.textContent = `${activeFontMeta.label} · ${activeFontMeta.description}`;
-      spacingSummaryEl.textContent = `行高 ${cfgNow.lineHeight}× · 段落间距 ${cfgNow.paragraphGap}px`;
+      spacingFoldMeta.textContent = `行高 ${cfgNow.lineHeight}× · 段距 ${cfgNow.paragraphGap}px`;
 
       (Object.entries(typoFontBtns) as Array<[FontPreset, HTMLButtonElement]>).forEach(
         ([fid, btn]) => {
@@ -1159,11 +1362,18 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       paragraphGapSlider.sync();
     };
 
+    const FONT_SHORT_LABELS: Record<FontPreset, string> = {
+      sans: '现代无衬线',
+      serif: '文艺衬线体',
+      mono: '极客等宽',
+    };
+
     for (const preset of Object.values(FONT_PRESETS)) {
       const btn = el(
         'button',
         {
           class: `typo-font-card${deps.getConfig().fontPreset === preset.id ? ' active' : ''}`,
+          title: `${preset.label} · ${preset.description}`,
           onClick: () => {
             deps.updateConfig({ fontPreset: preset.id });
             renderTypo();
@@ -1175,50 +1385,28 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             { class: 'typo-font-sample', style: { fontFamily: preset.stack } },
             [preset.sample]
           ),
-          el('span', { class: 'theme-meta' }, [
-            el('span', { class: 'theme-name' }, [preset.label]),
-            el('span', { class: 'theme-tag' }, [preset.description]),
-          ]),
+          el('span', { class: 'typo-font-label' }, [FONT_SHORT_LABELS[preset.id]]),
         ]
       );
       typoFontBtns[preset.id] = btn;
       typoFontList.appendChild(btn);
     }
 
-    const fontWin = el('div', { class: 'font-win' }, [
-      el('div', { class: 'header' }, [
-        el('span', { class: 'title' }, ['✦ 阅读字体风格']),
-        closeFontBtn,
+    const spacingFold = el('details', { class: 'fold' }, [
+      el('summary', { class: 'fold-summary' }, [
+        el('span', {}, ['精细行高与段距']),
+        spacingFoldMeta,
       ]),
-      el('div', { class: 'row', style: { flex: '1' } }, [
-        el('label', {}, ['选择正文阅读字体（代码块与公式保持独立）']),
-        typoFontList,
-      ]),
-      el('div', { class: 'btn-row' }, [fontResetBtn]),
-    ]);
-
-    const spacingWin = el('div', { class: 'spacing-win' }, [
-      el('div', { class: 'header' }, [
-        el('span', { class: 'title' }, ['✦ 间距与阅读排版']),
-        closeSpacingBtn,
-      ]),
-      el('div', { class: 'row', style: { flex: '1', gap: '14px' } }, [
+      el('div', { class: 'fold-body' }, [
         lineHeightSlider.row,
         paragraphGapSlider.row,
+        el('div', { class: 'row-inline', style: { justifyContent: 'flex-end' } }, [spacingResetBtn]),
       ]),
-      el('div', { class: 'btn-row' }, [spacingResetBtn]),
     ]);
 
     refreshTypoRef = renderTypo;
     renderTypo();
 
-    bindSubwindow(fontWin, fontOpenBtn, closeFontBtn, renderTypo);
-    fontResetBtn.addEventListener('click', () => {
-      deps.updateConfig({ fontPreset: DEFAULT_CONFIG.fontPreset });
-      renderTypo();
-    });
-
-    bindSubwindow(spacingWin, spacingOpenBtn, closeSpacingBtn, renderTypo);
     spacingResetBtn.addEventListener('click', () => {
       deps.updateConfig({
         lineHeight: DEFAULT_CONFIG.lineHeight,
@@ -1227,11 +1415,34 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       renderTypo();
     });
 
+    // 2-step confirmation for destructive reset to prevent accidental wipe.
+    let resetArmed = false;
+    let resetArmTimer: number | null = null;
+    const disarmReset = () => {
+      if (resetArmTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(resetArmTimer);
+        resetArmTimer = null;
+      }
+      resetArmed = false;
+      resetConfigBtn.textContent = '恢复默认设置';
+      resetConfigBtn.className = 'btn-compact';
+    };
+
     const resetConfigBtn = el(
       'button',
       {
-        class: 'btn',
+        class: 'btn-compact',
         onClick: () => {
+          if (!resetArmed) {
+            resetArmed = true;
+            resetConfigBtn.textContent = '再次点击确认恢复';
+            resetConfigBtn.className = 'btn-compact btn-danger-confirm';
+            if (typeof window !== 'undefined') {
+              resetArmTimer = window.setTimeout(disarmReset, 3000);
+            }
+            return;
+          }
+          disarmReset();
           deps.updateConfig({ ...DEFAULT_CONFIG });
           refreshConfig();
           refreshTheme();
@@ -1248,49 +1459,76 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       { id: 'layout', label: '质感排版' },
       { id: 'effects', label: '沉浸特效' },
     ];
-    const tabBar = el('div', { class: 'tab-bar' });
+    const tabBar = el('div', { class: 'tab-bar', role: 'tablist' });
     const tabButtons: Partial<Record<TabId, HTMLButtonElement>> = {};
 
     const tabPanels: Record<TabId, HTMLDivElement> = {
-      themes: el('div', { class: 'tab-panel active' }, [
-        el('div', { class: 'row' }, [el('label', {}, ['审美主题预设']), themeGrid]),
-        el('div', { class: 'row' }, [
-          el('label', {}, ['自定义背景壁纸']),
+      themes: el('div', { class: 'tab-panel active', role: 'tabpanel' }, [
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['一键场景预设']),
+          sceneGrid,
+        ]),
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['审美主题与壁纸']),
+          themeGrid,
           el('div', { class: 'btn-row' }, [presetWallBtn, auroraBgBtn, fileInput]),
           statusEl,
+          galleryAutoBar,
         ]),
-        dimSlider.row,
-        guardRow,
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['壁纸对比度与护眼']),
+          dimSlider.row,
+          guardRow,
+        ]),
       ]),
-      layout: el('div', { class: 'tab-panel' }, [
-        widthSlider.row,
-        blurSlider.row,
-        opacitySlider.row,
-        fontSlider.row,
-        fontLaunchBar,
-        spacingLaunchBar,
+      layout: el('div', { class: 'tab-panel', role: 'tabpanel' }, [
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['版面与玻璃材质']),
+          widthSlider.row,
+          blurSlider.row,
+          opacitySlider.row,
+          fontSlider.row,
+        ]),
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['阅读字体与间距']),
+          typoFontList,
+          spacingFold,
+        ]),
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['阅读辅助']),
+          codeMathToggle.row,
+          miniTocToggle.row,
+        ]),
       ]),
-      effects: el('div', { class: 'tab-panel' }, [
-        el('div', { class: 'row' }, [el('label', {}, ['沉浸模式方案']), zenGrid, zenDescEl]),
-        codeMathToggle.row,
-        streamingGlowToggle.row,
-        miniTocToggle.row,
-        el('div', { class: 'row' }, [
+      effects: el('div', { class: 'tab-panel', role: 'tabpanel' }, [
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['沉浸布局模式']),
+          zenGrid,
+          zenDescEl,
+        ]),
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['性能总闸']),
           performanceModeToggle.row,
           el('div', { class: 'hint' }, ['同时停用呼吸动画，降低 Canvas 绘制频率并减少粒子与拖尾。']),
         ]),
-        rainbowTextToggle.row,
-        glowHaloToggle.row,
-        typingFxToggle.row,
-        mouseTrailToggle.row,
-        fxPaletteRow,
+        el('div', { class: 'section' }, [
+          el('div', { class: 'section-title' }, ['动态装饰']),
+          streamingGlowToggle.row,
+          rainbowTextToggle.row,
+          glowHaloToggle.row,
+          typingFxToggle.row,
+          mouseTrailToggle.row,
+          paletteWrap,
+        ]),
       ]),
     };
 
     const setActiveTab = (nextTab: TabId) => {
       activeTab = nextTab;
       (Object.entries(tabButtons) as Array<[TabId, HTMLButtonElement]>).forEach(([id, btn]) => {
-        btn.className = `tab-btn${id === activeTab ? ' active' : ''}`;
+        const selected = id === activeTab;
+        btn.className = `tab-btn${selected ? ' active' : ''}`;
+        btn.setAttribute('aria-selected', String(selected));
       });
       (Object.entries(tabPanels) as Array<[TabId, HTMLDivElement]>).forEach(([id, panel]) => {
         panel.className = `tab-panel${id === activeTab ? ' active' : ''}`;
@@ -1298,10 +1536,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     };
 
     for (const def of tabDefs) {
+      const selected = def.id === activeTab;
       const btn = el(
         'button',
         {
-          class: `tab-btn${def.id === activeTab ? ' active' : ''}`,
+          class: `tab-btn${selected ? ' active' : ''}`,
+          role: 'tab',
+          'aria-selected': String(selected),
           onClick: () => setActiveTab(def.id),
         },
         [def.label]
@@ -1317,7 +1558,8 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     ]);
 
     const footer = el('div', { class: 'drawer-footer' }, [
-      el('div', { class: 'btn-row' }, [resetConfigBtn]),
+      el('span', { class: 'version-tag' }, [`v${APP_VERSION}`]),
+      resetConfigBtn,
     ]);
 
     drawer.append(
@@ -1327,9 +1569,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       tabBody,
       footer,
       galleryWin,
-      rotationWin,
-      fontWin,
-      spacingWin
+      rotationWin
     );
 
     let dragActive = false;
@@ -1395,15 +1635,20 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     closeBtn.addEventListener('click', closeDrawer);
 
     // Rotation overlays the gallery, so Escape dismisses it first.
-    subwindows = [rotationWin, galleryWin, fontWin, spacingWin];
+    subwindows = [rotationWin, galleryWin];
+    syncDependentControls();
     shadow.append(uiStyleEl, fab, drawer);
     (document.body || document.documentElement).appendChild(host);
     attachGlobalCloseListeners();
   }
 
   function toggleDrawer(): void {
-    if (drawerEl?.classList.contains('open')) closeDrawer();
-    else drawerEl?.classList.add('open');
+    if (drawerEl?.classList.contains('open')) {
+      closeDrawer();
+    } else {
+      drawerEl?.classList.add('open');
+      syncDrawerExpanded();
+    }
   }
 
   return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus, refreshConfig };

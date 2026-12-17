@@ -54,7 +54,7 @@ function buildBackdropRules(
     ) / 100;
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
-  const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.82) : 'transparent';
+  const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.84) : 'transparent';
   if (hasWallpaper && mode === 'external') {
     const image = buildWallpaperBackdrop('var(--ga-wall-image, none)', t, dimAlpha);
     return {
@@ -500,13 +500,14 @@ export function buildThemeCss(
   const bubbleShadow = '0 6px 20px rgba(0, 0, 0, 0.22)';
   const cardShadow = '0 8px 26px rgba(0, 0, 0, 0.18)';
   const quoteWash = 'rgba(255, 255, 255, 0.035)';
-  const tableSurfaceBg = hexToRgba(t.bg, 0.42);
-  const tableOuterBorder = hexToRgba(t.accent, 0.62);
-  const tableHeaderBorder = hexToRgba(t.accent, 0.54);
-  const tableCellBorder = hexToRgba(t.accent, 0.34);
-  const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)})`;
-  const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
-  const tableHoverBg = hexToRgba(t.accent, 0.13);
+  const tableSurfaceBg = hexToRgba(t.bg, 0.68);
+  const tableOuterBorder = hexToRgba(t.accent, 0.44);
+  const tableHeaderBorder = hexToRgba(t.accent, 0.42);
+  const tableCellBorder = hexToRgba(t.accent, 0.22);
+  const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.16)}, ${hexToRgba(t.accentSecondary, 0.11)})`;
+  const tableStripeBg = hexToRgba(t.accentSecondary, 0.035);
+  const tableHoverBg = hexToRgba(t.accent, 0.10);
+  const selectionBg = hexToRgba(t.accent, 0.28);
   const sourceWrappers =
     ':is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container)';
   const sourceCards = ':is(inline-source-card, source-card)';
@@ -577,6 +578,10 @@ export function buildThemeCss(
     }
 
     /* 1. 全局背景与渲染质感 */
+    ::selection {
+      background: ${selectionBg};
+      color: var(--ga-text);
+    }
     ${
       !backdrop
         ? `

@@ -32,7 +32,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-export function floatingGlass(performanceMode: boolean, blur: number, saturation: number): string {
-  const filter = performanceMode ? 'none' : `blur(${blur}px) saturate(${saturation}%)`;
+export function floatingGlass(
+  performanceMode: boolean,
+  blurSetting: number,
+  maxBlur: number,
+  saturation = 135
+): string {
+  const normalized = Number.isFinite(blurSetting) ? Math.max(0, Math.min(28, blurSetting)) : 0;
+  if (performanceMode || normalized === 0) {
+    return 'backdrop-filter: none; -webkit-backdrop-filter: none;';
+  }
+  const px = Math.round(((normalized / 28) * maxBlur) * 100) / 100;
+  const filter = `blur(${px}px) saturate(${saturation}%)`;
   return `backdrop-filter: ${filter}; -webkit-backdrop-filter: ${filter};`;
 }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.10.6
+// @version      1.11.0
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.10.6" : "1.10.6";
+  var APP_VERSION = true ? "1.11.0" : "1.11.0";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -87,13 +87,13 @@
     fontPreset: "sans",
     lineHeight: 1.75,
     paragraphGap: 12,
-    rainbowText: true,
-    glowHalo: true,
-    typingFx: true,
-    mouseTrail: true,
+    rainbowText: false,
+    glowHalo: false,
+    typingFx: false,
+    mouseTrail: false,
     fxPalette: "rainbow",
     wallpaperDim: 45,
-    wallpaperReadingGuard: false,
+    wallpaperReadingGuard: true,
     autoSwitch: {
       enabled: false,
       intervalSec: 60,
@@ -139,7 +139,7 @@
       surface: "rgba(22, 17, 37, 0.62)",
       surfaceElevated: "rgba(28, 21, 46, 0.80)",
       userBubble: "linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(236, 72, 153, 0.18))",
-      modelCard: "rgba(20, 15, 34, 0.46)",
+      modelCard: "rgba(20, 15, 34, 0.68)",
       border: "rgba(255, 226, 238, 0.13)",
       borderHover: "rgba(251, 191, 36, 0.38)",
       borderGlow: "rgba(251, 191, 36, 0.60)",
@@ -164,7 +164,7 @@
       surface: "rgba(7, 26, 23, 0.64)",
       surfaceElevated: "rgba(10, 34, 30, 0.82)",
       userBubble: "linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(6, 182, 212, 0.18))",
-      modelCard: "rgba(6, 23, 20, 0.46)",
+      modelCard: "rgba(6, 23, 20, 0.68)",
       border: "rgba(167, 243, 208, 0.13)",
       borderHover: "rgba(52, 211, 153, 0.40)",
       borderGlow: "rgba(45, 212, 191, 0.58)",
@@ -189,7 +189,7 @@
       surface: "rgba(23, 11, 16, 0.66)",
       surfaceElevated: "rgba(32, 15, 22, 0.84)",
       userBubble: "linear-gradient(135deg, rgba(225, 29, 72, 0.24), rgba(245, 158, 11, 0.16))",
-      modelCard: "rgba(20, 10, 14, 0.48)",
+      modelCard: "rgba(20, 10, 14, 0.70)",
       border: "rgba(255, 214, 224, 0.12)",
       borderHover: "rgba(251, 113, 133, 0.40)",
       borderGlow: "rgba(251, 113, 133, 0.58)",
@@ -214,7 +214,7 @@
       surface: "rgba(24, 19, 46, 0.62)",
       surfaceElevated: "rgba(32, 26, 60, 0.80)",
       userBubble: "linear-gradient(135deg, rgba(249, 168, 212, 0.22), rgba(129, 140, 248, 0.20))",
-      modelCard: "rgba(21, 17, 42, 0.45)",
+      modelCard: "rgba(21, 17, 42, 0.66)",
       border: "rgba(245, 208, 254, 0.14)",
       borderHover: "rgba(249, 168, 212, 0.42)",
       borderGlow: "rgba(249, 168, 212, 0.58)",
@@ -239,7 +239,7 @@
       surface: "rgba(10, 13, 22, 0.72)",
       surfaceElevated: "rgba(15, 19, 32, 0.88)",
       userBubble: "linear-gradient(135deg, rgba(0, 245, 212, 0.18), rgba(255, 42, 133, 0.16))",
-      modelCard: "rgba(11, 14, 24, 0.52)",
+      modelCard: "rgba(11, 14, 24, 0.72)",
       border: "rgba(0, 245, 212, 0.22)",
       borderHover: "rgba(0, 245, 212, 0.50)",
       borderGlow: "rgba(0, 245, 212, 0.72)",
@@ -2698,8 +2698,8 @@
     `);
     }
     if (cfg.glowHalo) {
-      const haloGradient = "conic-gradient(from 135deg, #fbbf24 0deg, #f472b6 72deg, #c084fc 144deg, #38bdf8 216deg, #34d399 288deg, #fbbf24 360deg)";
-      const outerBloom = "0 10px 32px rgba(0, 0, 0, 0.42), 0 0 22px -4px rgba(251, 191, 36, 0.24), 0 0 32px -6px rgba(192, 132, 252, 0.22)";
+      const haloGradient = "conic-gradient(from 135deg, var(--ga-accent) 0deg, var(--ga-accent-secondary) 120deg, var(--ga-border-glow) 240deg, var(--ga-accent) 360deg)";
+      const outerBloom = "0 10px 30px rgba(0, 0, 0, 0.40), 0 0 22px -6px var(--ga-border-glow)";
       parts.push(`
       /* 流光呼吸光环：悬浮输入坞 */
       input-area-v2,
@@ -2745,7 +2745,7 @@
         position: relative !important;
         border-radius: 12px !important;
         background: var(--ga-surface-elevated) !important;
-        box-shadow: 0 0 16px -4px rgba(251, 191, 36, 0.34), 0 0 24px -8px rgba(168, 85, 247, 0.28) !important;
+        box-shadow: 0 0 18px -6px var(--ga-border-glow) !important;
       }
 
       [${ACTIVE_CONV_ATTR}="true"]::after,
@@ -3201,7 +3201,7 @@ ${CINEMA_EXTRA_RULES}`;
     ) / 100;
     const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
     const hasWallpaper = Boolean(safeWallpaperUrl);
-    const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.82) : "transparent";
+    const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.84) : "transparent";
     if (hasWallpaper && mode === "external") {
       const image = buildWallpaperBackdrop("var(--ga-wall-image, none)", t, dimAlpha);
       return {
@@ -3612,13 +3612,14 @@ ${CINEMA_EXTRA_RULES}`;
     const bubbleShadow = "0 6px 20px rgba(0, 0, 0, 0.22)";
     const cardShadow = "0 8px 26px rgba(0, 0, 0, 0.18)";
     const quoteWash = "rgba(255, 255, 255, 0.035)";
-    const tableSurfaceBg = hexToRgba(t.bg, 0.42);
-    const tableOuterBorder = hexToRgba(t.accent, 0.62);
-    const tableHeaderBorder = hexToRgba(t.accent, 0.54);
-    const tableCellBorder = hexToRgba(t.accent, 0.34);
-    const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)})`;
-    const tableStripeBg = hexToRgba(t.accentSecondary, 0.045);
-    const tableHoverBg = hexToRgba(t.accent, 0.13);
+    const tableSurfaceBg = hexToRgba(t.bg, 0.68);
+    const tableOuterBorder = hexToRgba(t.accent, 0.44);
+    const tableHeaderBorder = hexToRgba(t.accent, 0.42);
+    const tableCellBorder = hexToRgba(t.accent, 0.22);
+    const tableHeaderBg = `linear-gradient(135deg, ${hexToRgba(t.accent, 0.16)}, ${hexToRgba(t.accentSecondary, 0.11)})`;
+    const tableStripeBg = hexToRgba(t.accentSecondary, 0.035);
+    const tableHoverBg = hexToRgba(t.accent, 0.1);
+    const selectionBg = hexToRgba(t.accent, 0.28);
     const sourceWrappers = ":is(source-footnote, sources-carousel-inline, source-inline-chip, .source-inline-chip-container)";
     const sourceCards = ":is(inline-source-card, source-card)";
     const overlaySourceCards = ":is(inline-source-card, source-card, sources-carousel-inline, source-footnote)";
@@ -3684,6 +3685,10 @@ ${CINEMA_EXTRA_RULES}`;
     }
 
     /* 1. 全局背景与渲染质感 */
+    ::selection {
+      background: ${selectionBg};
+      color: var(--ga-text);
+    }
     ${!backdrop ? `
     html {
       color-scheme: dark !important;
@@ -4172,8 +4177,13 @@ ${CINEMA_EXTRA_RULES}`;
     }
     return node;
   }
-  function floatingGlass(performanceMode, blur, saturation) {
-    const filter = performanceMode ? "none" : `blur(${blur}px) saturate(${saturation}%)`;
+  function floatingGlass(performanceMode, blurSetting, maxBlur, saturation = 135) {
+    const normalized = Number.isFinite(blurSetting) ? Math.max(0, Math.min(28, blurSetting)) : 0;
+    if (performanceMode || normalized === 0) {
+      return "backdrop-filter: none; -webkit-backdrop-filter: none;";
+    }
+    const px = Math.round(normalized / 28 * maxBlur * 100) / 100;
+    const filter = `blur(${px}px) saturate(${saturation}%)`;
     return `backdrop-filter: ${filter}; -webkit-backdrop-filter: ${filter};`;
   }
 
@@ -4190,14 +4200,26 @@ ${CINEMA_EXTRA_RULES}`;
     const activeBorder = cfg.enabled ? t.borderGlow : "rgba(122, 162, 255, 0.65)";
     const specular = cfg.enabled ? t.specular : "inset 0 1px 0 rgba(255, 255, 255, 0.12)";
     const shadow = cfg.enabled ? t.shadow : "0 20px 50px rgba(0, 0, 0, 0.48)";
-    const btnBg = "rgba(255, 255, 255, 0.06)";
-    const btnHover = "rgba(255, 255, 255, 0.13)";
-    const activeBg = "rgba(122, 162, 255, 0.18)";
-    const swatchBorder = "rgba(255, 255, 255, 0.35)";
+    const sectionBg = cfg.enabled ? hexToRgba(t.text, 0.035) : "rgba(255, 255, 255, 0.035)";
+    const btnBg = cfg.enabled ? hexToRgba(t.text, 0.055) : "rgba(255, 255, 255, 0.06)";
+    const btnHover = cfg.enabled ? hexToRgba(t.text, 0.115) : "rgba(255, 255, 255, 0.13)";
+    const activeBg = cfg.enabled ? hexToRgba(t.accent, 0.16) : "rgba(122, 162, 255, 0.18)";
+    const swatchBorder = cfg.enabled ? hexToRgba(t.text, 0.28) : "rgba(255, 255, 255, 0.30)";
+    const inputBg = cfg.enabled ? hexToRgba(t.bg, 0.62) : "rgba(8, 11, 20, 0.58)";
     const statusOk = "#4ade80";
     const statusErr = "#f87171";
+    const dangerBg = "rgba(248, 113, 113, 0.16)";
+    const dangerBorder = "rgba(248, 113, 113, 0.56)";
     return `
     * { box-sizing: border-box; }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    summary:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid ${accent};
+      outline-offset: 2px;
+    }
     .fab {
       position: absolute;
       top: 0;
@@ -4208,9 +4230,9 @@ ${CINEMA_EXTRA_RULES}`;
       justify-content: center;
       width: 36px;
       height: 48px;
-      border-radius: 14px 0 0 14px;
+      border-radius: 16px 0 0 16px;
       background: ${fabBg};
-      ${floatingGlass(cfg.performanceMode, 18, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
       border: 1px solid ${activeBorder};
       border-right: none;
       color: ${accent};
@@ -4233,14 +4255,14 @@ ${CINEMA_EXTRA_RULES}`;
       top: 50%;
       right: 52px;
       transform: translateY(-50%);
-      width: 336px;
+      width: 344px;
       max-width: calc(100vw - 68px);
       max-height: 84vh;
       overflow: hidden;
       padding: 16px;
-      border-radius: 18px;
+      border-radius: 16px;
       background: ${bg};
-      ${floatingGlass(cfg.performanceMode, 26, 165)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
       border: 1px solid ${border};
       box-shadow: ${shadow}, ${specular};
       color: ${text};
@@ -4255,13 +4277,13 @@ ${CINEMA_EXTRA_RULES}`;
       grid-template-columns: repeat(3, 1fr);
       gap: 6px;
       padding: 4px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.04);
+      border-radius: 10px;
+      background: ${sectionBg};
       border: 1px solid ${border};
     }
     .tab-btn {
       padding: 6px 6px;
-      border-radius: 8px;
+      border-radius: 6px;
       border: 1px solid transparent;
       background: transparent;
       color: ${muted};
@@ -4270,7 +4292,7 @@ ${CINEMA_EXTRA_RULES}`;
       cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
-    .tab-btn:hover { color: ${text}; background: rgba(255, 255, 255, 0.05); }
+    .tab-btn:hover { color: ${text}; background: ${btnBg}; }
     .tab-btn.active {
       background: ${activeBg};
       border-color: ${activeBorder};
@@ -4283,7 +4305,7 @@ ${CINEMA_EXTRA_RULES}`;
       flex-direction: column;
       gap: 12px;
       padding-right: 2px;
-      max-height: calc(84vh - 205px);
+      max-height: calc(84vh - 200px);
     }
     .tab-body::-webkit-scrollbar { width: 5px; }
     .tab-body::-webkit-scrollbar-track { background: transparent; }
@@ -4294,20 +4316,77 @@ ${CINEMA_EXTRA_RULES}`;
     .tab-panel {
       display: none;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
     .tab-panel.active { display: flex; }
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      border-radius: 10px;
+      background: ${sectionBg};
+      border: 1px solid ${border};
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: ${text};
+      line-height: 1.3;
+    }
+    .scene-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .scene-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 7px 8px;
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${text};
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .scene-btn:hover { background: ${btnHover}; border-color: ${activeBorder}; }
+    .scene-btn.active {
+      background: ${activeBg};
+      border-color: ${activeBorder};
+    }
+    .scene-name {
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+    .scene-desc {
+      font-size: 11px;
+      color: ${muted};
+      line-height: 1.25;
+    }
     .drawer-footer {
       border-top: 1px solid ${border};
       padding-top: 10px;
       display: flex;
-      flex-direction: column;
-      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .version-tag {
+      font-size: 11px;
+      color: ${muted};
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       padding-bottom: 8px;
       border-bottom: 1px solid ${border};
     }
@@ -4318,13 +4397,26 @@ ${CINEMA_EXTRA_RULES}`;
       color: ${muted};
       width: 26px;
       height: 26px;
-      border-radius: 8px;
+      border-radius: 6px;
       cursor: pointer;
       font-size: 14px;
+      flex-shrink: 0;
     }
     .close-btn:hover { background: ${btnHover}; color: ${text}; }
+    .back-btn {
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      color: ${text};
+      font-size: 12px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .back-btn:hover { background: ${btnHover}; border-color: ${activeBorder}; }
     .row { display: flex; flex-direction: column; gap: 6px; }
-    .row.is-disabled { opacity: 0.75; }
+    .row.is-disabled { opacity: 0.65; }
     .row.is-disabled input:disabled { cursor: not-allowed; }
     .row-inline {
       display: flex;
@@ -4332,8 +4424,16 @@ ${CINEMA_EXTRA_RULES}`;
       justify-content: space-between;
       gap: 8px;
     }
+    .palette-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 4px;
+      border-top: 1px solid ${border};
+    }
+    .palette-wrap.is-hidden { display: none; }
     label { color: ${muted}; font-size: 12px; }
-    .val { color: ${accent}; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .val { color: ${accent}; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
     .theme-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -4361,20 +4461,21 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .zen-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 6px;
     }
     .zen-btn {
       padding: 6px 8px;
-      border-radius: 9px;
+      border-radius: 10px;
       background: ${btnBg};
       border: 1px solid ${border};
       color: ${text};
       cursor: pointer;
       text-align: center;
-      font-size: 11.5px;
+      font-size: 12px;
       transition: background 0.15s ease, border-color 0.15s ease;
     }
+    .zen-btn.span-full { grid-column: 1 / -1; }
     .zen-btn:hover { background: ${btnHover}; }
     .zen-btn.active {
       background: ${activeBg};
@@ -4392,7 +4493,7 @@ ${CINEMA_EXTRA_RULES}`;
       border-radius: 6px;
       border: 1px solid ${swatchBorder};
       flex-shrink: 0;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
     }
     .theme-meta {
       display: flex;
@@ -4408,9 +4509,9 @@ ${CINEMA_EXTRA_RULES}`;
       text-overflow: ellipsis;
     }
     .theme-tag {
-      font-size: 10.5px;
+      font-size: 11px;
       color: ${muted};
-      line-height: 1.2;
+      line-height: 1.25;
     }
     input[type="range"] {
       width: 100%;
@@ -4428,7 +4529,7 @@ ${CINEMA_EXTRA_RULES}`;
       cursor: pointer;
       font-size: 12px;
       white-space: nowrap;
-      transition: background 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
     .btn:hover { background: ${btnHover}; }
     .btn:disabled { opacity: 0.6; cursor: wait; }
@@ -4437,28 +4538,64 @@ ${CINEMA_EXTRA_RULES}`;
       border-color: ${activeBorder};
       font-weight: 600;
     }
+    .btn-danger-confirm {
+      background: ${dangerBg};
+      border-color: ${dangerBorder};
+      color: ${statusErr};
+      font-weight: 600;
+    }
     .btn-compact {
       padding: 4px 10px;
-      border-radius: 8px;
+      border-radius: 10px;
       border: 1px solid ${border};
       background: ${btnBg};
       color: ${text};
       cursor: pointer;
-      font-size: 11.5px;
+      font-size: 12px;
       white-space: nowrap;
       transition: background 0.15s ease, border-color 0.15s ease;
     }
     .btn-compact:hover { background: ${btnHover}; border-color: ${activeBorder}; }
+    .fold {
+      border-radius: 10px;
+      border: 1px solid ${border};
+      background: ${btnBg};
+      overflow: hidden;
+    }
+    .fold-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: ${text};
+      cursor: pointer;
+      list-style: none;
+    }
+    .fold-summary::-webkit-details-marker { display: none; }
+    .fold-meta {
+      font-size: 11px;
+      font-weight: 500;
+      color: ${accent};
+      font-variant-numeric: tabular-nums;
+    }
+    .fold-body {
+      padding: 8px 10px 10px;
+      border-top: 1px solid ${border};
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
     .gallery-win,
-    .rotation-win,
-    .font-win,
-    .spacing-win {
+    .rotation-win {
       position: absolute;
       inset: 10px;
       z-index: 12;
-      border-radius: 14px;
+      border-radius: 16px;
       background: ${bg};
-      ${floatingGlass(cfg.performanceMode, 28, 170)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 20, 135)}
       border: 1px solid ${activeBorder};
       box-shadow: ${shadow}, ${specular};
       padding: 12px;
@@ -4468,15 +4605,12 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .rotation-win { z-index: 14; }
     .gallery-win.open,
-    .rotation-win.open,
-    .font-win.open,
-    .spacing-win.open { display: flex; }
-    .gallery-auto-bar,
-    .typo-launch-bar {
-      padding: 7px 9px;
+    .rotation-win.open { display: flex; }
+    .gallery-auto-bar {
+      padding: 8px 10px;
       border-radius: 10px;
       border: 1px solid ${border};
-      background: rgba(255, 255, 255, 0.04);
+      background: ${btnBg};
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -4498,11 +4632,11 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .gallery-empty {
       grid-column: 1 / -1;
-      padding: 22px 12px;
-      border-radius: 12px;
+      padding: 20px 12px;
+      border-radius: 10px;
       border: 1px dashed ${border};
       color: ${muted};
-      font-size: 11.5px;
+      font-size: 12px;
       line-height: 1.55;
       text-align: center;
     }
@@ -4541,7 +4675,7 @@ ${CINEMA_EXTRA_RULES}`;
       left: 5px;
       padding: 1px 6px;
       border-radius: 999px;
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 600;
       background: ${accent};
       color: #090d16;
@@ -4550,11 +4684,12 @@ ${CINEMA_EXTRA_RULES}`;
       position: absolute;
       top: 5px;
       right: 5px;
-      width: 20px;
-      height: 20px;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      background: rgba(10, 14, 24, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(10, 14, 24, 0.76);
       color: #f8fafc;
       font-size: 11px;
       line-height: 1;
@@ -4562,13 +4697,17 @@ ${CINEMA_EXTRA_RULES}`;
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
-    .gallery-del:hover {
+    .gallery-del:hover,
+    .gallery-del.confirming {
       background: ${statusErr};
       border-color: ${statusErr};
+      color: #090d16;
+      font-weight: 600;
     }
     .gallery-meta {
-      padding: 5px 7px;
+      padding: 6px 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -4582,7 +4721,7 @@ ${CINEMA_EXTRA_RULES}`;
       min-width: 0;
     }
     .gallery-size {
-      font-size: 10px;
+      font-size: 11px;
       color: ${muted};
       flex-shrink: 0;
     }
@@ -4597,11 +4736,11 @@ ${CINEMA_EXTRA_RULES}`;
       justify-content: center;
       gap: 4px;
       padding: 4px 3px;
-      border-radius: 8px;
+      border-radius: 6px;
       border: 1px solid ${border};
       background: ${btnBg};
       color: ${muted};
-      font-size: 10.5px;
+      font-size: 11px;
       cursor: pointer;
       white-space: nowrap;
       transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
@@ -4628,10 +4767,9 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 4px 6px;
       border: none;
       border-top: 1px solid ${border};
-      background: rgba(8, 11, 20, 0.55);
+      background: ${inputBg};
       color: ${text};
-      font-size: 10.5px;
-      outline: none;
+      font-size: 11px;
       cursor: pointer;
     }
     .gallery-bind.matched {
@@ -4655,21 +4793,19 @@ ${CINEMA_EXTRA_RULES}`;
     .rot-num {
       width: 68px;
       padding: 5px 7px;
-      border-radius: 8px;
+      border-radius: 10px;
       border: 1px solid ${border};
-      background: rgba(8, 11, 20, 0.55);
+      background: ${inputBg};
       color: ${text};
       font-size: 12px;
-      outline: none;
     }
     .rot-unit {
       padding: 5px 6px;
-      border-radius: 8px;
+      border-radius: 10px;
       border: 1px solid ${border};
-      background: rgba(8, 11, 20, 0.55);
+      background: ${inputBg};
       color: ${text};
       font-size: 12px;
-      outline: none;
       cursor: pointer;
     }
     .rot-unit option {
@@ -4718,7 +4854,7 @@ ${CINEMA_EXTRA_RULES}`;
       text-overflow: ellipsis;
     }
     .rotation-item-tag {
-      font-size: 10px;
+      font-size: 11px;
       color: ${muted};
       flex-shrink: 0;
     }
@@ -4726,9 +4862,9 @@ ${CINEMA_EXTRA_RULES}`;
       width: 24px;
       height: 24px;
       padding: 0;
-      border-radius: 7px;
+      border-radius: 6px;
       border: 1px solid ${border};
-      background: rgba(255, 255, 255, 0.05);
+      background: ${sectionBg};
       color: ${text};
       cursor: pointer;
       font-size: 12px;
@@ -4740,21 +4876,22 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .rot-move:disabled { opacity: 0.35; cursor: not-allowed; }
     .typo-fonts {
-      display: flex;
-      flex-direction: column;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
       gap: 6px;
     }
     .typo-font-card {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      gap: 10px;
-      padding: 7px 10px;
+      gap: 4px;
+      padding: 7px 6px;
       border-radius: 10px;
       border: 1px solid ${border};
       background: ${btnBg};
       color: ${text};
       cursor: pointer;
-      text-align: left;
+      text-align: center;
       transition: background 0.15s ease, border-color 0.15s ease;
     }
     .typo-font-card:hover { background: ${btnHover}; border-color: ${activeBorder}; }
@@ -4764,17 +4901,21 @@ ${CINEMA_EXTRA_RULES}`;
       font-weight: 600;
     }
     .typo-font-sample {
-      width: 46px;
+      width: 100%;
       padding: 3px 4px;
-      border-radius: 7px;
-      background: rgba(255, 255, 255, 0.06);
+      border-radius: 6px;
+      background: ${sectionBg};
       border: 1px solid ${border};
       text-align: center;
-      font-size: 11.5px;
+      font-size: 12px;
       color: ${accent};
-      flex-shrink: 0;
     }
-    input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; }
+    .typo-font-label {
+      font-size: 11px;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    input[type="checkbox"] { accent-color: ${accent}; width: 15px; height: 15px; cursor: pointer; flex-shrink: 0; }
     .status {
       font-size: 11px;
       line-height: 1.4;
@@ -4783,6 +4924,12 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .status.ok { color: ${statusOk}; }
     .status.err { color: ${statusErr}; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
   `;
   }
 
@@ -4881,10 +5028,69 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/ui/panel.ts
+  var SCENE_PRESETS = [
+    {
+      id: "study",
+      label: "专注学习",
+      desc: "护眼底衬 · 零干扰",
+      patch: {
+        enabled: true,
+        wallpaperReadingGuard: true,
+        rainbowText: false,
+        glowHalo: false,
+        typingFx: false,
+        mouseTrail: false,
+        streamingGlow: true,
+        codeMathPolish: true,
+        miniToc: true,
+        performanceMode: false,
+        zenPreset: "clean"
+      }
+    },
+    {
+      id: "glass",
+      label: "玻璃美学",
+      desc: "通透壁纸 · 主题微光",
+      patch: {
+        enabled: true,
+        wallpaperReadingGuard: false,
+        rainbowText: false,
+        glowHalo: true,
+        typingFx: false,
+        mouseTrail: false,
+        streamingGlow: true,
+        cardOpacity: 78,
+        blurPx: 22,
+        performanceMode: false,
+        zenPreset: "off"
+      }
+    },
+    {
+      id: "aurora-fx",
+      label: "炫彩演示",
+      desc: "彩虹流光 · 粒子拖尾",
+      patch: {
+        enabled: true,
+        wallpaperReadingGuard: false,
+        rainbowText: true,
+        glowHalo: true,
+        typingFx: true,
+        mouseTrail: true,
+        streamingGlow: true,
+        performanceMode: false,
+        zenPreset: "off"
+      }
+    }
+  ];
+  function formatBlurReadout(val) {
+    if (val <= 0) return "关闭";
+    return `${Math.round(val / CONFIG_LIMITS.blurPx.max * 100)}%`;
+  }
   function createPanelController(deps) {
     let hostEl = null;
     let uiStyleEl = null;
     let drawerEl = null;
+    let fabEl = null;
     let galleryBusy = false;
     let subwindows = [];
     let controlId = 0;
@@ -4894,9 +5100,14 @@ ${CINEMA_EXTRA_RULES}`;
     let refreshTypoRef = null;
     let syncAllControlsRef = null;
     let globalListenersAttached = false;
+    function syncDrawerExpanded() {
+      const isOpen = Boolean(drawerEl?.classList.contains("open"));
+      fabEl?.setAttribute("aria-expanded", String(isOpen));
+    }
     function closeDrawer() {
       for (const win of subwindows) win.classList.remove("open");
       drawerEl?.classList.remove("open");
+      syncDrawerExpanded();
     }
     function bindSubwindow(win, openBtn, closeBtn, onOpen) {
       openBtn.addEventListener("click", () => {
@@ -4953,8 +5164,9 @@ ${CINEMA_EXTRA_RULES}`;
       syncAllControlsRef?.(deps.getConfig());
       refreshWallpaperStatus();
     }
-    function makeSlider(labelText, min, max, step, unit, getVal, onChange) {
-      const valSpan = el("span", { class: "val" }, [`${getVal()}${unit}`]);
+    function makeSlider(labelText, min, max, step, formatValue, getVal, onChange) {
+      const format = typeof formatValue === "function" ? formatValue : (v) => `${v}${formatValue}`;
+      const valSpan = el("span", { class: "val" }, [format(getVal())]);
       const range = el("input", {
         id: `slider-${++controlId}`,
         type: "range",
@@ -4971,7 +5183,7 @@ ${CINEMA_EXTRA_RULES}`;
       };
       range.addEventListener("input", () => {
         const num = Number(range.value);
-        valSpan.textContent = `${num}${unit}`;
+        valSpan.textContent = format(num);
         latestNum = num;
         if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
           if (!rafId) {
@@ -4987,7 +5199,7 @@ ${CINEMA_EXTRA_RULES}`;
           rafId = 0;
         }
         const num = Number(range.value);
-        valSpan.textContent = `${num}${unit}`;
+        valSpan.textContent = format(num);
         latestNum = num;
         onChange(num, false);
       });
@@ -4998,7 +5210,7 @@ ${CINEMA_EXTRA_RULES}`;
       const sync = () => {
         const current = getVal();
         range.value = String(current);
-        valSpan.textContent = `${current}${unit}`;
+        valSpan.textContent = format(current);
       };
       return { row, range, sync };
     }
@@ -5039,14 +5251,28 @@ ${CINEMA_EXTRA_RULES}`;
       hostEl = host;
       const shadow = host.attachShadow({ mode: "open" });
       uiStyleEl = el("style", {}, [buildPanelCss(cfg)]);
-      const fab = el("button", { class: "fab", title: "点击打开面板 · 上下拖拽可调位置" }, [
-        "✦"
-      ]);
-      const drawer = el("div", { class: "drawer" });
+      const fab = el(
+        "button",
+        {
+          class: "fab",
+          title: "点击打开面板 · 上下拖拽可调位置",
+          "aria-label": "打开或收起 Aurora 美化控制台",
+          "aria-expanded": "false"
+        },
+        ["✦"]
+      );
+      fabEl = fab;
+      const drawer = el("div", {
+        class: "drawer",
+        role: "dialog",
+        "aria-label": "Aurora 美化控制台"
+      });
       drawerEl = drawer;
-      const closeBtn = el("button", { class: "close-btn", title: "收起" }, ["✕"]);
+      const closeBtn = el("button", { class: "close-btn", title: "收起", "aria-label": "收起面板" }, [
+        "✕"
+      ]);
       const header = el("div", { class: "header" }, [
-        el("span", { class: "title" }, [`✦ Aurora 美化控制台 v${APP_VERSION}`]),
+        el("span", { class: "title" }, ["✦ Aurora 美化控制台"]),
         closeBtn
       ]);
       const enabledToggle = makeCheckbox(
@@ -5054,35 +5280,73 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().enabled,
         (checked) => {
           deps.updateConfig({ enabled: checked });
-          syncWallpaperControls();
+          syncDependentControls();
           refreshTheme();
         }
       );
+      const sceneGrid = el("div", { class: "scene-grid" });
+      const sceneButtons = {};
+      const syncSceneButtons = (current) => {
+        for (const scene of SCENE_PRESETS) {
+          const matched = Object.entries(scene.patch).every(
+            ([k, v]) => current[k] === v
+          );
+          const btn = sceneButtons[scene.id];
+          if (btn) btn.className = `scene-btn${matched ? " active" : ""}`;
+        }
+      };
+      for (const scene of SCENE_PRESETS) {
+        const btn = el(
+          "button",
+          {
+            class: "scene-btn",
+            title: `${scene.label}：${scene.desc}`,
+            onClick: () => {
+              deps.updateConfig(scene.patch);
+              refreshConfig();
+              refreshTheme();
+              setStatus(`已切换至「${scene.label}」场景`, "ok");
+            }
+          },
+          [
+            el("span", { class: "scene-name" }, [scene.label]),
+            el("span", { class: "scene-desc" }, [scene.desc])
+          ]
+        );
+        sceneButtons[scene.id] = btn;
+        sceneGrid.appendChild(btn);
+      }
       const codeMathToggle = makeCheckbox(
         "代码块与公式精修",
         () => deps.getConfig().codeMathPolish,
         (checked) => {
           deps.updateConfig({ codeMathPolish: checked });
+          syncSceneButtons(deps.getConfig());
         }
       );
       const zenGrid = el("div", { class: "zen-grid" });
       const currentZenScheme = ZEN_SCHEMES.find((s) => s.id === cfg.zenPreset) ?? ZEN_SCHEMES[0];
       const zenDescEl = el("div", { class: "hint" }, [currentZenScheme.description]);
       const zenButtons = {};
+      const syncZenButtons = (activeZen) => {
+        Object.entries(zenButtons).forEach(([k, b]) => {
+          const full = k === "cinema" ? " span-full" : "";
+          b.className = `zen-btn${full}${k === activeZen ? " active" : ""}`;
+        });
+        const zenMeta = ZEN_SCHEMES.find((s) => s.id === activeZen) ?? ZEN_SCHEMES[0];
+        zenDescEl.textContent = zenMeta.description;
+      };
       for (const scheme of ZEN_SCHEMES) {
+        const full = scheme.id === "cinema" ? " span-full" : "";
         const btn = el(
           "button",
           {
-            class: `zen-btn${cfg.zenPreset === scheme.id ? " active" : ""}`,
+            class: `zen-btn${full}${cfg.zenPreset === scheme.id ? " active" : ""}`,
             title: scheme.description,
             onClick: () => {
               deps.updateConfig({ zenPreset: scheme.id });
-              Object.entries(zenButtons).forEach(
-                ([k, b]) => {
-                  b.className = `zen-btn${k === scheme.id ? " active" : ""}`;
-                }
-              );
-              zenDescEl.textContent = scheme.description;
+              syncZenButtons(scheme.id);
+              syncSceneButtons(deps.getConfig());
             }
           },
           [scheme.label]
@@ -5095,6 +5359,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().rainbowText,
         (checked) => {
           deps.updateConfig({ rainbowText: checked });
+          syncSceneButtons(deps.getConfig());
         }
       );
       const glowHaloToggle = makeCheckbox(
@@ -5102,6 +5367,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().glowHalo,
         (checked) => {
           deps.updateConfig({ glowHalo: checked });
+          syncSceneButtons(deps.getConfig());
         }
       );
       const typingFxToggle = makeCheckbox(
@@ -5109,6 +5375,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().typingFx,
         (checked) => {
           deps.updateConfig({ typingFx: checked });
+          syncDependentControls();
         }
       );
       const mouseTrailToggle = makeCheckbox(
@@ -5116,6 +5383,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().mouseTrail,
         (checked) => {
           deps.updateConfig({ mouseTrail: checked });
+          syncDependentControls();
         }
       );
       const streamingGlowToggle = makeCheckbox(
@@ -5123,6 +5391,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().streamingGlow,
         (checked) => {
           deps.updateConfig({ streamingGlow: checked });
+          syncSceneButtons(deps.getConfig());
         }
       );
       const miniTocToggle = makeCheckbox(
@@ -5130,6 +5399,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().miniToc,
         (checked) => {
           deps.updateConfig({ miniToc: checked });
+          syncSceneButtons(deps.getConfig());
         }
       );
       const performanceModeToggle = makeCheckbox(
@@ -5137,6 +5407,7 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().performanceMode,
         (checked) => {
           deps.updateConfig({ performanceMode: checked });
+          syncDependentControls();
         }
       );
       const fxPaletteRow = el("div", { class: "btn-row" });
@@ -5165,6 +5436,10 @@ ${CINEMA_EXTRA_RULES}`;
         paletteButtons[opt.id] = btn;
         fxPaletteRow.appendChild(btn);
       }
+      const paletteWrap = el("div", { class: "palette-wrap" }, [
+        el("label", {}, ["粒子配色"]),
+        fxPaletteRow
+      ]);
       const themeGrid = el("div", { class: "theme-grid" });
       const themeButtons = {};
       const syncThemeButtonsUI = (activeTheme) => {
@@ -5176,7 +5451,7 @@ ${CINEMA_EXTRA_RULES}`;
         if (galleryBusy || deps.getConfig().theme === theme) return;
         deps.updateConfig({ theme });
         syncThemeButtonsUI(theme);
-        syncWallpaperControls();
+        syncDependentControls();
         refreshTheme();
       };
       for (const [key, item] of Object.entries(THEMES)) {
@@ -5216,10 +5491,16 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.blurPx.min,
         CONFIG_LIMITS.blurPx.max,
         CONFIG_LIMITS.blurPx.step,
-        "",
+        formatBlurReadout,
         () => deps.getConfig().blurPx,
-        (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
+        (v, defer) => {
+          deps.updateConfig({ blurPx: v }, { deferSave: defer });
+          syncSceneButtons(deps.getConfig());
+        }
       );
+      const blurHint = el("div", { class: "hint", id: "blur-mode-hint" });
+      blurSlider.range.setAttribute("aria-describedby", blurHint.id);
+      blurSlider.row.appendChild(blurHint);
       const opacitySlider = makeSlider(
         "卡片透明度",
         CONFIG_LIMITS.cardOpacity.min,
@@ -5227,7 +5508,10 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.cardOpacity.step,
         "%",
         () => deps.getConfig().cardOpacity,
-        (v, defer) => deps.updateConfig({ cardOpacity: v }, { deferSave: defer })
+        (v, defer) => {
+          deps.updateConfig({ cardOpacity: v }, { deferSave: defer });
+          syncSceneButtons(deps.getConfig());
+        }
       );
       const fontSlider = makeSlider(
         "正文字号",
@@ -5253,27 +5537,40 @@ ${CINEMA_EXTRA_RULES}`;
       const readingGuard = makeCheckbox(
         "亮色壁纸阅读保护",
         () => deps.getConfig().wallpaperReadingGuard,
-        (checked) => deps.updateConfig({ wallpaperReadingGuard: checked })
+        (checked) => {
+          deps.updateConfig({ wallpaperReadingGuard: checked });
+          syncSceneButtons(deps.getConfig());
+        }
       );
       const guardHint = el("div", { class: "hint", id: "wallpaper-guard-hint" }, [
         "开启后在壁纸上方为消息卡片与气泡垫入深色护眼底衬，防止浅色壁纸影响阅读对比度。"
       ]);
       readingGuard.checkbox.setAttribute("aria-describedby", guardHint.id);
       const guardRow = el("div", { class: "row" }, [readingGuard.row, guardHint]);
-      const syncWallpaperControls = () => {
-        const { enabled } = deps.getConfig();
-        const active = enabled && !deps.getWallpaperLibrary().auroraMode && Boolean(deps.getWallpaper());
+      const syncDependentControls = () => {
+        const current = deps.getConfig();
+        const wallActive = current.enabled && !deps.getWallpaperLibrary().auroraMode && Boolean(deps.getWallpaper());
         dimSlider.sync();
         readingGuard.sync();
-        dimSlider.range.disabled = !active;
-        readingGuard.checkbox.disabled = !active;
-        dimSlider.row.classList.toggle("is-disabled", !active);
-        guardRow.classList.toggle("is-disabled", !active);
-        dimHint.textContent = !enabled ? "启用界面美化后生效" : active ? "调节边缘暗化与四角主题光晕，0% 关闭" : "仅对自定义壁纸生效，当前使用极光背景";
+        dimSlider.range.disabled = !wallActive;
+        readingGuard.checkbox.disabled = !wallActive;
+        dimSlider.row.classList.toggle("is-disabled", !wallActive);
+        guardRow.classList.toggle("is-disabled", !wallActive);
+        dimHint.textContent = !current.enabled ? "启用界面美化后生效" : wallActive ? "调节边缘暗化与四角主题光晕，0% 关闭" : "仅对自定义壁纸生效，当前使用极光背景";
+        const blurDisabled = !current.enabled || current.performanceMode;
+        blurSlider.sync();
+        blurSlider.range.disabled = blurDisabled;
+        blurSlider.row.classList.toggle("is-disabled", blurDisabled);
+        blurHint.textContent = !current.enabled ? "启用界面美化后生效" : current.performanceMode ? "已由流畅性能模式统一关闭毛玻璃" : "同步控制页面浮层、控制面板与悬浮目录的模糊度";
+        const particlesActive = current.typingFx || current.mouseTrail;
+        paletteWrap.classList.toggle("is-hidden", !particlesActive);
+        syncSceneButtons(current);
       };
-      const statusEl = el("div", { class: "status" }, [getActiveWallpaperLabel()]);
+      const statusEl = el("div", { class: "status", role: "status", "aria-live": "polite" }, [
+        getActiveWallpaperLabel()
+      ]);
       statusElRef = statusEl;
-      const galleryStatusEl = el("div", { class: "status" }, [
+      const galleryStatusEl = el("div", { class: "status", role: "status", "aria-live": "polite" }, [
         `点击卡片一键切换，最多保存 ${MAX_WALLPAPER_PRESETS} 张壁纸预设`
       ]);
       const setStatus = (msg, tone = "neutral") => {
@@ -5293,13 +5590,14 @@ ${CINEMA_EXTRA_RULES}`;
       const presetWallBtn = el("button", { class: "btn" }, ["预设壁纸"]);
       const auroraBgBtn = el("button", { class: "btn" }, ["极光背景"]);
       const galleryTitle = el("span", { class: "title" }, [
-        `✦ 预设壁纸 (0/${MAX_WALLPAPER_PRESETS})`
+        `预设壁纸 (0/${MAX_WALLPAPER_PRESETS})`
       ]);
-      const closeGalleryBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
+      const closeGalleryBtn = el("button", { class: "back-btn", title: "返回控制台" }, ["← 返回"]);
       const galleryAddBtn = el("button", { class: "btn btn-accent", onClick: () => fileInput.click() }, [
         "+ 添加壁纸"
       ]);
       const autoSwitchMainCheck = el("input", {
+        id: `toggle-${++controlId}`,
         type: "checkbox"
       });
       autoSwitchMainCheck.checked = deps.getConfig().autoSwitch.enabled;
@@ -5307,24 +5605,38 @@ ${CINEMA_EXTRA_RULES}`;
       const autoSwitchSummaryEl = el("div", { class: "status" });
       const galleryAutoBar = el("div", { class: "gallery-auto-bar" }, [
         el("div", { class: "row-inline" }, [
-          el("label", { class: "row-inline", style: { cursor: "pointer", gap: "6px", color: "inherit" } }, [
-            autoSwitchMainCheck,
+          el("label", { for: autoSwitchMainCheck.id, style: { color: "inherit", fontWeight: "600" } }, [
             "定时自动轮换"
           ]),
-          autoSwitchOpenBtn
+          el("div", { class: "row-inline", style: { gap: "8px" } }, [
+            autoSwitchOpenBtn,
+            autoSwitchMainCheck
+          ])
         ]),
         autoSwitchSummaryEl
       ]);
       const galleryThemeBar = el("div", { class: "gallery-theme-bar" });
       const galleryGrid = el("div", { class: "gallery-grid" });
-      const galleryWin = el("div", { class: "gallery-win" }, [
-        el("div", { class: "header" }, [galleryTitle, closeGalleryBtn]),
+      const galleryWin = el("div", {
+        class: "gallery-win",
+        role: "dialog",
+        "aria-label": "预设壁纸库"
+      }, [
+        el("div", { class: "header" }, [closeGalleryBtn, galleryTitle]),
         el("div", { class: "btn-row" }, [galleryAddBtn]),
-        galleryAutoBar,
         galleryThemeBar,
         galleryGrid,
         galleryStatusEl
       ]);
+      let pendingDeleteId = null;
+      let pendingDeleteTimer = null;
+      const clearPendingDelete = () => {
+        if (pendingDeleteTimer !== null && typeof window !== "undefined") {
+          window.clearTimeout(pendingDeleteTimer);
+          pendingDeleteTimer = null;
+        }
+        pendingDeleteId = null;
+      };
       const syncGalleryControls = () => {
         galleryAddBtn.disabled = presetWallBtn.disabled = auroraBgBtn.disabled = galleryBusy;
         galleryGrid.inert = galleryThemeBar.inert = themeGrid.inert = galleryBusy;
@@ -5348,7 +5660,7 @@ ${CINEMA_EXTRA_RULES}`;
       };
       const refreshGallery = () => {
         syncGalleryControls();
-        syncWallpaperControls();
+        syncDependentControls();
         const lib = deps.getWallpaperLibrary();
         const isAuroraActive = lib.auroraMode || !deps.getWallpaper();
         presetWallBtn.textContent = lib.presets.length > 0 ? `预设壁纸 (${lib.presets.length})` : "预设壁纸";
@@ -5358,7 +5670,7 @@ ${CINEMA_EXTRA_RULES}`;
       };
       const renderGallery = (lib) => {
         const currentTheme = deps.getConfig().theme;
-        galleryTitle.textContent = `✦ 预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
+        galleryTitle.textContent = `预设壁纸 (${lib.presets.length}/${MAX_WALLPAPER_PRESETS})`;
         galleryThemeBar.textContent = "";
         for (const theme of Object.values(THEMES)) {
           const isCurrent = theme.id === currentTheme;
@@ -5404,13 +5716,35 @@ ${CINEMA_EXTRA_RULES}`;
           const boundTheme = Object.entries(lib.themeBindings).find(
             ([, pid]) => pid === preset.id
           )?.[0] ?? null;
+          const isConfirmingDel = pendingDeleteId === preset.id;
           const delBtn = el(
             "button",
             {
-              class: "gallery-del",
-              title: "从预设库删除",
+              class: `gallery-del${isConfirmingDel ? " confirming" : ""}`,
+              title: isConfirmingDel ? "再次点击确认删除" : "从预设库删除",
+              "aria-label": isConfirmingDel ? `确认删除 ${preset.name}` : `删除 ${preset.name}`,
               onClick: async (e) => {
                 e.stopPropagation();
+                if (galleryBusy) return;
+                if (pendingDeleteId !== preset.id) {
+                  clearPendingDelete();
+                  pendingDeleteId = preset.id;
+                  setGalleryStatus(`再次点击「确认?」将移除「${preset.name}」`, "neutral");
+                  renderGallery(deps.getWallpaperLibrary());
+                  if (typeof window !== "undefined") {
+                    pendingDeleteTimer = window.setTimeout(() => {
+                      pendingDeleteTimer = null;
+                      if (pendingDeleteId === preset.id) {
+                        pendingDeleteId = null;
+                        if (galleryWin.classList.contains("open")) {
+                          renderGallery(deps.getWallpaperLibrary());
+                        }
+                      }
+                    }, 3e3);
+                  }
+                  return;
+                }
+                clearPendingDelete();
                 await runGalleryMutation(async () => {
                   const res = await deps.removeWallpaperFromLibrary(preset.id);
                   setStatus(getActiveWallpaperLabel(), "neutral");
@@ -5421,13 +5755,14 @@ ${CINEMA_EXTRA_RULES}`;
                 });
               }
             },
-            ["✕"]
+            [isConfirmingDel ? "确认?" : "✕"]
           );
           const bindSelect = el(
             "select",
             {
               class: `gallery-bind${boundTheme ? " matched" : ""}`,
               title: "为此壁纸匹配对应主题",
+              "aria-label": `为 ${preset.name} 匹配主题`,
               onPointerdown: (e) => e.stopPropagation(),
               onClick: (e) => e.stopPropagation(),
               onChange: async (e) => {
@@ -5437,7 +5772,7 @@ ${CINEMA_EXTRA_RULES}`;
                   const nextTheme = Object.hasOwn(THEMES, rawVal) ? rawVal : null;
                   const res = await deps.bindWallpaperTheme(preset.id, nextTheme);
                   if (!res.ok) {
-                    const message = nextTheme ? "匹配保存失败" : "取消绑定保存失败";
+                    const message = nextTheme ? "匹配保存失败，请检查存储空间后重试" : "取消绑定保存失败";
                     setStatus(message, "err");
                     setGalleryStatus(message, "err");
                     return;
@@ -5473,14 +5808,15 @@ ${CINEMA_EXTRA_RULES}`;
                 card.click();
               },
               onClick: async () => {
+                clearPendingDelete();
                 await runGalleryMutation(async () => {
                   const res = await deps.selectWallpaperFromLibrary(preset.id);
                   setStatus(
-                    res.ok ? `已切换为「${preset.name}」` : "切换壁纸失败",
+                    res.ok ? `已切换为「${preset.name}」` : "切换壁纸保存失败，请重试",
                     res.ok ? "ok" : "err"
                   );
                   setGalleryStatus(
-                    res.ok ? `正在使用「${preset.name}」` : "持久化失败，已临时应用",
+                    res.ok ? `正在使用「${preset.name}」` : "本地保存失败，已临时应用",
                     res.ok ? "ok" : "err"
                   );
                 });
@@ -5503,12 +5839,9 @@ ${CINEMA_EXTRA_RULES}`;
       refreshGalleryRef = refreshGallery;
       refreshGallery();
       bindSubwindow(galleryWin, presetWallBtn, closeGalleryBtn, () => {
-        void runGalleryMutation(async () => {
-          const res = await deps.activatePresetWallpaperMode();
-          const message = res.ok ? getActiveWallpaperLabel() : "启用预设壁纸保存失败";
-          setStatus(message, res.ok ? "neutral" : "err");
-          setGalleryStatus(message, res.ok ? "neutral" : "err");
-        });
+        clearPendingDelete();
+        renderGallery(deps.getWallpaperLibrary());
+        setGalleryStatus(getActiveWallpaperLabel(), "neutral");
       });
       auroraBgBtn.addEventListener("click", () => {
         void runGalleryMutation(async () => {
@@ -5526,7 +5859,6 @@ ${CINEMA_EXTRA_RULES}`;
           setGalleryStatus(`正在处理 ${files.length} 张图片…`);
           let addedCount = 0;
           let lastDetail = "";
-          let lastVia = "";
           let hitFull = false;
           for (const file of files) {
             const processed = await processWallpaperFile(file);
@@ -5540,12 +5872,11 @@ ${CINEMA_EXTRA_RULES}`;
                 hitFull = true;
                 break;
               }
-              setStatus("壁纸已临时预览，但存储写入失败", "err");
-              setGalleryStatus("存储写入失败", "err");
+              setStatus("本地空间不足，壁纸仅临时预览（可先删除旧壁纸释放空间）", "err");
+              setGalleryStatus("本地空间不足，请先删除旧壁纸后重试", "err");
               return;
             }
             addedCount += 1;
-            lastVia = saveRes.via ?? "";
             lastDetail = processed.compressed ? `${formatBytes(processed.originalBytes)} → ${formatBytes(processed.finalBytes)}` : formatBytes(processed.finalBytes);
           }
           if (hitFull) {
@@ -5553,11 +5884,11 @@ ${CINEMA_EXTRA_RULES}`;
             setStatus(fullMsg, "err");
             setGalleryStatus(fullMsg, "err");
           } else if (addedCount === 1) {
-            const okMsg = `壁纸已存入预设库并应用 (${lastDetail}, ${lastVia})`;
+            const okMsg = `壁纸已存入本地预设库并应用 (${lastDetail})`;
             setStatus(okMsg, "ok");
             setGalleryStatus(okMsg, "ok");
           } else if (addedCount > 1) {
-            const multiMsg = `已批量存入 ${addedCount} 张壁纸 (${lastVia})`;
+            const multiMsg = `已批量存入 ${addedCount} 张壁纸至本地预设库`;
             setStatus(multiMsg, "ok");
             setGalleryStatus(multiMsg, "ok");
           }
@@ -5574,11 +5905,7 @@ ${CINEMA_EXTRA_RULES}`;
         typingFxToggle.sync();
         mouseTrailToggle.sync();
         host.style.top = `${nextCfg.fabTopPct}%`;
-        Object.entries(zenButtons).forEach(([k, b]) => {
-          b.className = `zen-btn${k === nextCfg.zenPreset ? " active" : ""}`;
-        });
-        const zenMeta = ZEN_SCHEMES.find((s) => s.id === nextCfg.zenPreset) ?? ZEN_SCHEMES[0];
-        zenDescEl.textContent = zenMeta.description;
+        syncZenButtons(nextCfg.zenPreset);
         Object.entries(paletteButtons).forEach(
           ([k, b]) => {
             b.className = `zen-btn${k === nextCfg.fxPalette ? " active" : ""}`;
@@ -5589,38 +5916,51 @@ ${CINEMA_EXTRA_RULES}`;
         blurSlider.sync();
         opacitySlider.sync();
         fontSlider.sync();
+        syncDependentControls();
         refreshTypoRef?.();
       };
       syncAllControlsRef = syncAllControls;
-      const closeRotationBtn = el("button", { class: "close-btn", title: "返回预设壁纸" }, ["✕"]);
-      const rotEnableCheck = el("input", { type: "checkbox" });
+      const closeRotationBtn = el("button", { class: "back-btn", title: "返回控制台" }, ["← 返回"]);
+      const rotEnableCheck = el("input", {
+        id: `toggle-${++controlId}`,
+        type: "checkbox"
+      });
       const rotIntervalGrid = el("div", { class: "rotation-intervals" });
       const rotCustomNum = el("input", {
         type: "number",
         min: "1",
         class: "rot-num",
-        value: "1"
+        value: "1",
+        "aria-label": "自定义轮换数值"
       });
-      const rotCustomUnit = el("select", { class: "rot-unit" }, [
-        el("option", { value: "1" }, ["秒"]),
-        el("option", { value: "60" }, ["分钟"]),
-        el("option", { value: "3600" }, ["小时"])
-      ]);
+      const rotCustomUnit = el(
+        "select",
+        { class: "rot-unit", "aria-label": "自定义轮换时间单位" },
+        [
+          el("option", { value: "1" }, ["秒"]),
+          el("option", { value: "60" }, ["分钟"]),
+          el("option", { value: "3600" }, ["小时"])
+        ]
+      );
       const rotCustomApplyBtn = el("button", { class: "btn-compact" }, ["应用"]);
       const rotOrderList = el("div", { class: "rotation-list" });
       const rotResetBtn = el("button", { class: "btn" }, ["恢复默认顺序"]);
       const rotNextNowBtn = el("button", { class: "btn btn-accent" }, ["立即切下一套"]);
-      const rotStatusEl = el("div", { class: "status" }, [
+      const rotStatusEl = el("div", { class: "status", role: "status", "aria-live": "polite" }, [
         "开启后按顺序定时切换主题及对应匹配壁纸"
       ]);
       const setRotStatus = (msg, tone = "neutral") => {
         rotStatusEl.textContent = msg;
         rotStatusEl.className = tone === "neutral" ? "status" : `status ${tone}`;
       };
-      const rotationWin = el("div", { class: "rotation-win" }, [
-        el("div", { class: "header" }, [el("span", { class: "title" }, ["✦ 自动轮换设置"]), closeRotationBtn]),
-        el("label", { class: "row-inline", style: { cursor: "pointer", color: "inherit" } }, [
-          el("span", {}, ["开启定时自动轮换"]),
+      const rotationWin = el("div", {
+        class: "rotation-win",
+        role: "dialog",
+        "aria-label": "自动轮换设置"
+      }, [
+        el("div", { class: "header" }, [closeRotationBtn, el("span", { class: "title" }, ["自动轮换设置"])]),
+        el("div", { class: "row-inline" }, [
+          el("label", { for: rotEnableCheck.id, style: { color: "inherit" } }, ["开启定时自动轮换"]),
           rotEnableCheck
         ]),
         el("div", { class: "row" }, [
@@ -5735,12 +6075,22 @@ ${CINEMA_EXTRA_RULES}`;
           };
           const upBtn = el(
             "button",
-            { class: "rot-move", title: "上移", onClick: () => moveItem(-1) },
+            {
+              class: "rot-move",
+              title: "上移",
+              "aria-label": `上移 ${theme.fullLabel}`,
+              onClick: () => moveItem(-1)
+            },
             ["↑"]
           );
           const downBtn = el(
             "button",
-            { class: "rot-move", title: "下移", onClick: () => moveItem(1) },
+            {
+              class: "rot-move",
+              title: "下移",
+              "aria-label": `下移 ${theme.fullLabel}`,
+              onClick: () => moveItem(1)
+            },
             ["↓"]
           );
           upBtn.disabled = !isIncluded || enabledIdx === 0;
@@ -5795,30 +6145,10 @@ ${CINEMA_EXTRA_RULES}`;
         deps.triggerNextThemeNow();
         setRotStatus(`已切换至「${THEMES[deps.getConfig().theme].fullLabel}」`, "ok");
       });
-      const fontOpenBtn = el("button", { class: "btn-compact" }, ["选择字体"]);
-      const fontSummaryEl = el("div", { class: "status" });
-      const fontLaunchBar = el("div", { class: "typo-launch-bar" }, [
-        el("div", { class: "row-inline" }, [
-          el("span", { style: { fontSize: "12px", fontWeight: "600" } }, ["阅读字体风格"]),
-          fontOpenBtn
-        ]),
-        fontSummaryEl
-      ]);
-      const spacingOpenBtn = el("button", { class: "btn-compact" }, ["调整间距"]);
-      const spacingSummaryEl = el("div", { class: "status" });
-      const spacingLaunchBar = el("div", { class: "typo-launch-bar" }, [
-        el("div", { class: "row-inline" }, [
-          el("span", { style: { fontSize: "12px", fontWeight: "600" } }, ["间距与阅读排版"]),
-          spacingOpenBtn
-        ]),
-        spacingSummaryEl
-      ]);
-      const closeFontBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
-      const closeSpacingBtn = el("button", { class: "close-btn", title: "返回控制台" }, ["✕"]);
       const typoFontList = el("div", { class: "typo-fonts" });
-      const fontResetBtn = el("button", { class: "btn" }, ["恢复默认字体"]);
-      const spacingResetBtn = el("button", { class: "btn" }, ["恢复默认间距"]);
       const typoFontBtns = {};
+      const spacingFoldMeta = el("span", { class: "fold-meta" });
+      const spacingResetBtn = el("button", { class: "btn-compact" }, ["恢复默认间距"]);
       const lineHeightSlider = makeSlider(
         "正文行高比例",
         CONFIG_LIMITS.lineHeight.min,
@@ -5845,9 +6175,7 @@ ${CINEMA_EXTRA_RULES}`;
       );
       const renderTypo = () => {
         const cfgNow = deps.getConfig();
-        const activeFontMeta = Object.hasOwn(FONT_PRESETS, cfgNow.fontPreset) ? FONT_PRESETS[cfgNow.fontPreset] : FONT_PRESETS.sans;
-        fontSummaryEl.textContent = `${activeFontMeta.label} · ${activeFontMeta.description}`;
-        spacingSummaryEl.textContent = `行高 ${cfgNow.lineHeight}× · 段落间距 ${cfgNow.paragraphGap}px`;
+        spacingFoldMeta.textContent = `行高 ${cfgNow.lineHeight}× · 段距 ${cfgNow.paragraphGap}px`;
         Object.entries(typoFontBtns).forEach(
           ([fid, btn]) => {
             btn.className = `typo-font-card${fid === cfgNow.fontPreset ? " active" : ""}`;
@@ -5856,11 +6184,17 @@ ${CINEMA_EXTRA_RULES}`;
         lineHeightSlider.sync();
         paragraphGapSlider.sync();
       };
+      const FONT_SHORT_LABELS = {
+        sans: "现代无衬线",
+        serif: "文艺衬线体",
+        mono: "极客等宽"
+      };
       for (const preset of Object.values(FONT_PRESETS)) {
         const btn = el(
           "button",
           {
             class: `typo-font-card${deps.getConfig().fontPreset === preset.id ? " active" : ""}`,
+            title: `${preset.label} · ${preset.description}`,
             onClick: () => {
               deps.updateConfig({ fontPreset: preset.id });
               renderTypo();
@@ -5872,45 +6206,25 @@ ${CINEMA_EXTRA_RULES}`;
               { class: "typo-font-sample", style: { fontFamily: preset.stack } },
               [preset.sample]
             ),
-            el("span", { class: "theme-meta" }, [
-              el("span", { class: "theme-name" }, [preset.label]),
-              el("span", { class: "theme-tag" }, [preset.description])
-            ])
+            el("span", { class: "typo-font-label" }, [FONT_SHORT_LABELS[preset.id]])
           ]
         );
         typoFontBtns[preset.id] = btn;
         typoFontList.appendChild(btn);
       }
-      const fontWin = el("div", { class: "font-win" }, [
-        el("div", { class: "header" }, [
-          el("span", { class: "title" }, ["✦ 阅读字体风格"]),
-          closeFontBtn
+      const spacingFold = el("details", { class: "fold" }, [
+        el("summary", { class: "fold-summary" }, [
+          el("span", {}, ["精细行高与段距"]),
+          spacingFoldMeta
         ]),
-        el("div", { class: "row", style: { flex: "1" } }, [
-          el("label", {}, ["选择正文阅读字体（代码块与公式保持独立）"]),
-          typoFontList
-        ]),
-        el("div", { class: "btn-row" }, [fontResetBtn])
-      ]);
-      const spacingWin = el("div", { class: "spacing-win" }, [
-        el("div", { class: "header" }, [
-          el("span", { class: "title" }, ["✦ 间距与阅读排版"]),
-          closeSpacingBtn
-        ]),
-        el("div", { class: "row", style: { flex: "1", gap: "14px" } }, [
+        el("div", { class: "fold-body" }, [
           lineHeightSlider.row,
-          paragraphGapSlider.row
-        ]),
-        el("div", { class: "btn-row" }, [spacingResetBtn])
+          paragraphGapSlider.row,
+          el("div", { class: "row-inline", style: { justifyContent: "flex-end" } }, [spacingResetBtn])
+        ])
       ]);
       refreshTypoRef = renderTypo;
       renderTypo();
-      bindSubwindow(fontWin, fontOpenBtn, closeFontBtn, renderTypo);
-      fontResetBtn.addEventListener("click", () => {
-        deps.updateConfig({ fontPreset: DEFAULT_CONFIG.fontPreset });
-        renderTypo();
-      });
-      bindSubwindow(spacingWin, spacingOpenBtn, closeSpacingBtn, renderTypo);
       spacingResetBtn.addEventListener("click", () => {
         deps.updateConfig({
           lineHeight: DEFAULT_CONFIG.lineHeight,
@@ -5918,11 +6232,32 @@ ${CINEMA_EXTRA_RULES}`;
         });
         renderTypo();
       });
+      let resetArmed = false;
+      let resetArmTimer = null;
+      const disarmReset = () => {
+        if (resetArmTimer !== null && typeof window !== "undefined") {
+          window.clearTimeout(resetArmTimer);
+          resetArmTimer = null;
+        }
+        resetArmed = false;
+        resetConfigBtn.textContent = "恢复默认设置";
+        resetConfigBtn.className = "btn-compact";
+      };
       const resetConfigBtn = el(
         "button",
         {
-          class: "btn",
+          class: "btn-compact",
           onClick: () => {
+            if (!resetArmed) {
+              resetArmed = true;
+              resetConfigBtn.textContent = "再次点击确认恢复";
+              resetConfigBtn.className = "btn-compact btn-danger-confirm";
+              if (typeof window !== "undefined") {
+                resetArmTimer = window.setTimeout(disarmReset, 3e3);
+              }
+              return;
+            }
+            disarmReset();
             deps.updateConfig({ ...DEFAULT_CONFIG });
             refreshConfig();
             refreshTheme();
@@ -5937,57 +6272,87 @@ ${CINEMA_EXTRA_RULES}`;
         { id: "layout", label: "质感排版" },
         { id: "effects", label: "沉浸特效" }
       ];
-      const tabBar = el("div", { class: "tab-bar" });
+      const tabBar = el("div", { class: "tab-bar", role: "tablist" });
       const tabButtons = {};
       const tabPanels = {
-        themes: el("div", { class: "tab-panel active" }, [
-          el("div", { class: "row" }, [el("label", {}, ["审美主题预设"]), themeGrid]),
-          el("div", { class: "row" }, [
-            el("label", {}, ["自定义背景壁纸"]),
-            el("div", { class: "btn-row" }, [presetWallBtn, auroraBgBtn, fileInput]),
-            statusEl
+        themes: el("div", { class: "tab-panel active", role: "tabpanel" }, [
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["一键场景预设"]),
+            sceneGrid
           ]),
-          dimSlider.row,
-          guardRow
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["审美主题与壁纸"]),
+            themeGrid,
+            el("div", { class: "btn-row" }, [presetWallBtn, auroraBgBtn, fileInput]),
+            statusEl,
+            galleryAutoBar
+          ]),
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["壁纸对比度与护眼"]),
+            dimSlider.row,
+            guardRow
+          ])
         ]),
-        layout: el("div", { class: "tab-panel" }, [
-          widthSlider.row,
-          blurSlider.row,
-          opacitySlider.row,
-          fontSlider.row,
-          fontLaunchBar,
-          spacingLaunchBar
+        layout: el("div", { class: "tab-panel", role: "tabpanel" }, [
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["版面与玻璃材质"]),
+            widthSlider.row,
+            blurSlider.row,
+            opacitySlider.row,
+            fontSlider.row
+          ]),
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["阅读字体与间距"]),
+            typoFontList,
+            spacingFold
+          ]),
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["阅读辅助"]),
+            codeMathToggle.row,
+            miniTocToggle.row
+          ])
         ]),
-        effects: el("div", { class: "tab-panel" }, [
-          el("div", { class: "row" }, [el("label", {}, ["沉浸模式方案"]), zenGrid, zenDescEl]),
-          codeMathToggle.row,
-          streamingGlowToggle.row,
-          miniTocToggle.row,
-          el("div", { class: "row" }, [
+        effects: el("div", { class: "tab-panel", role: "tabpanel" }, [
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["沉浸布局模式"]),
+            zenGrid,
+            zenDescEl
+          ]),
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["性能总闸"]),
             performanceModeToggle.row,
             el("div", { class: "hint" }, ["同时停用呼吸动画，降低 Canvas 绘制频率并减少粒子与拖尾。"])
           ]),
-          rainbowTextToggle.row,
-          glowHaloToggle.row,
-          typingFxToggle.row,
-          mouseTrailToggle.row,
-          fxPaletteRow
+          el("div", { class: "section" }, [
+            el("div", { class: "section-title" }, ["动态装饰"]),
+            streamingGlowToggle.row,
+            rainbowTextToggle.row,
+            glowHaloToggle.row,
+            typingFxToggle.row,
+            mouseTrailToggle.row,
+            paletteWrap
+          ])
         ])
       };
       const setActiveTab = (nextTab) => {
         activeTab = nextTab;
         Object.entries(tabButtons).forEach(([id, btn]) => {
-          btn.className = `tab-btn${id === activeTab ? " active" : ""}`;
+          const selected = id === activeTab;
+          btn.className = `tab-btn${selected ? " active" : ""}`;
+          btn.setAttribute("aria-selected", String(selected));
         });
         Object.entries(tabPanels).forEach(([id, panel]) => {
           panel.className = `tab-panel${id === activeTab ? " active" : ""}`;
         });
       };
       for (const def of tabDefs) {
+        const selected = def.id === activeTab;
         const btn = el(
           "button",
           {
-            class: `tab-btn${def.id === activeTab ? " active" : ""}`,
+            class: `tab-btn${selected ? " active" : ""}`,
+            role: "tab",
+            "aria-selected": String(selected),
             onClick: () => setActiveTab(def.id)
           },
           [def.label]
@@ -6001,7 +6366,8 @@ ${CINEMA_EXTRA_RULES}`;
         tabPanels.effects
       ]);
       const footer = el("div", { class: "drawer-footer" }, [
-        el("div", { class: "btn-row" }, [resetConfigBtn])
+        el("span", { class: "version-tag" }, [`v${APP_VERSION}`]),
+        resetConfigBtn
       ]);
       drawer.append(
         header,
@@ -6010,9 +6376,7 @@ ${CINEMA_EXTRA_RULES}`;
         tabBody,
         footer,
         galleryWin,
-        rotationWin,
-        fontWin,
-        spacingWin
+        rotationWin
       );
       let dragActive = false;
       let dragMoved = false;
@@ -6069,14 +6433,19 @@ ${CINEMA_EXTRA_RULES}`;
         toggleDrawer();
       });
       closeBtn.addEventListener("click", closeDrawer);
-      subwindows = [rotationWin, galleryWin, fontWin, spacingWin];
+      subwindows = [rotationWin, galleryWin];
+      syncDependentControls();
       shadow.append(uiStyleEl, fab, drawer);
       (document.body || document.documentElement).appendChild(host);
       attachGlobalCloseListeners();
     }
     function toggleDrawer() {
-      if (drawerEl?.classList.contains("open")) closeDrawer();
-      else drawerEl?.classList.add("open");
+      if (drawerEl?.classList.contains("open")) {
+        closeDrawer();
+      } else {
+        drawerEl?.classList.add("open");
+        syncDrawerExpanded();
+      }
     }
     return { mount, toggleDrawer, refreshTheme, refreshWallpaperStatus, refreshConfig };
   }
@@ -6251,8 +6620,15 @@ ${CINEMA_EXTRA_RULES}`;
   }
   function buildTocCss(cfg) {
     const t = getThemePreset(cfg.theme);
+    const tintSubtle = hexToRgba(t.text, 0.055);
+    const tintHover = hexToRgba(t.text, 0.11);
+    const tintActive = hexToRgba(t.accent, 0.15);
     return `
     * { box-sizing: border-box; }
+    button:focus-visible {
+      outline: 2px solid ${t.accent};
+      outline-offset: 2px;
+    }
     .toc-wrap {
       position: relative;
       display: flex;
@@ -6268,9 +6644,9 @@ ${CINEMA_EXTRA_RULES}`;
       max-height: calc(42vh - 20px);
       overflow-y: auto;
       scrollbar-width: none;
-      border-radius: 14px;
+      border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, 16, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
       transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
@@ -6279,11 +6655,11 @@ ${CINEMA_EXTRA_RULES}`;
     .toc-rail::-webkit-scrollbar { display: none; }
     .toc-badge {
       border: none;
-      background: rgba(255, 255, 255, 0.08);
+      background: ${tintSubtle};
       color: ${t.accent};
       border-radius: 999px;
       padding: 2px 6px;
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
       line-height: 1.2;
@@ -6293,7 +6669,7 @@ ${CINEMA_EXTRA_RULES}`;
       transition: background 0.15s ease, color 0.15s ease;
     }
     .toc-badge:hover {
-      background: rgba(255, 255, 255, 0.16);
+      background: ${tintHover};
       color: ${t.text};
     }
     .toc-wrap:hover .toc-rail,
@@ -6326,14 +6702,14 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .toc-popover {
       position: absolute;
-      right: 36px;
+      right: calc(100% + 8px);
       top: 0;
       width: 268px;
       max-height: 58vh;
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, 22, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -6341,6 +6717,14 @@ ${CINEMA_EXTRA_RULES}`;
       flex-direction: column;
       gap: 4px;
       font-size: 12px;
+    }
+    .toc-popover::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: -10px;
+      width: 10px;
     }
     .toc-wrap.bottom-anchor .toc-popover {
       top: auto;
@@ -6371,11 +6755,11 @@ ${CINEMA_EXTRA_RULES}`;
     }
     .toc-load-btn {
       border: 1px solid ${t.border};
-      background: rgba(255, 255, 255, 0.06);
+      background: ${tintSubtle};
       color: ${t.text};
       border-radius: 999px;
       padding: 2px 8px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       line-height: 1.35;
       cursor: pointer;
@@ -6383,26 +6767,26 @@ ${CINEMA_EXTRA_RULES}`;
       transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .toc-load-btn:hover {
-      background: rgba(255, 255, 255, 0.14);
+      background: ${tintHover};
       border-color: ${t.borderGlow};
     }
     .toc-load-btn.active {
-      background: rgba(255, 255, 255, 0.12);
+      background: ${tintActive};
       border-color: ${t.borderGlow};
       color: ${t.accent};
     }
     .toc-load-btn.done {
       color: ${t.textMuted};
-      background: rgba(255, 255, 255, 0.04);
+      background: transparent;
     }
     .toc-status {
       display: none;
-      font-size: 10.5px;
+      font-size: 11px;
       line-height: 1.4;
       color: ${t.accent};
       padding: 5px 8px;
-      border-radius: 9px;
-      background: rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      background: ${tintSubtle};
       border: 1px solid ${t.border};
       flex-shrink: 0;
     }
@@ -6428,7 +6812,7 @@ ${CINEMA_EXTRA_RULES}`;
       gap: 6px;
       width: 100%;
       padding: 6px 8px;
-      border-radius: 9px;
+      border-radius: 10px;
       border: 1px solid transparent;
       background: transparent;
       color: ${t.text};
@@ -6441,19 +6825,19 @@ ${CINEMA_EXTRA_RULES}`;
     .toc-item.cached {
       opacity: 0.78;
       border-style: dashed;
-      border-color: rgba(255, 255, 255, 0.09);
+      border-color: ${t.border};
     }
     .toc-item:hover {
       opacity: 1;
-      background: rgba(255, 255, 255, 0.08);
+      background: ${tintSubtle};
     }
     .toc-item.active {
       opacity: 1;
-      background: rgba(255, 255, 255, 0.09);
+      background: ${tintActive};
       border-color: ${t.borderGlow};
     }
     .toc-num {
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       color: ${t.accent};
       font-variant-numeric: tabular-nums;
@@ -6467,17 +6851,17 @@ ${CINEMA_EXTRA_RULES}`;
       white-space: nowrap;
     }
     .toc-tag {
-      font-size: 9.5px;
+      font-size: 11px;
       line-height: 1.2;
-      padding: 1px 5px;
+      padding: 1px 6px;
       border-radius: 999px;
       color: ${t.textMuted};
-      background: rgba(255, 255, 255, 0.07);
+      background: ${tintSubtle};
       flex-shrink: 0;
     }
     .toc-preview {
       position: absolute;
-      right: 304px;
+      right: calc(100% + 276px);
       top: 0;
       padding-right: 8px;
       display: none;
@@ -6492,21 +6876,21 @@ ${CINEMA_EXTRA_RULES}`;
       display: block;
     }
     .toc-preview-card {
-      width: min(360px, calc(100vw - 340px));
+      width: min(320px, calc(100vw - 340px));
       min-width: 180px;
       max-height: 56vh;
       overflow-y: auto;
       padding: 12px 14px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, 22, 160)}
+      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
       display: flex;
       flex-direction: column;
       gap: 6px;
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.6;
     }
     .toc-preview-card::-webkit-scrollbar { width: 4px; }
@@ -6531,6 +6915,11 @@ ${CINEMA_EXTRA_RULES}`;
     @media (max-width: 540px) {
       .toc-preview {
         display: none !important;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
       }
     }
   `;
@@ -7366,8 +7755,11 @@ ${CINEMA_EXTRA_RULES}`;
       if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
         syncBackground();
       }
-      if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
+      if (syncPanelUi || config.performanceMode !== prev.performanceMode || config.blurPx !== prev.blurPx) {
         panel.refreshTheme();
+      }
+      if (!domDirty && config.blurPx !== prev.blurPx) {
+        toc.refreshTheme();
       }
       if (syncPanelUi) {
         panel.refreshConfig();

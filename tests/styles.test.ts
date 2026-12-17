@@ -32,7 +32,7 @@ describe('buildThemeCss', () => {
   it('applies cardOpacity to surface, modelCard, and userBubble variables', () => {
     const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'emerald-abyss', cardOpacity: 50 });
     assert.match(css, /--ga-surface:\s*rgba\(7, 26, 23, 0\.32\)/);
-    assert.match(css, /--ga-model-card:\s*rgba\(6, 23, 20, 0\.23\)/);
+    assert.match(css, /--ga-model-card:\s*rgba\(6, 23, 20, 0\.34\)/);
   });
 
   it('uses theme-aware borderHover and dark color-scheme for dark presets', () => {
@@ -145,15 +145,15 @@ describe('buildThemeCss', () => {
     }
   });
 
-  it('layers the opt-in reading base under model cards and existing user gradients', () => {
+  it('layers the reading base under model cards and existing user gradients', () => {
     const url = 'data:image/png;base64,AAAA';
     for (const t of Object.values(THEMES)) {
       const cfg = { ...DEFAULT_CONFIG, theme: t.id, wallpaperReadingGuard: true, wallpaperDim: 0 };
       for (const build of [buildWallpaperCss, buildThemeCss]) {
-        assert.ok(build(cfg, url).includes('--ga-reading-base: ' + hexToRgba(t.bg, 0.82) + ';'));
+        assert.ok(build(cfg, url).includes('--ga-reading-base: ' + hexToRgba(t.bg, 0.84) + ';'));
         assert.match(build(cfg, 'invalid'), /--ga-reading-base: transparent;/);
         assert.match(build({ ...cfg, enabled: false }, url), /--ga-reading-base: transparent;/);
-        assert.match(build(DEFAULT_CONFIG, url), /--ga-reading-base: transparent;/);
+        assert.match(build({ ...cfg, wallpaperReadingGuard: false }, url), /--ga-reading-base: transparent;/);
       }
       const css = buildThemeCss(cfg, url, { externalWallpaperLayer: true });
       assert.doesNotMatch(css, /--ga-reading-base:/);
@@ -369,13 +369,14 @@ describe('buildThemeCss', () => {
       assert.match(overlays[1].split('}')[0], /background: var\(--ga-surface-elevated\)[\s\S]*color: var\(--ga-text\) !important;\s*-webkit-text-fill-color: var\(--ga-text\)/);
       assert.match(overlays[2].split('}')[0], /backdrop-filter: blur\(/);
       assert.match(css, /\.markdown table \{[^}]*box-shadow: [^;]*rgba\([^)]+\) !important;\s*-webkit-text-fill-color: currentColor/);
-      assert.ok(css.includes(`.markdown tbody tr:nth-child(even) {\n      background: ${hexToRgba(t.accentSecondary, 0.045)}`));
-      assert.ok(css.includes(`.markdown tbody tr:hover {\n      background: ${hexToRgba(t.accent, 0.13)}`));
-      assert.ok(css.includes(`border: 1.5px solid ${hexToRgba(t.accent, 0.62)} !important;`));
-      assert.ok(css.includes(`border-bottom: 1px solid ${hexToRgba(t.accent, 0.34)} !important;`));
-      assert.ok(css.includes(`border-bottom: 1.5px solid ${hexToRgba(t.accent, 0.54)} !important;`));
-      assert.ok(css.includes(`background: linear-gradient(135deg, ${hexToRgba(t.accent, 0.22)}, ${hexToRgba(t.accentSecondary, 0.16)}) !important;`));
+      assert.ok(css.includes(`.markdown tbody tr:nth-child(even) {\n      background: ${hexToRgba(t.accentSecondary, 0.035)}`));
+      assert.ok(css.includes(`.markdown tbody tr:hover {\n      background: ${hexToRgba(t.accent, 0.1)}`));
+      assert.ok(css.includes(`border: 1.5px solid ${hexToRgba(t.accent, 0.44)} !important;`));
+      assert.ok(css.includes(`border-bottom: 1px solid ${hexToRgba(t.accent, 0.22)} !important;`));
+      assert.ok(css.includes(`border-bottom: 1.5px solid ${hexToRgba(t.accent, 0.42)} !important;`));
+      assert.ok(css.includes(`background: linear-gradient(135deg, ${hexToRgba(t.accent, 0.16)}, ${hexToRgba(t.accentSecondary, 0.11)}) !important;`));
       assert.ok(css.includes(`border: 1px solid ${hexToRgba(t.accent, 0.44)} !important;`));
+      assert.ok(css.includes(`::selection {\n      background: ${hexToRgba(t.accent, 0.28)};`));
     }
   });
 
@@ -402,21 +403,31 @@ describe('buildThemeCss', () => {
 });
 
 describe('buildPanelCss', () => {
-  it('adapts drawer and fab colors for enabled dark themes and disabled fallback state', () => {
+  it('adapts drawer, theme-derived activeBg, blur linkage, and focus rings across states', () => {
     const disabledPanel = buildPanelCss({ ...DEFAULT_CONFIG, enabled: false });
     const darkPanel = buildPanelCss({ ...DEFAULT_CONFIG, theme: 'woodfish', enabled: true });
+    const zeroBlurPanel = buildPanelCss({ ...DEFAULT_CONFIG, theme: 'woodfish', enabled: true, blurPx: 0 });
     assert.match(disabledPanel, /rgba\(16, 21, 34, 0\.90\)/);
     assert.match(disabledPanel, /#eef2ff/);
     assert.match(darkPanel, /#fdf4f7/);
     assert.match(darkPanel, /right:\s*52px;/);
     assert.match(darkPanel, /\.tab-bar/);
     assert.match(darkPanel, /\.fab\.dragging/);
+    assert.match(darkPanel, /\.section/);
+    assert.match(darkPanel, /\.scene-grid/);
+    assert.match(darkPanel, /\.fold/);
     assert.match(darkPanel, /\.gallery-win/);
-    assert.match(darkPanel, /\.font-win/);
-    assert.match(darkPanel, /\.spacing-win/);
     assert.match(darkPanel, /\.gallery-card\.active/);
+    assert.match(darkPanel, /:focus-visible/);
+    assert.match(darkPanel, /prefers-reduced-motion:\s*reduce/);
+    assert.ok(darkPanel.includes(hexToRgba(THEMES.woodfish.accent, 0.16)));
+    assert.doesNotMatch(darkPanel, /rgba\(122, 162, 255, 0\.18\)/);
+    assert.doesNotMatch(darkPanel, /outline:\s*none/);
+    assert.doesNotMatch(darkPanel, /\.font-win/);
+    assert.doesNotMatch(darkPanel, /\.spacing-win/);
     assert.doesNotMatch(darkPanel, /\.typo-preview/);
     assert.doesNotMatch(darkPanel, /\.monitor-card/);
+    assert.doesNotMatch(zeroBlurPanel, /backdrop-filter: blur/);
   });
 });
 
@@ -430,7 +441,7 @@ it('uses safe numeric and font fallbacks in both CSS builders', () => {
 });
 
 it('pauses pseudo-elements directly and always honors reduced motion for TOC flashes', () => {
-  const css = buildEffectsCss(DEFAULT_CONFIG);
+  const css = buildEffectsCss({ ...DEFAULT_CONFIG, glowHalo: true, streamingGlow: true, rainbowText: true });
   assert.doesNotMatch(css, /:is\([^)]*::(?:before|after)/);
   for (const target of ['input-area-v2::after', 'model-response[data-ga-streaming="true"]::before',
     'mat-sidenav .mdc-list-item--activated::after']) {

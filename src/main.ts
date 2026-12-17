@@ -206,8 +206,11 @@ function bootstrap(): void {
     if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
       syncBackground();
     }
-    if (syncPanelUi || config.performanceMode !== prev.performanceMode) {
+    if (syncPanelUi || config.performanceMode !== prev.performanceMode || config.blurPx !== prev.blurPx) {
       panel.refreshTheme();
+    }
+    if (!domDirty && config.blurPx !== prev.blurPx) {
+      toc.refreshTheme();
     }
     if (syncPanelUi) {
       panel.refreshConfig();
