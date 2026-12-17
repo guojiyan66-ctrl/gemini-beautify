@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.0
+// @version      1.11.1
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.0" : "1.11.0";
+  var APP_VERSION = true ? "1.11.1" : "1.11.1";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -4334,40 +4334,6 @@ ${CINEMA_EXTRA_RULES}`;
       color: ${text};
       line-height: 1.3;
     }
-    .scene-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-    }
-    .scene-btn {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 2px;
-      padding: 7px 8px;
-      border-radius: 10px;
-      border: 1px solid ${border};
-      background: ${btnBg};
-      color: ${text};
-      cursor: pointer;
-      text-align: left;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-    .scene-btn:hover { background: ${btnHover}; border-color: ${activeBorder}; }
-    .scene-btn.active {
-      background: ${activeBg};
-      border-color: ${activeBorder};
-    }
-    .scene-name {
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.25;
-    }
-    .scene-desc {
-      font-size: 11px;
-      color: ${muted};
-      line-height: 1.25;
-    }
     .drawer-footer {
       border-top: 1px solid ${border};
       padding-top: 10px;
@@ -5028,60 +4994,6 @@ ${CINEMA_EXTRA_RULES}`;
   }
 
   // src/ui/panel.ts
-  var SCENE_PRESETS = [
-    {
-      id: "study",
-      label: "专注学习",
-      desc: "护眼底衬 · 零干扰",
-      patch: {
-        enabled: true,
-        wallpaperReadingGuard: true,
-        rainbowText: false,
-        glowHalo: false,
-        typingFx: false,
-        mouseTrail: false,
-        streamingGlow: true,
-        codeMathPolish: true,
-        miniToc: true,
-        performanceMode: false,
-        zenPreset: "clean"
-      }
-    },
-    {
-      id: "glass",
-      label: "玻璃美学",
-      desc: "通透壁纸 · 主题微光",
-      patch: {
-        enabled: true,
-        wallpaperReadingGuard: false,
-        rainbowText: false,
-        glowHalo: true,
-        typingFx: false,
-        mouseTrail: false,
-        streamingGlow: true,
-        cardOpacity: 78,
-        blurPx: 22,
-        performanceMode: false,
-        zenPreset: "off"
-      }
-    },
-    {
-      id: "aurora-fx",
-      label: "炫彩演示",
-      desc: "彩虹流光 · 粒子拖尾",
-      patch: {
-        enabled: true,
-        wallpaperReadingGuard: false,
-        rainbowText: true,
-        glowHalo: true,
-        typingFx: true,
-        mouseTrail: true,
-        streamingGlow: true,
-        performanceMode: false,
-        zenPreset: "off"
-      }
-    }
-  ];
   function formatBlurReadout(val) {
     if (val <= 0) return "关闭";
     return `${Math.round(val / CONFIG_LIMITS.blurPx.max * 100)}%`;
@@ -5284,45 +5196,10 @@ ${CINEMA_EXTRA_RULES}`;
           refreshTheme();
         }
       );
-      const sceneGrid = el("div", { class: "scene-grid" });
-      const sceneButtons = {};
-      const syncSceneButtons = (current) => {
-        for (const scene of SCENE_PRESETS) {
-          const matched = Object.entries(scene.patch).every(
-            ([k, v]) => current[k] === v
-          );
-          const btn = sceneButtons[scene.id];
-          if (btn) btn.className = `scene-btn${matched ? " active" : ""}`;
-        }
-      };
-      for (const scene of SCENE_PRESETS) {
-        const btn = el(
-          "button",
-          {
-            class: "scene-btn",
-            title: `${scene.label}：${scene.desc}`,
-            onClick: () => {
-              deps.updateConfig(scene.patch);
-              refreshConfig();
-              refreshTheme();
-              setStatus(`已切换至「${scene.label}」场景`, "ok");
-            }
-          },
-          [
-            el("span", { class: "scene-name" }, [scene.label]),
-            el("span", { class: "scene-desc" }, [scene.desc])
-          ]
-        );
-        sceneButtons[scene.id] = btn;
-        sceneGrid.appendChild(btn);
-      }
       const codeMathToggle = makeCheckbox(
         "代码块与公式精修",
         () => deps.getConfig().codeMathPolish,
-        (checked) => {
-          deps.updateConfig({ codeMathPolish: checked });
-          syncSceneButtons(deps.getConfig());
-        }
+        (checked) => deps.updateConfig({ codeMathPolish: checked })
       );
       const zenGrid = el("div", { class: "zen-grid" });
       const currentZenScheme = ZEN_SCHEMES.find((s) => s.id === cfg.zenPreset) ?? ZEN_SCHEMES[0];
@@ -5346,7 +5223,6 @@ ${CINEMA_EXTRA_RULES}`;
             onClick: () => {
               deps.updateConfig({ zenPreset: scheme.id });
               syncZenButtons(scheme.id);
-              syncSceneButtons(deps.getConfig());
             }
           },
           [scheme.label]
@@ -5357,18 +5233,12 @@ ${CINEMA_EXTRA_RULES}`;
       const rainbowTextToggle = makeCheckbox(
         "彩虹流光回复文字",
         () => deps.getConfig().rainbowText,
-        (checked) => {
-          deps.updateConfig({ rainbowText: checked });
-          syncSceneButtons(deps.getConfig());
-        }
+        (checked) => deps.updateConfig({ rainbowText: checked })
       );
       const glowHaloToggle = makeCheckbox(
         "流光呼吸光环（侧栏/输入坞）",
         () => deps.getConfig().glowHalo,
-        (checked) => {
-          deps.updateConfig({ glowHalo: checked });
-          syncSceneButtons(deps.getConfig());
-        }
+        (checked) => deps.updateConfig({ glowHalo: checked })
       );
       const typingFxToggle = makeCheckbox(
         "打字光点粒子与输入拖尾",
@@ -5389,18 +5259,12 @@ ${CINEMA_EXTRA_RULES}`;
       const streamingGlowToggle = makeCheckbox(
         "AI 输出中呼吸光效",
         () => deps.getConfig().streamingGlow,
-        (checked) => {
-          deps.updateConfig({ streamingGlow: checked });
-          syncSceneButtons(deps.getConfig());
-        }
+        (checked) => deps.updateConfig({ streamingGlow: checked })
       );
       const miniTocToggle = makeCheckbox(
         "长对话悬浮目录条",
         () => deps.getConfig().miniToc,
-        (checked) => {
-          deps.updateConfig({ miniToc: checked });
-          syncSceneButtons(deps.getConfig());
-        }
+        (checked) => deps.updateConfig({ miniToc: checked })
       );
       const performanceModeToggle = makeCheckbox(
         "流畅性能模式（关闭毛玻璃与 CSS 流光动画）",
@@ -5493,10 +5357,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.blurPx.step,
         formatBlurReadout,
         () => deps.getConfig().blurPx,
-        (v, defer) => {
-          deps.updateConfig({ blurPx: v }, { deferSave: defer });
-          syncSceneButtons(deps.getConfig());
-        }
+        (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
       );
       const blurHint = el("div", { class: "hint", id: "blur-mode-hint" });
       blurSlider.range.setAttribute("aria-describedby", blurHint.id);
@@ -5508,10 +5369,7 @@ ${CINEMA_EXTRA_RULES}`;
         CONFIG_LIMITS.cardOpacity.step,
         "%",
         () => deps.getConfig().cardOpacity,
-        (v, defer) => {
-          deps.updateConfig({ cardOpacity: v }, { deferSave: defer });
-          syncSceneButtons(deps.getConfig());
-        }
+        (v, defer) => deps.updateConfig({ cardOpacity: v }, { deferSave: defer })
       );
       const fontSlider = makeSlider(
         "正文字号",
@@ -5537,10 +5395,7 @@ ${CINEMA_EXTRA_RULES}`;
       const readingGuard = makeCheckbox(
         "亮色壁纸阅读保护",
         () => deps.getConfig().wallpaperReadingGuard,
-        (checked) => {
-          deps.updateConfig({ wallpaperReadingGuard: checked });
-          syncSceneButtons(deps.getConfig());
-        }
+        (checked) => deps.updateConfig({ wallpaperReadingGuard: checked })
       );
       const guardHint = el("div", { class: "hint", id: "wallpaper-guard-hint" }, [
         "开启后在壁纸上方为消息卡片与气泡垫入深色护眼底衬，防止浅色壁纸影响阅读对比度。"
@@ -5564,7 +5419,6 @@ ${CINEMA_EXTRA_RULES}`;
         blurHint.textContent = !current.enabled ? "启用界面美化后生效" : current.performanceMode ? "已由流畅性能模式统一关闭毛玻璃" : "同步控制页面浮层、控制面板与悬浮目录的模糊度";
         const particlesActive = current.typingFx || current.mouseTrail;
         paletteWrap.classList.toggle("is-hidden", !particlesActive);
-        syncSceneButtons(current);
       };
       const statusEl = el("div", { class: "status", role: "status", "aria-live": "polite" }, [
         getActiveWallpaperLabel()
@@ -6276,10 +6130,6 @@ ${CINEMA_EXTRA_RULES}`;
       const tabButtons = {};
       const tabPanels = {
         themes: el("div", { class: "tab-panel active", role: "tabpanel" }, [
-          el("div", { class: "section" }, [
-            el("div", { class: "section-title" }, ["一键场景预设"]),
-            sceneGrid
-          ]),
           el("div", { class: "section" }, [
             el("div", { class: "section-title" }, ["审美主题与壁纸"]),
             themeGrid,

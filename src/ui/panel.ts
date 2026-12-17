@@ -51,68 +51,6 @@ export interface PanelDependencies {
   triggerNextThemeNow(): void;
 }
 
-interface ScenePresetDef {
-  id: 'study' | 'glass' | 'aurora-fx';
-  label: string;
-  desc: string;
-  patch: Partial<BeautifyConfig>;
-}
-
-const SCENE_PRESETS: ScenePresetDef[] = [
-  {
-    id: 'study',
-    label: '专注学习',
-    desc: '护眼底衬 · 零干扰',
-    patch: {
-      enabled: true,
-      wallpaperReadingGuard: true,
-      rainbowText: false,
-      glowHalo: false,
-      typingFx: false,
-      mouseTrail: false,
-      streamingGlow: true,
-      codeMathPolish: true,
-      miniToc: true,
-      performanceMode: false,
-      zenPreset: 'clean',
-    },
-  },
-  {
-    id: 'glass',
-    label: '玻璃美学',
-    desc: '通透壁纸 · 主题微光',
-    patch: {
-      enabled: true,
-      wallpaperReadingGuard: false,
-      rainbowText: false,
-      glowHalo: true,
-      typingFx: false,
-      mouseTrail: false,
-      streamingGlow: true,
-      cardOpacity: 78,
-      blurPx: 22,
-      performanceMode: false,
-      zenPreset: 'off',
-    },
-  },
-  {
-    id: 'aurora-fx',
-    label: '炫彩演示',
-    desc: '彩虹流光 · 粒子拖尾',
-    patch: {
-      enabled: true,
-      wallpaperReadingGuard: false,
-      rainbowText: true,
-      glowHalo: true,
-      typingFx: true,
-      mouseTrail: true,
-      streamingGlow: true,
-      performanceMode: false,
-      zenPreset: 'off',
-    },
-  },
-];
-
 function formatBlurReadout(val: number): string {
   if (val <= 0) return '关闭';
   return `${Math.round((val / CONFIG_LIMITS.blurPx.max) * 100)}%`;
@@ -352,47 +290,10 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
     );
 
-    const sceneGrid = el('div', { class: 'scene-grid' });
-    const sceneButtons: Partial<Record<ScenePresetDef['id'], HTMLButtonElement>> = {};
-    const syncSceneButtons = (current: BeautifyConfig) => {
-      for (const scene of SCENE_PRESETS) {
-        const matched = (Object.entries(scene.patch) as Array<[keyof BeautifyConfig, unknown]>).every(
-          ([k, v]) => current[k] === v
-        );
-        const btn = sceneButtons[scene.id];
-        if (btn) btn.className = `scene-btn${matched ? ' active' : ''}`;
-      }
-    };
-
-    for (const scene of SCENE_PRESETS) {
-      const btn = el(
-        'button',
-        {
-          class: 'scene-btn',
-          title: `${scene.label}：${scene.desc}`,
-          onClick: () => {
-            deps.updateConfig(scene.patch);
-            refreshConfig();
-            refreshTheme();
-            setStatus(`已切换至「${scene.label}」场景`, 'ok');
-          },
-        },
-        [
-          el('span', { class: 'scene-name' }, [scene.label]),
-          el('span', { class: 'scene-desc' }, [scene.desc]),
-        ]
-      );
-      sceneButtons[scene.id] = btn;
-      sceneGrid.appendChild(btn);
-    }
-
     const codeMathToggle = makeCheckbox(
       '代码块与公式精修',
       () => deps.getConfig().codeMathPolish,
-      (checked) => {
-        deps.updateConfig({ codeMathPolish: checked });
-        syncSceneButtons(deps.getConfig());
-      }
+      (checked) => deps.updateConfig({ codeMathPolish: checked })
     );
 
     const zenGrid = el('div', { class: 'zen-grid' });
@@ -420,7 +321,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           onClick: () => {
             deps.updateConfig({ zenPreset: scheme.id });
             syncZenButtons(scheme.id);
-            syncSceneButtons(deps.getConfig());
           },
         },
         [scheme.label]
@@ -432,19 +332,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const rainbowTextToggle = makeCheckbox(
       '彩虹流光回复文字',
       () => deps.getConfig().rainbowText,
-      (checked) => {
-        deps.updateConfig({ rainbowText: checked });
-        syncSceneButtons(deps.getConfig());
-      }
+      (checked) => deps.updateConfig({ rainbowText: checked })
     );
 
     const glowHaloToggle = makeCheckbox(
       '流光呼吸光环（侧栏/输入坞）',
       () => deps.getConfig().glowHalo,
-      (checked) => {
-        deps.updateConfig({ glowHalo: checked });
-        syncSceneButtons(deps.getConfig());
-      }
+      (checked) => deps.updateConfig({ glowHalo: checked })
     );
 
     const typingFxToggle = makeCheckbox(
@@ -468,19 +362,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const streamingGlowToggle = makeCheckbox(
       'AI 输出中呼吸光效',
       () => deps.getConfig().streamingGlow,
-      (checked) => {
-        deps.updateConfig({ streamingGlow: checked });
-        syncSceneButtons(deps.getConfig());
-      }
+      (checked) => deps.updateConfig({ streamingGlow: checked })
     );
 
     const miniTocToggle = makeCheckbox(
       '长对话悬浮目录条',
       () => deps.getConfig().miniToc,
-      (checked) => {
-        deps.updateConfig({ miniToc: checked });
-        syncSceneButtons(deps.getConfig());
-      }
+      (checked) => deps.updateConfig({ miniToc: checked })
     );
 
     const performanceModeToggle = makeCheckbox(
@@ -579,10 +467,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.blurPx.step,
       formatBlurReadout,
       () => deps.getConfig().blurPx,
-      (v, defer) => {
-        deps.updateConfig({ blurPx: v }, { deferSave: defer });
-        syncSceneButtons(deps.getConfig());
-      }
+      (v, defer) => deps.updateConfig({ blurPx: v }, { deferSave: defer })
     );
     const blurHint = el('div', { class: 'hint', id: 'blur-mode-hint' });
     blurSlider.range.setAttribute('aria-describedby', blurHint.id);
@@ -595,10 +480,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       CONFIG_LIMITS.cardOpacity.step,
       '%',
       () => deps.getConfig().cardOpacity,
-      (v, defer) => {
-        deps.updateConfig({ cardOpacity: v }, { deferSave: defer });
-        syncSceneButtons(deps.getConfig());
-      }
+      (v, defer) => deps.updateConfig({ cardOpacity: v }, { deferSave: defer })
     );
     const fontSlider = makeSlider(
       '正文字号',
@@ -625,10 +507,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
     const readingGuard = makeCheckbox(
       '亮色壁纸阅读保护',
       () => deps.getConfig().wallpaperReadingGuard,
-      (checked) => {
-        deps.updateConfig({ wallpaperReadingGuard: checked });
-        syncSceneButtons(deps.getConfig());
-      }
+      (checked) => deps.updateConfig({ wallpaperReadingGuard: checked })
     );
     const guardHint = el('div', { class: 'hint', id: 'wallpaper-guard-hint' }, [
       '开启后在壁纸上方为消息卡片与气泡垫入深色护眼底衬，防止浅色壁纸影响阅读对比度。',
@@ -664,8 +543,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
       const particlesActive = current.typingFx || current.mouseTrail;
       paletteWrap.classList.toggle('is-hidden', !particlesActive);
-
-      syncSceneButtons(current);
     };
 
     const statusEl = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' }, [
@@ -1464,10 +1341,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
 
     const tabPanels: Record<TabId, HTMLDivElement> = {
       themes: el('div', { class: 'tab-panel active', role: 'tabpanel' }, [
-        el('div', { class: 'section' }, [
-          el('div', { class: 'section-title' }, ['一键场景预设']),
-          sceneGrid,
-        ]),
         el('div', { class: 'section' }, [
           el('div', { class: 'section-title' }, ['审美主题与壁纸']),
           themeGrid,

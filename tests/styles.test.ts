@@ -414,7 +414,7 @@ describe('buildPanelCss', () => {
     assert.match(darkPanel, /\.tab-bar/);
     assert.match(darkPanel, /\.fab\.dragging/);
     assert.match(darkPanel, /\.section/);
-    assert.match(darkPanel, /\.scene-grid/);
+    assert.doesNotMatch(darkPanel, /\.scene-grid/);
     assert.match(darkPanel, /\.fold/);
     assert.match(darkPanel, /\.gallery-win/);
     assert.match(darkPanel, /\.gallery-card\.active/);

@@ -152,40 +152,6 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       color: ${text};
       line-height: 1.3;
     }
-    .scene-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-    }
-    .scene-btn {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 2px;
-      padding: 7px 8px;
-      border-radius: 10px;
-      border: 1px solid ${border};
-      background: ${btnBg};
-      color: ${text};
-      cursor: pointer;
-      text-align: left;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-    .scene-btn:hover { background: ${btnHover}; border-color: ${activeBorder}; }
-    .scene-btn.active {
-      background: ${activeBg};
-      border-color: ${activeBorder};
-    }
-    .scene-name {
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.25;
-    }
-    .scene-desc {
-      font-size: 11px;
-      color: ${muted};
-      line-height: 1.25;
-    }
     .drawer-footer {
       border-top: 1px solid ${border};
       padding-top: 10px;

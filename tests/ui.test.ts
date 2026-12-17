@@ -337,19 +337,24 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   await setImmediate();
   assert.notEqual(ui.querySelector('.gallery-card'), previousCard);
 
-  await t.test('applies one-click scene presets and requires 2-step confirmation for reset', () => {
-    const fxScene = ui.querySelectorAll('.scene-btn').find(btn => btn.textContent.includes('炫彩演示'))!;
-    fxScene.fire();
-    assert.equal(control('彩虹流光回复文字').checked, true);
-    assert.equal(control('打字光点粒子与输入拖尾').checked, true);
+  await t.test('toggles particle palette visibility and requires 2-step confirmation for reset', () => {
+    assert.equal(ui.querySelectorAll('.scene-btn').length, 0);
+    const rainbow = control('彩虹流光回复文字');
+    const typing = control('打字光点粒子与输入拖尾');
+    rainbow.checked = true;
+    rainbow.fire('change');
+    typing.checked = true;
+    typing.fire('change');
+    assert.equal(rainbow.checked, true);
+    assert.equal(typing.checked, true);
     assert.equal(ui.querySelector('.palette-wrap').classList.contains('is-hidden'), false);
     const resetBtn = ui.querySelectorAll('button').find(btn => btn.textContent === '恢复默认设置')!;
     resetBtn.fire();
     assert.equal(resetBtn.textContent, '再次点击确认恢复');
-    assert.equal(control('彩虹流光回复文字').checked, true);
+    assert.equal(rainbow.checked, true);
     resetBtn.fire();
     assert.equal(resetBtn.textContent, '恢复默认设置');
-    assert.equal(control('彩虹流光回复文字').checked, false);
+    assert.equal(rainbow.checked, false);
     assert.equal(ui.querySelector('.palette-wrap').classList.contains('is-hidden'), true);
     // Restore dim=85% for subsequent wallpaper mode checks in this test.
     dim.value = '85';
