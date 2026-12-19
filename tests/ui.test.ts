@@ -263,13 +263,13 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
     dim.fire('input');
     dim.fire('change');
     assert.notEqual(wall.textContent, before);
-    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.84\)/);
+    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.62\)/);
     guard.checked = false;
     guard.fire('change');
     assert.match(wall.textContent, /--ga-reading-base: transparent/);
     guard.checked = true;
     guard.fire('change');
-    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.84\)/);
+    assert.match(wall.textContent, /--ga-reading-base: rgba\(.*0\.62\)/);
     assert.match(wall.textContent, /var\(--ga-wall-image, none\)/);
     assert.doesNotMatch(wall.textContent, /data:image/);
     assert.ok(!lookups.mock.calls.some(call => call.arguments[0] === STYLE_ELEMENT_ID));

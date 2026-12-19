@@ -32,7 +32,7 @@ describe('buildThemeCss', () => {
   it('applies cardOpacity to surface, modelCard, and userBubble variables', () => {
     const css = buildThemeCss({ ...DEFAULT_CONFIG, theme: 'emerald-abyss', cardOpacity: 50 });
     assert.match(css, /--ga-surface:\s*rgba\(7, 26, 23, 0\.32\)/);
-    assert.match(css, /--ga-model-card:\s*rgba\(6, 23, 20, 0\.34\)/);
+    assert.match(css, /--ga-model-card:\s*rgba\(6, 23, 20, 0\.28\)/);
   });
 
   it('uses theme-aware borderHover and dark color-scheme for dark presets', () => {
@@ -150,16 +150,29 @@ describe('buildThemeCss', () => {
     for (const t of Object.values(THEMES)) {
       const cfg = { ...DEFAULT_CONFIG, theme: t.id, wallpaperReadingGuard: true, wallpaperDim: 0 };
       for (const build of [buildWallpaperCss, buildThemeCss]) {
-        assert.ok(build(cfg, url).includes('--ga-reading-base: ' + hexToRgba(t.bg, 0.84) + ';'));
+        assert.ok(build(cfg, url).includes('--ga-reading-base: ' + hexToRgba(t.bg, 0.62) + ';'));
+        assert.ok(build(cfg, url).includes('--ga-reading-card-base: ' + hexToRgba(t.bg, 0.52) + ';'));
         assert.match(build(cfg, 'invalid'), /--ga-reading-base: transparent;/);
+        assert.match(build(cfg, 'invalid'), /--ga-reading-card-base: transparent;/);
         assert.match(build({ ...cfg, enabled: false }, url), /--ga-reading-base: transparent;/);
         assert.match(build({ ...cfg, wallpaperReadingGuard: false }, url), /--ga-reading-base: transparent;/);
       }
       const css = buildThemeCss(cfg, url, { externalWallpaperLayer: true });
       assert.doesNotMatch(css, /--ga-reading-base:/);
+      assert.doesNotMatch(css, /--ga-reading-card-base:/);
       assert.match(css, /--ga-user-bubble: linear-gradient\(/);
-      assert.ok(css.includes('background: var(--ga-user-bubble), var(--ga-reading-base, transparent) !important;'));
-      assert.ok(css.includes(', linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-base, transparent) !important;'));
+      assert.ok(
+        css.includes(
+          'background: var(--ga-user-bubble), linear-gradient(var(--ga-user-bubble-base), var(--ga-user-bubble-base)), var(--ga-reading-base, transparent) !important;'
+        )
+      );
+      assert.ok(
+        css.includes(
+          ', linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-card-base, transparent) !important;'
+        )
+      );
+      assert.ok(css.includes('display: block !important;'));
+      assert.ok(css.includes(hexToRgba(t.accent, 0.09)));
     }
   });
 

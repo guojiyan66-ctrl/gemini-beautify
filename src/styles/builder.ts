@@ -45,7 +45,7 @@ function buildBackdropRules(
   t: ThemePreset,
   wallpaperDataUrl: string,
   mode: 'fixed' | 'inline' | 'external'
-): { rules: string; readingBase: string } {
+): { rules: string; readingBase: string; readingCardBase: string } {
   const dimAlpha =
     clamp(
       numOr(cfg.wallpaperDim, DEFAULT_CONFIG.wallpaperDim),
@@ -54,11 +54,13 @@ function buildBackdropRules(
     ) / 100;
   const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
   const hasWallpaper = Boolean(safeWallpaperUrl);
-  const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.84) : 'transparent';
+  const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.62) : 'transparent';
+  const readingCardBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.52) : 'transparent';
   if (hasWallpaper && mode === 'external') {
     const image = buildWallpaperBackdrop('var(--ga-wall-image, none)', t, dimAlpha);
     return {
       readingBase,
+      readingCardBase,
       rules: `background-image: ${image} !important;
       background-position: center !important;
       background-size: cover !important;
@@ -77,8 +79,12 @@ function buildBackdropRules(
       ? 'background-size: 48px 48px, 48px 48px, cover, cover, cover !important;'
       : 'background-size: cover !important;';
 
-  return { readingBase, rules: `background: ${backdropRule} !important;
-      ${backdropSizeRule}` };
+  return {
+    readingBase,
+    readingCardBase,
+    rules: `background: ${backdropRule} !important;
+      ${backdropSizeRule}`,
+  };
 }
 
 export function buildWallpaperCss(
@@ -87,15 +93,15 @@ export function buildWallpaperCss(
   options?: { externalImageVar?: boolean }
 ): string {
   if (!cfg.enabled) {
-    return `:root { --ga-reading-base: transparent; }
+    return `:root { --ga-reading-base: transparent; --ga-reading-card-base: transparent; }
     #${BG_LAYER_ID} { display: none !important; }`;
   }
   const t = getThemePreset(cfg.theme);
-  const { rules, readingBase } = buildBackdropRules(
+  const { rules, readingBase, readingCardBase } = buildBackdropRules(
     cfg, t, wallpaperDataUrl, options?.externalImageVar ? 'external' : 'inline'
   );
   return `
-    :root { --ga-reading-base: ${readingBase}; }
+    :root { --ga-reading-base: ${readingBase}; --ga-reading-card-base: ${readingCardBase}; }
     #${BG_LAYER_ID} {
       display: block !important;
       position: fixed !important;
@@ -427,7 +433,7 @@ export function buildThemeCss(
 ): string {
   if (!cfg.enabled) {
     return `
-      ${options?.externalWallpaperLayer ? '' : ':root { --ga-reading-base: transparent; }'}
+      ${options?.externalWallpaperLayer ? '' : ':root { --ga-reading-base: transparent; --ga-reading-card-base: transparent; }'}
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
     `;
   }
@@ -476,6 +482,7 @@ export function buildThemeCss(
   const surface = scaleCssAlpha(t.surface, cardOpacity);
   const surfaceElevated = scaleCssAlpha(t.surfaceElevated, cardOpacity);
   const userBubble = scaleCssAlpha(t.userBubble, cardOpacity);
+  const userBubbleBase = scaleCssAlpha(t.modelCard, Math.round(cardOpacity * 0.65));
   const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
   const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
 
@@ -495,7 +502,7 @@ export function buildThemeCss(
   const inputGlass = glassFilter(4, 8);
   const popupGlass = glassFilter(5, 12);
 
-  const cardSheen = 'linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)';
+  const cardSheen = `linear-gradient(150deg, ${hexToRgba(t.accent, 0.09)} 0%, ${hexToRgba(t.accentSecondary, 0.05)} 34%, transparent 72%)`;
   const bubbleShadow = '0 6px 20px rgba(0, 0, 0, 0.22)';
   const cardShadow = '0 8px 26px rgba(0, 0, 0, 0.18)';
   const quoteWash = 'rgba(255, 255, 255, 0.035)';
@@ -555,8 +562,9 @@ export function buildThemeCss(
       --ga-surface: ${surface};
       --ga-surface-elevated: ${surfaceElevated};
       --ga-user-bubble: ${userBubble};
+      --ga-user-bubble-base: ${userBubbleBase};
       --ga-model-card: ${modelCard};
-      ${backdrop ? `--ga-reading-base: ${backdrop.readingBase};` : ''}
+      ${backdrop ? `--ga-reading-base: ${backdrop.readingBase}; --ga-reading-card-base: ${backdrop.readingCardBase};` : ''}
       --ga-border: ${t.border};
       --ga-border-hover: ${t.borderHover};
       --ga-border-glow: ${t.borderGlow};
@@ -674,7 +682,7 @@ export function buildThemeCss(
     user-query .user-query-bubble-with-background,
     .user-query-bubble-with-background,
     user-query .query-content:not(:has(.user-query-bubble-with-background)) {
-      background: var(--ga-user-bubble), var(--ga-reading-base, transparent) !important;
+      background: var(--ga-user-bubble), linear-gradient(var(--ga-user-bubble-base), var(--ga-user-bubble-base)), var(--ga-reading-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -705,8 +713,9 @@ export function buildThemeCss(
     model-response,
     generative-ui-response:not(model-response *),
     .response-container:not(model-response *):not(generative-ui-response *) {
+      display: block !important;
       background-color: transparent !important;
-      background: ${cardSheen}, linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-base, transparent) !important;
+      background: ${cardSheen}, linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-card-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -718,9 +727,12 @@ export function buildThemeCss(
     }
 
     model-response .response-container,
+    model-response .presented-response-container,
+    model-response .response-container-content,
     model-response generative-ui-response,
     generative-ui-response .response-container {
       background: transparent !important;
+      background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: none !important;

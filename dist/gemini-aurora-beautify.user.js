@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.4
+// @version      1.11.5
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.4" : "1.11.4";
+  var APP_VERSION = true ? "1.11.5" : "1.11.5";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -138,7 +138,7 @@
       surface: "rgba(22, 17, 37, 0.62)",
       surfaceElevated: "rgba(28, 21, 46, 0.80)",
       userBubble: "linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(236, 72, 153, 0.18))",
-      modelCard: "rgba(20, 15, 34, 0.68)",
+      modelCard: "rgba(20, 15, 34, 0.56)",
       border: "rgba(255, 226, 238, 0.13)",
       borderHover: "rgba(251, 191, 36, 0.38)",
       borderGlow: "rgba(251, 191, 36, 0.60)",
@@ -163,7 +163,7 @@
       surface: "rgba(7, 26, 23, 0.64)",
       surfaceElevated: "rgba(10, 34, 30, 0.82)",
       userBubble: "linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(6, 182, 212, 0.18))",
-      modelCard: "rgba(6, 23, 20, 0.68)",
+      modelCard: "rgba(6, 23, 20, 0.56)",
       border: "rgba(167, 243, 208, 0.13)",
       borderHover: "rgba(52, 211, 153, 0.40)",
       borderGlow: "rgba(45, 212, 191, 0.58)",
@@ -188,7 +188,7 @@
       surface: "rgba(23, 11, 16, 0.66)",
       surfaceElevated: "rgba(32, 15, 22, 0.84)",
       userBubble: "linear-gradient(135deg, rgba(225, 29, 72, 0.24), rgba(245, 158, 11, 0.16))",
-      modelCard: "rgba(20, 10, 14, 0.70)",
+      modelCard: "rgba(20, 10, 14, 0.58)",
       border: "rgba(255, 214, 224, 0.12)",
       borderHover: "rgba(251, 113, 133, 0.40)",
       borderGlow: "rgba(251, 113, 133, 0.58)",
@@ -213,7 +213,7 @@
       surface: "rgba(24, 19, 46, 0.62)",
       surfaceElevated: "rgba(32, 26, 60, 0.80)",
       userBubble: "linear-gradient(135deg, rgba(249, 168, 212, 0.22), rgba(129, 140, 248, 0.20))",
-      modelCard: "rgba(21, 17, 42, 0.66)",
+      modelCard: "rgba(21, 17, 42, 0.54)",
       border: "rgba(245, 208, 254, 0.14)",
       borderHover: "rgba(249, 168, 212, 0.42)",
       borderGlow: "rgba(249, 168, 212, 0.58)",
@@ -238,7 +238,7 @@
       surface: "rgba(10, 13, 22, 0.72)",
       surfaceElevated: "rgba(15, 19, 32, 0.88)",
       userBubble: "linear-gradient(135deg, rgba(0, 245, 212, 0.18), rgba(255, 42, 133, 0.16))",
-      modelCard: "rgba(11, 14, 24, 0.72)",
+      modelCard: "rgba(11, 14, 24, 0.60)",
       border: "rgba(0, 245, 212, 0.22)",
       borderHover: "rgba(0, 245, 212, 0.50)",
       borderGlow: "rgba(0, 245, 212, 0.72)",
@@ -3409,11 +3409,13 @@ ${CINEMA_EXTRA_RULES}`;
     ) / 100;
     const safeWallpaperUrl = sanitizeWallpaperDataUrl(wallpaperDataUrl);
     const hasWallpaper = Boolean(safeWallpaperUrl);
-    const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.84) : "transparent";
+    const readingBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.62) : "transparent";
+    const readingCardBase = hasWallpaper && cfg.wallpaperReadingGuard ? hexToRgba(t.bg, 0.52) : "transparent";
     if (hasWallpaper && mode === "external") {
       const image = buildWallpaperBackdrop("var(--ga-wall-image, none)", t, dimAlpha);
       return {
         readingBase,
+        readingCardBase,
         rules: `background-image: ${image} !important;
       background-position: center !important;
       background-size: cover !important;
@@ -3426,23 +3428,27 @@ ${CINEMA_EXTRA_RULES}`;
       dimAlpha
     ) : t.backdrop;
     const backdropSizeRule = !hasWallpaper && t.id === "cyber-grid" ? "background-size: 48px 48px, 48px 48px, cover, cover, cover !important;" : "background-size: cover !important;";
-    return { readingBase, rules: `background: ${backdropRule} !important;
-      ${backdropSizeRule}` };
+    return {
+      readingBase,
+      readingCardBase,
+      rules: `background: ${backdropRule} !important;
+      ${backdropSizeRule}`
+    };
   }
   function buildWallpaperCss(cfg, wallpaperDataUrl = "", options) {
     if (!cfg.enabled) {
-      return `:root { --ga-reading-base: transparent; }
+      return `:root { --ga-reading-base: transparent; --ga-reading-card-base: transparent; }
     #${BG_LAYER_ID} { display: none !important; }`;
     }
     const t = getThemePreset(cfg.theme);
-    const { rules, readingBase } = buildBackdropRules(
+    const { rules, readingBase, readingCardBase } = buildBackdropRules(
       cfg,
       t,
       wallpaperDataUrl,
       options?.externalImageVar ? "external" : "inline"
     );
     return `
-    :root { --ga-reading-base: ${readingBase}; }
+    :root { --ga-reading-base: ${readingBase}; --ga-reading-card-base: ${readingCardBase}; }
     #${BG_LAYER_ID} {
       display: block !important;
       position: fixed !important;
@@ -3757,7 +3763,7 @@ ${CINEMA_EXTRA_RULES}`;
   function buildThemeCss(cfg, wallpaperDataUrl = "", options) {
     if (!cfg.enabled) {
       return `
-      ${options?.externalWallpaperLayer ? "" : ":root { --ga-reading-base: transparent; }"}
+      ${options?.externalWallpaperLayer ? "" : ":root { --ga-reading-base: transparent; --ga-reading-card-base: transparent; }"}
       #${UI_HOST_ID} { font-family: ${FONT_STACK}; }
     `;
     }
@@ -3801,6 +3807,7 @@ ${CINEMA_EXTRA_RULES}`;
     const surface = scaleCssAlpha(t.surface, cardOpacity);
     const surfaceElevated = scaleCssAlpha(t.surfaceElevated, cardOpacity);
     const userBubble = scaleCssAlpha(t.userBubble, cardOpacity);
+    const userBubbleBase = scaleCssAlpha(t.modelCard, Math.round(cardOpacity * 0.65));
     const modelCard = scaleCssAlpha(t.modelCard, cardOpacity);
     const codeBg = scaleCssAlpha(t.codeBg, Math.max(60, cardOpacity));
     const backdrop = options?.externalWallpaperLayer ? null : buildBackdropRules(cfg, t, wallpaperDataUrl, "fixed");
@@ -3815,7 +3822,7 @@ ${CINEMA_EXTRA_RULES}`;
     const topbarGlass = glassFilter(2, 8);
     const inputGlass = glassFilter(4, 8);
     const popupGlass = glassFilter(5, 12);
-    const cardSheen = "linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, transparent 46%)";
+    const cardSheen = `linear-gradient(150deg, ${hexToRgba(t.accent, 0.09)} 0%, ${hexToRgba(t.accentSecondary, 0.05)} 34%, transparent 72%)`;
     const bubbleShadow = "0 6px 20px rgba(0, 0, 0, 0.22)";
     const cardShadow = "0 8px 26px rgba(0, 0, 0, 0.18)";
     const quoteWash = "rgba(255, 255, 255, 0.035)";
@@ -3870,8 +3877,9 @@ ${CINEMA_EXTRA_RULES}`;
       --ga-surface: ${surface};
       --ga-surface-elevated: ${surfaceElevated};
       --ga-user-bubble: ${userBubble};
+      --ga-user-bubble-base: ${userBubbleBase};
       --ga-model-card: ${modelCard};
-      ${backdrop ? `--ga-reading-base: ${backdrop.readingBase};` : ""}
+      ${backdrop ? `--ga-reading-base: ${backdrop.readingBase}; --ga-reading-card-base: ${backdrop.readingCardBase};` : ""}
       --ga-border: ${t.border};
       --ga-border-hover: ${t.borderHover};
       --ga-border-glow: ${t.borderGlow};
@@ -3985,7 +3993,7 @@ ${CINEMA_EXTRA_RULES}`;
     user-query .user-query-bubble-with-background,
     .user-query-bubble-with-background,
     user-query .query-content:not(:has(.user-query-bubble-with-background)) {
-      background: var(--ga-user-bubble), var(--ga-reading-base, transparent) !important;
+      background: var(--ga-user-bubble), linear-gradient(var(--ga-user-bubble-base), var(--ga-user-bubble-base)), var(--ga-reading-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -4016,8 +4024,9 @@ ${CINEMA_EXTRA_RULES}`;
     model-response,
     generative-ui-response:not(model-response *),
     .response-container:not(model-response *):not(generative-ui-response *) {
+      display: block !important;
       background-color: transparent !important;
-      background: ${cardSheen}, linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-base, transparent) !important;
+      background: ${cardSheen}, linear-gradient(var(--ga-model-card), var(--ga-model-card)), var(--ga-reading-card-base, transparent) !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: 1px solid var(--ga-border) !important;
@@ -4029,9 +4038,12 @@ ${CINEMA_EXTRA_RULES}`;
     }
 
     model-response .response-container,
+    model-response .presented-response-container,
+    model-response .response-container-content,
     model-response generative-ui-response,
     generative-ui-response .response-container {
       background: transparent !important;
+      background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       border: none !important;
