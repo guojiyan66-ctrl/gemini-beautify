@@ -46,7 +46,6 @@ interface TypingFxOptions {
   isEnabled: () => boolean;
   isMouseTrailEnabled: () => boolean;
   isStreamingGlowEnabled?: () => boolean;
-  isPerformanceMode?: () => boolean;
   getPalette: () => FxPalette;
   shouldPause?: () => boolean;
   getFrameIntervalMs?: () => number;
@@ -547,8 +546,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
       return;
     }
 
-    const perfMode = Boolean(options.isPerformanceMode?.());
-    const floor = getFrameFloorMs(perfMode);
+    const floor = getFrameFloorMs();
     const minInterval = Math.max(floor, options.getFrameIntervalMs?.() ?? floor);
     if (lastFrameAt > 0 && now - lastFrameAt < minInterval) {
       rafId = window.requestAnimationFrame(tick);
@@ -601,7 +599,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
           continue;
         }
         context.fillStyle = p.color;
-        if (!perfMode && p.alpha > 0.62 && particles.length <= 40) {
+        if (p.alpha > 0.62 && particles.length <= 40) {
           context.globalAlpha = p.alpha * 0.24;
           context.beginPath();
           context.arc(p.x, p.y, p.radius * 2.1, 0, Math.PI * 2);
@@ -648,11 +646,8 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
 
   const spawnBurst = (x: number, y: number, count: number) => {
     const colors = pickFxColors(options.getPalette());
-    const effectiveCount = options.isPerformanceMode?.()
-      ? Math.max(2, Math.floor(count / 2))
-      : count;
-    const maxParticles = options.isPerformanceMode?.() ? 45 : 72;
-    for (let i = 0; i < effectiveCount; i += 1) {
+    const maxParticles = 72;
+    for (let i = 0; i < count; i += 1) {
       const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
       const speed = 0.7 + Math.random() * 1.9;
       particles.push({
@@ -814,7 +809,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
     'pointermove',
     (e) => {
       if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
-      const maxMouseNodes = options.isPerformanceMode?.() ? 14 : 24;
+      const maxMouseNodes = 24;
       const last = mouseNodes[mouseNodes.length - 1];
       if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
         return;

@@ -1,6 +1,6 @@
 import type { BeautifyConfig, FontPreset, FontPresetMeta, ThemeId, ZenSchemeMeta } from './types';
 
-export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.11.2';
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.11.3';
 
 export const DEFAULT_SWITCH_ORDER: ThemeId[] = [
   'woodfish',
@@ -69,7 +69,6 @@ export const DEFAULT_CONFIG: BeautifyConfig = {
   codeMathPolish: true,
   streamingGlow: true,
   miniToc: true,
-  performanceMode: false,
   fabTopPct: 50,
   fontPreset: 'sans',
   lineHeight: 1.75,

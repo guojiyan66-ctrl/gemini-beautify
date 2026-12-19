@@ -3,8 +3,8 @@ import { POWER_SAVE_ATTR, STREAMING_ATTR } from '../constants';
 export const IDLE_PAUSE_MS = 25_000;
 export const BLUR_GRACE_MS = 3_500;
 
-export function getFrameFloorMs(performanceMode = false): number {
-  return performanceMode ? 34 : 24;
+export function getFrameFloorMs(): number {
+  return 24;
 }
 
 export type PowerSaveReason = 'active' | 'tab-hidden' | 'window-blur' | 'user-idle';
@@ -44,12 +44,11 @@ export function evaluatePowerSave(input: PowerSaveInput): PowerSaveDecision {
 export function getAdaptiveFrameIntervalMs(params: {
   paused: boolean;
   hasFocus: boolean;
-  performanceMode?: boolean;
   isStreaming: boolean;
 }): number {
   if (params.paused) return 0;
   if (!params.hasFocus && params.isStreaming) return 42; // ~24 fps during split-screen streaming
-  return getFrameFloorMs(params.performanceMode);
+  return getFrameFloorMs();
 }
 
 export interface PowerSaveController {
@@ -63,12 +62,11 @@ export interface PowerSaveController {
 
 export function createPowerSaveController(opts?: {
   isStreaming?: () => boolean;
-  isPerformanceMode?: () => boolean;
 }): PowerSaveController {
   const activeSnapshot = (): PowerSaveSnapshot => ({
     paused: false,
     reason: 'active',
-    targetFps: Math.round(1000 / getFrameFloorMs(opts?.isPerformanceMode?.())),
+    targetFps: Math.round(1000 / getFrameFloorMs()),
   });
   let snapshot = activeSnapshot();
   let started = false;
@@ -111,7 +109,6 @@ export function createPowerSaveController(opts?: {
     });
     const interval = getAdaptiveFrameIntervalMs({
       paused: decision.paused,
-      performanceMode: opts?.isPerformanceMode?.(),
       hasFocus,
       isStreaming,
     });
@@ -216,7 +213,6 @@ export function createPowerSaveController(opts?: {
     getSnapshot: () => snapshot,
     getFrameIntervalMs: () => getAdaptiveFrameIntervalMs({
       paused: snapshot.paused,
-      performanceMode: opts?.isPerformanceMode?.(),
       hasFocus: windowHasFocus(),
       isStreaming: checkStreaming(),
     }),

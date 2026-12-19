@@ -179,10 +179,6 @@ export function sanitizeConfig(raw: unknown): BeautifyConfig {
         : DEFAULT_CONFIG.streamingGlow,
     miniToc:
       typeof input.miniToc === 'boolean' ? input.miniToc : DEFAULT_CONFIG.miniToc,
-    performanceMode:
-      typeof input.performanceMode === 'boolean'
-        ? input.performanceMode
-        : DEFAULT_CONFIG.performanceMode,
     fabTopPct: clamp(
       numOr(input.fabTopPct, DEFAULT_CONFIG.fabTopPct),
       CONFIG_LIMITS.fabTopPct.min,

@@ -371,15 +371,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       (checked) => deps.updateConfig({ miniToc: checked })
     );
 
-    const performanceModeToggle = makeCheckbox(
-      '流畅性能模式（关闭毛玻璃与 CSS 流光动画）',
-      () => deps.getConfig().performanceMode,
-      (checked) => {
-        deps.updateConfig({ performanceMode: checked });
-        syncDependentControls();
-      }
-    );
-
     const fxPaletteRow = el('div', { class: 'btn-row' });
     const paletteOptions: Array<{ id: FxPalette; label: string }> = [
       { id: 'rainbow', label: '七彩霓虹粒子' },
@@ -531,15 +522,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           ? '调节边缘暗化与四角主题光晕，0% 关闭'
           : '仅对自定义壁纸生效，当前使用极光背景';
 
-      const blurDisabled = !current.enabled || current.performanceMode;
+      const blurDisabled = !current.enabled;
       blurSlider.sync();
       blurSlider.range.disabled = blurDisabled;
       blurSlider.row.classList.toggle('is-disabled', blurDisabled);
       blurHint.textContent = !current.enabled
         ? '启用界面美化后生效'
-        : current.performanceMode
-          ? '已由流畅性能模式统一关闭毛玻璃'
-          : '同步控制页面浮层、控制面板与悬浮目录的模糊度';
+        : '同步控制页面浮层、控制面板与悬浮目录的模糊度';
 
       const particlesActive = current.typingFx || current.mouseTrail;
       paletteWrap.classList.toggle('is-hidden', !particlesActive);
@@ -925,7 +914,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       glowHaloToggle.sync();
       streamingGlowToggle.sync();
       miniTocToggle.sync();
-      performanceModeToggle.sync();
       typingFxToggle.sync();
       mouseTrailToggle.sync();
       host.style.top = `${nextCfg.fabTopPct}%`;
@@ -1378,11 +1366,6 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           el('div', { class: 'section-title' }, ['沉浸布局模式']),
           zenGrid,
           zenDescEl,
-        ]),
-        el('div', { class: 'section' }, [
-          el('div', { class: 'section-title' }, ['性能总闸']),
-          performanceModeToggle.row,
-          el('div', { class: 'hint' }, ['同时停用呼吸动画，降低 Canvas 绘制频率并减少粒子与拖尾。']),
         ]),
         el('div', { class: 'section' }, [
           el('div', { class: 'section-title' }, ['动态装饰']),

@@ -10,11 +10,11 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   const parts: string[] = [];
   const stopButton =
     `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
-  const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
+  const streamingEnabled = cfg.streamingGlow !== false;
   const streamingTargets = ['model-response', 'generative-ui-response', '.response-container']
     .map(origin => `${origin}[${STREAMING_ATTR}="true"]`);
 
-  if (!cfg.performanceMode && cfg.glowHalo) {
+  if (cfg.glowHalo) {
     parts.push(`
       @keyframes ga-halo-breathe {
         0%, 100% { opacity: 0.68; }
@@ -23,7 +23,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
     `);
   }
 
-  if (!cfg.performanceMode && cfg.rainbowText) {
+  if (cfg.rainbowText) {
     parts.push(`
       @keyframes ga-rainbow-flow {
         0% { background-position: 0% 50%; }
@@ -62,7 +62,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-breathe 5s ease-in-out infinite;'}
+        will-change: opacity;
+        animation: ga-halo-breathe 5s ease-in-out infinite;
         opacity: 0.86;
       }
 
@@ -103,7 +104,8 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? '' : 'will-change: opacity; animation: ga-halo-breathe 4.5s ease-in-out infinite;'}
+        will-change: opacity;
+        animation: ga-halo-breathe 4.5s ease-in-out infinite;
       }
     `);
   }
@@ -139,10 +141,6 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           }
         }
 
-        ${
-          cfg.performanceMode
-            ? ''
-            : `
         html[${POWER_SAVE_ATTR}="true"] {
           --ga-rainbow-state: paused;
         }
@@ -154,7 +152,6 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
           @media (prefers-reduced-motion: reduce) {
             ${tail} { animation: none !important; }
           }
-        }`
         }
 
         ${replyTarget} :is(code-block, .code-block) .code-block-decoration,
@@ -304,7 +301,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
   `);
 
   const animated: string[] = [];
-  if (!cfg.performanceMode && cfg.glowHalo) {
+  if (cfg.glowHalo) {
     animated.push(
       'input-area-v2::after',
       'input-area::after',

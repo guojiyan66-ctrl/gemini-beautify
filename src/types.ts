@@ -68,7 +68,6 @@ export interface BeautifyConfig {
   codeMathPolish: boolean;
   streamingGlow: boolean;
   miniToc: boolean;
-  performanceMode: boolean;
   fabTopPct: number;
   fontPreset: FontPreset;
   lineHeight: number;

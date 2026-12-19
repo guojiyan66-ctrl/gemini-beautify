@@ -487,7 +487,7 @@ export function buildThemeCss(
   const { step, max } = CONFIG_LIMITS.blurPx;
   const strength = Math.max(0, blur - step) / (max - step);
   const glassFilter = (minPx: number, maxPx: number): string => {
-    if (cfg.performanceMode || blur === 0) return 'none';
+    if (blur === 0) return 'none';
     const px = minPx + (maxPx - minPx) * strength;
     return `blur(${Math.round(px * 100) / 100}px)`;
   };
@@ -737,7 +737,7 @@ export function buildThemeCss(
     }
 
     ${
-      cfg.performanceMode || cfg.rainbowText
+      cfg.rainbowText
         ? ''
         : `
     .markdown,

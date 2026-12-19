@@ -50,7 +50,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       height: 48px;
       border-radius: 16px 0 0 16px;
       background: ${fabBg};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
+      ${floatingGlass(cfg.blurPx, 14, 135)}
       border: 1px solid ${activeBorder};
       border-right: none;
       color: ${accent};
@@ -80,7 +80,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       padding: 16px;
       border-radius: 16px;
       background: ${bg};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
+      ${floatingGlass(cfg.blurPx, 18, 135)}
       border: 1px solid ${border};
       box-shadow: ${shadow}, ${specular};
       color: ${text};
@@ -379,7 +379,7 @@ export function buildPanelCss(cfg: BeautifyConfig): string {
       z-index: 12;
       border-radius: 16px;
       background: ${bg};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 20, 135)}
+      ${floatingGlass(cfg.blurPx, 20, 135)}
       border: 1px solid ${activeBorder};
       box-shadow: ${shadow}, ${specular};
       padding: 12px;

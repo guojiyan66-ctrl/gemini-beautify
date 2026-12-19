@@ -380,7 +380,7 @@ describe('buildThemeCss', () => {
     }
   });
 
-  it('decouples GPU wallpaper layer and supports performanceMode disabling glass blur and flow animations', () => {
+  it('decouples GPU wallpaper layer and disables glass blur when blurPx is zero', () => {
     const wallCss = buildWallpaperCss(
       { ...DEFAULT_CONFIG, theme: 'woodfish', wallpaperDim: 20 },
       'data:image/webp;base64,BBBB'
@@ -391,14 +391,13 @@ describe('buildThemeCss', () => {
     assert.match(wallCss, /url\("data:image\/webp;base64,BBBB"\)/);
 
     const extThemeCss = buildThemeCss(
-      { ...DEFAULT_CONFIG, blurPx: 22, performanceMode: true, rainbowText: true },
+      { ...DEFAULT_CONFIG, blurPx: 0, rainbowText: true },
       '',
       { externalWallpaperLayer: true }
     );
     assert.doesNotMatch(extThemeCss, /background-attachment:\s*fixed/);
     assert.doesNotMatch(extThemeCss, /backdrop-filter:\s*blur\(/);
-    assert.doesNotMatch(extThemeCss, /animation:\s*ga-(rainbow-flow|halo-breathe|streaming-|stop-pulse)/);
-    assert.doesNotMatch(buildPanelCss({ ...DEFAULT_CONFIG, performanceMode: true }), /backdrop-filter: blur/);
+    assert.doesNotMatch(buildPanelCss({ ...DEFAULT_CONFIG, blurPx: 0 }), /backdrop-filter: blur/);
   });
 });
 

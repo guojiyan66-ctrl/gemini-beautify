@@ -316,8 +316,8 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
     ui.querySelector('.gallery-win').querySelectorAll('button').find(btn => btn.textContent === '顺序与时间')!.fire();
     const labels = ui.querySelectorAll('label');
     assert.ok(labels.some(l => l.textContent === '流光呼吸光环（侧栏/输入坞）'));
-    assert.ok(labels.some(l => l.textContent === '流畅性能模式（关闭毛玻璃与 CSS 流光动画）'));
-    assert.match(ui.textContent, /停用呼吸动画，降低 Canvas 绘制频率/);
+    assert.ok(!labels.some(l => l.textContent.includes('性能模式')));
+    assert.doesNotMatch(ui.textContent, /性能总闸/);
     assert.equal(ui.querySelectorAll('.rotation-item').length, themes.length);
     for (const input of ui.querySelectorAll('input')) {
       if (!['range', 'checkbox'].includes(input.getAttribute('type') ?? '')) continue;

@@ -33,13 +33,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 export function floatingGlass(
-  performanceMode: boolean,
   blurSetting: number,
   maxBlur: number,
   saturation = 135
 ): string {
   const normalized = Number.isFinite(blurSetting) ? Math.max(0, Math.min(28, blurSetting)) : 0;
-  if (performanceMode || normalized === 0) {
+  if (normalized === 0) {
     return 'backdrop-filter: none; -webkit-backdrop-filter: none;';
   }
   const px = Math.round(((normalized / 28) * maxBlur) * 100) / 100;

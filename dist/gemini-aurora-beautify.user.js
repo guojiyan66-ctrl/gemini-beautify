@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.2
+// @version      1.11.3
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.2" : "1.11.2";
+  var APP_VERSION = true ? "1.11.3" : "1.11.3";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -82,7 +82,6 @@
     codeMathPolish: true,
     streamingGlow: true,
     miniToc: true,
-    performanceMode: false,
     fabTopPct: 50,
     fontPreset: "sans",
     lineHeight: 1.75,
@@ -458,7 +457,6 @@
       codeMathPolish: typeof input.codeMathPolish === "boolean" ? input.codeMathPolish : DEFAULT_CONFIG.codeMathPolish,
       streamingGlow: typeof input.streamingGlow === "boolean" ? input.streamingGlow : DEFAULT_CONFIG.streamingGlow,
       miniToc: typeof input.miniToc === "boolean" ? input.miniToc : DEFAULT_CONFIG.miniToc,
-      performanceMode: typeof input.performanceMode === "boolean" ? input.performanceMode : DEFAULT_CONFIG.performanceMode,
       fabTopPct: clamp(
         numOr(input.fabTopPct, DEFAULT_CONFIG.fabTopPct),
         CONFIG_LIMITS.fabTopPct.min,
@@ -1622,8 +1620,8 @@
   // src/core/power.ts
   var IDLE_PAUSE_MS = 25e3;
   var BLUR_GRACE_MS = 3500;
-  function getFrameFloorMs(performanceMode = false) {
-    return performanceMode ? 34 : 24;
+  function getFrameFloorMs() {
+    return 24;
   }
   function evaluatePowerSave(input) {
     if (input.hidden) {
@@ -1640,13 +1638,13 @@
   function getAdaptiveFrameIntervalMs(params) {
     if (params.paused) return 0;
     if (!params.hasFocus && params.isStreaming) return 42;
-    return getFrameFloorMs(params.performanceMode);
+    return getFrameFloorMs();
   }
   function createPowerSaveController(opts) {
     const activeSnapshot = () => ({
       paused: false,
       reason: "active",
-      targetFps: Math.round(1e3 / getFrameFloorMs(opts?.isPerformanceMode?.()))
+      targetFps: Math.round(1e3 / getFrameFloorMs())
     });
     let snapshot = activeSnapshot();
     let started = false;
@@ -1681,7 +1679,6 @@
       });
       const interval = getAdaptiveFrameIntervalMs({
         paused: decision.paused,
-        performanceMode: opts?.isPerformanceMode?.(),
         hasFocus,
         isStreaming
       });
@@ -1770,7 +1767,6 @@
       getSnapshot: () => snapshot,
       getFrameIntervalMs: () => getAdaptiveFrameIntervalMs({
         paused: snapshot.paused,
-        performanceMode: opts?.isPerformanceMode?.(),
         hasFocus: windowHasFocus(),
         isStreaming: checkStreaming()
       }),
@@ -2177,8 +2173,7 @@
         clearFxAndStop();
         return;
       }
-      const perfMode = Boolean(options.isPerformanceMode?.());
-      const floor = getFrameFloorMs(perfMode);
+      const floor = getFrameFloorMs();
       const minInterval = Math.max(floor, options.getFrameIntervalMs?.() ?? floor);
       if (lastFrameAt > 0 && now - lastFrameAt < minInterval) {
         rafId = window.requestAnimationFrame(tick);
@@ -2219,7 +2214,7 @@
             continue;
           }
           context.fillStyle = p.color;
-          if (!perfMode && p.alpha > 0.62 && particles.length <= 40) {
+          if (p.alpha > 0.62 && particles.length <= 40) {
             context.globalAlpha = p.alpha * 0.24;
             context.beginPath();
             context.arc(p.x, p.y, p.radius * 2.1, 0, Math.PI * 2);
@@ -2255,9 +2250,8 @@
     }
     const spawnBurst = (x, y, count) => {
       const colors = pickFxColors(options.getPalette());
-      const effectiveCount = options.isPerformanceMode?.() ? Math.max(2, Math.floor(count / 2)) : count;
-      const maxParticles = options.isPerformanceMode?.() ? 45 : 72;
-      for (let i = 0; i < effectiveCount; i += 1) {
+      const maxParticles = 72;
+      for (let i = 0; i < count; i += 1) {
         const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
         const speed = 0.7 + Math.random() * 1.9;
         particles.push({
@@ -2398,7 +2392,7 @@
       "pointermove",
       (e) => {
         if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
-        const maxMouseNodes = options.isPerformanceMode?.() ? 14 : 24;
+        const maxMouseNodes = 24;
         const last = mouseNodes[mouseNodes.length - 1];
         if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
           return;
@@ -2679,9 +2673,9 @@
   function buildEffectsCss(cfg) {
     const parts = [];
     const stopButton = `[${STREAMING_ATTR}="true"] :is(input-area-v2, input-area) :is(button, [role="button"]):is([aria-label*="Stop" i], [aria-label*="停止"], [aria-label*="中止"], [aria-label*="暂停"], [data-test-id*="stop"], .stop, :has(.stop-icon), :has(mat-icon[fonticon*="stop" i]))`;
-    const streamingEnabled = !cfg.performanceMode && cfg.streamingGlow !== false;
+    const streamingEnabled = cfg.streamingGlow !== false;
     const streamingTargets = ["model-response", "generative-ui-response", ".response-container"].map((origin) => `${origin}[${STREAMING_ATTR}="true"]`);
-    if (!cfg.performanceMode && cfg.glowHalo) {
+    if (cfg.glowHalo) {
       parts.push(`
       @keyframes ga-halo-breathe {
         0%, 100% { opacity: 0.68; }
@@ -2689,7 +2683,7 @@
       }
     `);
     }
-    if (!cfg.performanceMode && cfg.rainbowText) {
+    if (cfg.rainbowText) {
       parts.push(`
       @keyframes ga-rainbow-flow {
         0% { background-position: 0% 50%; }
@@ -2724,7 +2718,8 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-breathe 5s ease-in-out infinite;"}
+        will-change: opacity;
+        animation: ga-halo-breathe 5s ease-in-out infinite;
         opacity: 0.86;
       }
 
@@ -2765,7 +2760,8 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        ${cfg.performanceMode ? "" : "will-change: opacity; animation: ga-halo-breathe 4.5s ease-in-out infinite;"}
+        will-change: opacity;
+        animation: ga-halo-breathe 4.5s ease-in-out infinite;
       }
     `);
     }
@@ -2794,7 +2790,6 @@
           }
         }
 
-        ${cfg.performanceMode ? "" : `
         html[${POWER_SAVE_ATTR}="true"] {
           --ga-rainbow-state: paused;
         }
@@ -2806,7 +2801,7 @@
           @media (prefers-reduced-motion: reduce) {
             ${tail} { animation: none !important; }
           }
-        }`}
+        }
 
         ${replyTarget} :is(code-block, .code-block) .code-block-decoration,
         ${replyTarget} :is(code-block, .code-block) .code-block-decoration * {
@@ -2952,7 +2947,7 @@
     }
   `);
     const animated = [];
-    if (!cfg.performanceMode && cfg.glowHalo) {
+    if (cfg.glowHalo) {
       animated.push(
         "input-area-v2::after",
         "input-area::after",
@@ -3600,7 +3595,7 @@ ${CINEMA_EXTRA_RULES}`;
     const { step, max } = CONFIG_LIMITS.blurPx;
     const strength = Math.max(0, blur - step) / (max - step);
     const glassFilter = (minPx, maxPx) => {
-      if (cfg.performanceMode || blur === 0) return "none";
+      if (blur === 0) return "none";
       const px = minPx + (maxPx - minPx) * strength;
       return `blur(${Math.round(px * 100) / 100}px)`;
     };
@@ -3839,7 +3834,7 @@ ${CINEMA_EXTRA_RULES}`;
       color: var(--ga-text) !important;
     }
 
-    ${cfg.performanceMode || cfg.rainbowText ? "" : `
+    ${cfg.rainbowText ? "" : `
     .markdown,
     .query-text {
       text-shadow: 0 1px 2px rgba(4, 6, 14, 0.52);
@@ -4177,9 +4172,9 @@ ${CINEMA_EXTRA_RULES}`;
     }
     return node;
   }
-  function floatingGlass(performanceMode, blurSetting, maxBlur, saturation = 135) {
+  function floatingGlass(blurSetting, maxBlur, saturation = 135) {
     const normalized = Number.isFinite(blurSetting) ? Math.max(0, Math.min(28, blurSetting)) : 0;
-    if (performanceMode || normalized === 0) {
+    if (normalized === 0) {
       return "backdrop-filter: none; -webkit-backdrop-filter: none;";
     }
     const px = Math.round(normalized / 28 * maxBlur * 100) / 100;
@@ -4232,7 +4227,7 @@ ${CINEMA_EXTRA_RULES}`;
       height: 48px;
       border-radius: 16px 0 0 16px;
       background: ${fabBg};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
+      ${floatingGlass(cfg.blurPx, 14, 135)}
       border: 1px solid ${activeBorder};
       border-right: none;
       color: ${accent};
@@ -4262,7 +4257,7 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 16px;
       border-radius: 16px;
       background: ${bg};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
+      ${floatingGlass(cfg.blurPx, 18, 135)}
       border: 1px solid ${border};
       box-shadow: ${shadow}, ${specular};
       color: ${text};
@@ -4561,7 +4556,7 @@ ${CINEMA_EXTRA_RULES}`;
       z-index: 12;
       border-radius: 16px;
       background: ${bg};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 20, 135)}
+      ${floatingGlass(cfg.blurPx, 20, 135)}
       border: 1px solid ${activeBorder};
       box-shadow: ${shadow}, ${specular};
       padding: 12px;
@@ -5266,14 +5261,6 @@ ${CINEMA_EXTRA_RULES}`;
         () => deps.getConfig().miniToc,
         (checked) => deps.updateConfig({ miniToc: checked })
       );
-      const performanceModeToggle = makeCheckbox(
-        "流畅性能模式（关闭毛玻璃与 CSS 流光动画）",
-        () => deps.getConfig().performanceMode,
-        (checked) => {
-          deps.updateConfig({ performanceMode: checked });
-          syncDependentControls();
-        }
-      );
       const fxPaletteRow = el("div", { class: "btn-row" });
       const paletteOptions = [
         { id: "rainbow", label: "七彩霓虹粒子" },
@@ -5412,11 +5399,11 @@ ${CINEMA_EXTRA_RULES}`;
         dimSlider.row.classList.toggle("is-disabled", !wallActive);
         guardRow.classList.toggle("is-disabled", !wallActive);
         dimHint.textContent = !current.enabled ? "启用界面美化后生效" : wallActive ? "调节边缘暗化与四角主题光晕，0% 关闭" : "仅对自定义壁纸生效，当前使用极光背景";
-        const blurDisabled = !current.enabled || current.performanceMode;
+        const blurDisabled = !current.enabled;
         blurSlider.sync();
         blurSlider.range.disabled = blurDisabled;
         blurSlider.row.classList.toggle("is-disabled", blurDisabled);
-        blurHint.textContent = !current.enabled ? "启用界面美化后生效" : current.performanceMode ? "已由流畅性能模式统一关闭毛玻璃" : "同步控制页面浮层、控制面板与悬浮目录的模糊度";
+        blurHint.textContent = !current.enabled ? "启用界面美化后生效" : "同步控制页面浮层、控制面板与悬浮目录的模糊度";
         const particlesActive = current.typingFx || current.mouseTrail;
         paletteWrap.classList.toggle("is-hidden", !particlesActive);
       };
@@ -5756,7 +5743,6 @@ ${CINEMA_EXTRA_RULES}`;
         glowHaloToggle.sync();
         streamingGlowToggle.sync();
         miniTocToggle.sync();
-        performanceModeToggle.sync();
         typingFxToggle.sync();
         mouseTrailToggle.sync();
         host.style.top = `${nextCfg.fabTopPct}%`;
@@ -6169,11 +6155,6 @@ ${CINEMA_EXTRA_RULES}`;
             zenDescEl
           ]),
           el("div", { class: "section" }, [
-            el("div", { class: "section-title" }, ["性能总闸"]),
-            performanceModeToggle.row,
-            el("div", { class: "hint" }, ["同时停用呼吸动画，降低 Canvas 绘制频率并减少粒子与拖尾。"])
-          ]),
-          el("div", { class: "section" }, [
             el("div", { class: "section-title" }, ["动态装饰"]),
             streamingGlowToggle.row,
             rainbowTextToggle.row,
@@ -6496,7 +6477,7 @@ ${CINEMA_EXTRA_RULES}`;
       scrollbar-width: none;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
+      ${floatingGlass(cfg.blurPx, 14, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
       transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
@@ -6559,7 +6540,7 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
+      ${floatingGlass(cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -6733,7 +6714,7 @@ ${CINEMA_EXTRA_RULES}`;
       padding: 12px 14px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
+      ${floatingGlass(cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -7506,8 +7487,7 @@ ${CINEMA_EXTRA_RULES}`;
       isEnabled: shouldShowToc,
       getConfig: () => config
     });
-    const isPerformanceMode = () => config.performanceMode;
-    const power = createPowerSaveController({ isPerformanceMode });
+    const power = createPowerSaveController();
     const syncSpotlight = createWallpaperSpotlightSync();
     const syncBackground = () => {
       const bg = ensureBackgroundLayer(config.enabled);
@@ -7596,7 +7576,7 @@ ${CINEMA_EXTRA_RULES}`;
       const styleDirty = Object.keys(patch).some(
         (key) => key !== "wallpaperDim" && key !== "wallpaperReadingGuard" && key !== "autoSwitch" && config[key] !== prev[key]
       );
-      const domDirty = config.enabled !== prev.enabled || themeChanged || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo || config.streamingGlow !== prev.streamingGlow || config.rainbowText !== prev.rainbowText || config.miniToc !== prev.miniToc || config.fabTopPct !== prev.fabTopPct || config.performanceMode !== prev.performanceMode;
+      const domDirty = config.enabled !== prev.enabled || themeChanged || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo || config.streamingGlow !== prev.streamingGlow || config.rainbowText !== prev.rainbowText || config.miniToc !== prev.miniToc || config.fabTopPct !== prev.fabTopPct;
       saveCurrentConfig(deferSave);
       if (config.enabled !== prev.enabled || config.typingFx !== prev.typingFx || config.mouseTrail !== prev.mouseTrail || config.streamingGlow !== prev.streamingGlow) {
         syncEnabledEffects?.();
@@ -7605,7 +7585,7 @@ ${CINEMA_EXTRA_RULES}`;
       if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
         syncBackground();
       }
-      if (syncPanelUi || config.performanceMode !== prev.performanceMode || config.blurPx !== prev.blurPx) {
+      if (syncPanelUi || config.blurPx !== prev.blurPx) {
         panel.refreshTheme();
       }
       if (!domDirty && config.blurPx !== prev.blurPx) {
@@ -7747,7 +7727,6 @@ ${CINEMA_EXTRA_RULES}`;
       isEnabled: () => config.enabled && config.typingFx,
       isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
       isStreamingGlowEnabled: () => config.streamingGlow,
-      isPerformanceMode,
       getPalette: () => config.fxPalette,
       shouldPause: () => power.getSnapshot().paused,
       getFrameIntervalMs: () => power.getFrameIntervalMs(),

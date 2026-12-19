@@ -262,22 +262,19 @@ describe('power save & adaptive frame rate', () => {
     );
   });
 
-  it('uses 24 ms normally, 34 ms in performance mode, 42 ms when streaming unfocused and 0 when paused', () => {
+  it('uses 24 ms normally, 42 ms when streaming unfocused and 0 when paused', () => {
     assert.equal(getAdaptiveFrameIntervalMs({ paused: true, hasFocus: true, isStreaming: false }), 0);
     assert.equal(getAdaptiveFrameIntervalMs({ paused: false, hasFocus: false, isStreaming: true }), 42);
     assert.equal(getAdaptiveFrameIntervalMs({ paused: false, hasFocus: true, isStreaming: false }), 24);
-    assert.equal(getAdaptiveFrameIntervalMs({
-      paused: false, hasFocus: true, isStreaming: true, performanceMode: true,
-    }), 34);
   });
 
   it('keeps controller snapshots independent and derives targets from frame intervals', () => {
-    const normal = createPowerSaveController();
-    const perf = createPowerSaveController({ isPerformanceMode: () => true });
-    normal.sync();
-    perf.sync();
-    assert.equal(normal.getSnapshot().targetFps, Math.round(1000 / 24));
-    assert.equal(perf.getSnapshot().targetFps, Math.round(1000 / 34));
+    const first = createPowerSaveController();
+    const second = createPowerSaveController();
+    first.sync();
+    second.sync();
+    assert.equal(first.getSnapshot().targetFps, Math.round(1000 / 24));
+    assert.equal(second.getSnapshot().targetFps, Math.round(1000 / 24));
   });
 });
 

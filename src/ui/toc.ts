@@ -287,7 +287,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       scrollbar-width: none;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 14, 135)}
+      ${floatingGlass(cfg.blurPx, 14, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.specular}, 0 8px 24px rgba(0, 0, 0, 0.32);
       transition: border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
@@ -350,7 +350,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       padding: 10px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
+      ${floatingGlass(cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};
@@ -524,7 +524,7 @@ function buildTocCss(cfg: BeautifyConfig): string {
       padding: 12px 14px;
       border-radius: 16px;
       background: ${t.surfaceElevated};
-      ${floatingGlass(cfg.performanceMode, cfg.blurPx, 18, 135)}
+      ${floatingGlass(cfg.blurPx, 18, 135)}
       border: 1px solid ${t.border};
       box-shadow: ${t.shadow}, ${t.specular};
       color: ${t.text};

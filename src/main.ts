@@ -55,8 +55,7 @@ function bootstrap(): void {
     isEnabled: shouldShowToc,
     getConfig: () => config,
   });
-  const isPerformanceMode = () => config.performanceMode;
-  const power = createPowerSaveController({ isPerformanceMode });
+  const power = createPowerSaveController();
   const syncSpotlight = createWallpaperSpotlightSync();
 
   const syncBackground = (): void => {
@@ -189,8 +188,7 @@ function bootstrap(): void {
       config.streamingGlow !== prev.streamingGlow ||
       config.rainbowText !== prev.rainbowText ||
       config.miniToc !== prev.miniToc ||
-      config.fabTopPct !== prev.fabTopPct ||
-      config.performanceMode !== prev.performanceMode;
+      config.fabTopPct !== prev.fabTopPct;
 
     saveCurrentConfig(deferSave);
     if (
@@ -206,7 +204,7 @@ function bootstrap(): void {
     if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
       syncBackground();
     }
-    if (syncPanelUi || config.performanceMode !== prev.performanceMode || config.blurPx !== prev.blurPx) {
+    if (syncPanelUi || config.blurPx !== prev.blurPx) {
       panel.refreshTheme();
     }
     if (!domDirty && config.blurPx !== prev.blurPx) {
@@ -363,7 +361,6 @@ function bootstrap(): void {
     isEnabled: () => config.enabled && config.typingFx,
     isMouseTrailEnabled: () => config.enabled && config.mouseTrail,
     isStreamingGlowEnabled: () => config.streamingGlow,
-    isPerformanceMode,
     getPalette: () => config.fxPalette,
     shouldPause: () => power.getSnapshot().paused,
     getFrameIntervalMs: () => power.getFrameIntervalMs(),
