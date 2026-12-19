@@ -243,3 +243,67 @@ it('cancels pending caret work on pause and clears disabled effects independentl
   assert.equal(strokes, 0);
   assert.equal(frames.size, 0);
 });
+
+it('attaches zero observers or input listeners while effects are off and uses dirty-rect clears', (t) => {
+  const { win, doc } = setup(t);
+  let observedCount = 0;
+  let disconnectedCount = 0;
+  stubGlobal(t, 'MutationObserver', class {
+    observe() { observedCount++; }
+    disconnect() { disconnectedCount++; }
+  });
+  const clears: Array<[number, number, number, number]> = [];
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  Object.assign(win, {
+    requestAnimationFrame(cb: FrameRequestCallback) { frames.set(++id, cb); return id; },
+    cancelAnimationFrame(key: number) { frames.delete(key); },
+    innerWidth: 1920,
+    innerHeight: 1080,
+  });
+  const ctx = {
+    clearRect(x: number, y: number, w: number, h: number) { clears.push([x, y, w, h]); },
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, fill() {}, arc() {}, stroke() {},
+  };
+  const canvas = Object.assign(new TestElement('canvas'), { getContext: () => ctx });
+  doc.createElement = () => canvas;
+
+  let typing = false;
+  let mouse = false;
+  const sync = startTypingFxEngine({
+    isEnabled: () => typing,
+    isMouseTrailEnabled: () => mouse,
+    getPalette: () => 'rainbow',
+  })!;
+  assert.equal(observedCount, 0);
+  assert.equal(doc.listeners.has('input'), false);
+  assert.equal(win.listeners.has('pointermove'), false);
+
+  typing = true;
+  mouse = true;
+  sync();
+  assert.equal(observedCount, 1);
+  assert.equal(doc.listeners.has('input'), true);
+  assert.equal(win.listeners.has('pointermove'), true);
+
+  win.fire('pointermove', { clientX: 100, clientY: 100 });
+  win.fire('pointermove', { clientX: 120, clientY: 110 });
+  const runFrame = (now: number) => {
+    const q = Array.from(frames.values());
+    frames.clear();
+    q.forEach(cb => cb(now));
+  };
+  runFrame(50);
+  runFrame(100);
+  assert.ok(clears.length >= 2);
+  // Second frame should clear only the tight dirty bounding box, far smaller than 1920x1080.
+  const [, , dirtyW, dirtyH] = clears[1];
+  assert.ok(dirtyW < 200 && dirtyH < 200, `expected small dirty rect, got ${dirtyW}x${dirtyH}`);
+
+  typing = false;
+  mouse = false;
+  sync();
+  assert.equal(disconnectedCount, 1);
+  assert.equal(doc.listeners.has('input'), false);
+  assert.equal(win.listeners.has('pointermove'), false);
+});

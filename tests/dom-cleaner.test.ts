@@ -201,14 +201,23 @@ describe('syncActiveConversationTag', () => {
 });
 
 describe('document cleanup scope', () => {
-  it('limits candidate scans to top bars and restores without discovering shadow roots', () => {
+  it('limits candidate and shadow-root scans to top bars without full-document * scans', () => {
     const share = makeEl('button', { attrs: { 'aria-label': 'Share' } });
-    const bar = { querySelectorAll: () => [share] };
-    let shadowScans = 0;
+    let barShadowScans = 0;
+    const bar = {
+      querySelectorAll(selector: string) {
+        if (selector === '*') {
+          barShadowScans++;
+          return [];
+        }
+        return [share];
+      },
+    };
+    let docShadowScans = 0;
     const doc = {
       querySelectorAll(selector: string) {
         if (selector === '*') {
-          shadowScans++;
+          docShadowScans++;
           return [];
         }
         if (selector.startsWith('header,')) return [bar];
@@ -220,12 +229,16 @@ describe('document cleanup scope', () => {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
     try {
       syncCleanUiVisibility(false);
-      assert.equal(shadowScans, 0);
+      assert.equal(docShadowScans, 0);
+      assert.equal(barShadowScans, 0);
       syncCleanUiVisibility(true);
       assert.equal(share.getAttribute?.(HIDDEN_ATTR), SHARE_HIDDEN_VALUE);
+      assert.equal(docShadowScans, 0);
+      assert.equal(barShadowScans, 1);
       syncCleanUiVisibility(false);
       assert.equal(share.getAttribute?.(HIDDEN_ATTR), null);
-      assert.equal(shadowScans, 1);
+      assert.equal(docShadowScans, 0);
+      assert.equal(barShadowScans, 1);
     } finally {
       if (original) Object.defineProperty(globalThis, 'document', original);
       else Reflect.deleteProperty(globalThis, 'document');

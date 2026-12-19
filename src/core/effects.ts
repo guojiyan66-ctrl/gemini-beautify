@@ -298,10 +298,36 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
 
   let colorCycleIdx = 0;
   let latestMutatedMarkdown: Element | null = null;
+  let lastStreamCaretAt = 0;
 
   let caretUpdateRaf = 0;
   let pendingCaretTarget: HTMLElement | null = null;
   let pendingBurstCount = 0;
+
+  // Track previous frame's dirty bounding box to avoid clearing the entire viewport every frame.
+  let prevDirtyRect: { x: number; y: number; w: number; h: number } | null = null;
+  let dirtyMinX = Infinity;
+  let dirtyMinY = Infinity;
+  let dirtyMaxX = -Infinity;
+  let dirtyMaxY = -Infinity;
+
+  const markDirty = (x: number, y: number, pad: number) => {
+    if (x - pad < dirtyMinX) dirtyMinX = x - pad;
+    if (y - pad < dirtyMinY) dirtyMinY = y - pad;
+    if (x + pad > dirtyMaxX) dirtyMaxX = x + pad;
+    if (y + pad > dirtyMaxY) dirtyMaxY = y + pad;
+  };
+
+  const resetFrameDirty = () => {
+    dirtyMinX = Infinity;
+    dirtyMinY = Infinity;
+    dirtyMaxX = -Infinity;
+    dirtyMaxY = -Infinity;
+  };
+
+  const prefersReducedMotion = () =>
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const streamEnabled = () => options.isEnabled() && (options.isStreamingGlowEnabled?.() ?? true);
 
@@ -310,6 +336,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
     // One backing pixel per CSS pixel keeps the full-window canvas inexpensive.
     canvas.width = Math.max(1, window.innerWidth);
     canvas.height = Math.max(1, window.innerHeight);
+    prevDirtyRect = null;
   };
 
   const ensureCanvas = (): CanvasRenderingContext2D | null => {
@@ -381,6 +408,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
       const t = i / (nodes.length - 1);
       const halfH = Math.max(2, nodes[i].height * 0.44 * Math.pow(t, 1.1));
       ribbonHalfHeights[i] = halfH;
+      markDirty(nodes[i].x, nodes[i].y, halfH + 10);
       const py = nodes[i].y - halfH;
       if (i === 0) context.moveTo(nodes[i].x, py);
       else context.lineTo(nodes[i].x, py);
@@ -424,6 +452,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
     if (!head || alpha <= MIN_TRAIL_ALPHA) return;
     const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
     const halfH = Math.max(7, head.height * 0.48);
+    markDirty(head.x, head.y, halfH + 10);
 
     context.save();
     context.shadowBlur = 0;
@@ -452,6 +481,9 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
 
     // Keep all bright cores above the outer glow, including at path crossings.
     const segments = mouseNodes.length - 1;
+    for (let i = 0; i < mouseNodes.length; i += 1) {
+      markDirty(mouseNodes[i].x, mouseNodes[i].y, 12);
+    }
     for (let pass = 0; pass < 2; pass += 1) {
       const opacity = pass === 0 ? 0.22 : 0.88;
       const baseWidth = pass === 0 ? 4.2 : 0.8;
@@ -519,17 +551,93 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
     if (rafId) window.cancelAnimationFrame(rafId);
     rafId = 0;
     lastFrameAt = 0;
+    lastStreamCaretAt = 0;
     clearTyping();
     clearStreaming();
     mouseNodes.length = 0;
     if (ctx && canvas) {
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (prevDirtyRect) {
+        ctx.clearRect(prevDirtyRect.x, prevDirtyRect.y, prevDirtyRect.w, prevDirtyRect.h);
+      } else {
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      }
       canvas.style.display = 'none';
+    }
+    prevDirtyRect = null;
+  };
+
+  let typingListenersAttached = false;
+  let mouseListenerAttached = false;
+  let streamObserver: MutationObserver | null = null;
+  let streamObserving = false;
+
+  const detachStreamObserver = () => {
+    if (streamObserving && streamObserver) {
+      streamObserver.disconnect();
+      streamObserving = false;
+    }
+  };
+
+  const syncListenerSubscriptions = () => {
+    const typingOn = options.isEnabled();
+    const mouseOn = options.isMouseTrailEnabled();
+    const streamOn = streamEnabled();
+
+    if (typingOn && !typingListenersAttached) {
+      document.addEventListener('input', onDocInput, true);
+      document.addEventListener('compositionupdate', onDocComposition, true);
+      document.addEventListener('selectionchange', onDocSelection, true);
+      document.addEventListener('keyup', onDocKeyup, true);
+      document.addEventListener('mouseup', onDocMouseup, true);
+      typingListenersAttached = true;
+    } else if (!typingOn && typingListenersAttached) {
+      if (typeof document.removeEventListener === 'function') {
+        document.removeEventListener('input', onDocInput, true);
+        document.removeEventListener('compositionupdate', onDocComposition, true);
+        document.removeEventListener('selectionchange', onDocSelection, true);
+        document.removeEventListener('keyup', onDocKeyup, true);
+        document.removeEventListener('mouseup', onDocMouseup, true);
+      }
+      typingListenersAttached = false;
+    }
+
+    if (mouseOn && !mouseListenerAttached) {
+      window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+      mouseListenerAttached = true;
+    } else if (!mouseOn && mouseListenerAttached) {
+      if (typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pointermove', onWindowPointerMove);
+      }
+      mouseListenerAttached = false;
+    }
+
+    if (streamOn && document.body) {
+      if (!streamObserving) {
+        if (!streamObserver) {
+          streamObserver = new MutationObserver((mutations) => {
+            if (latestMutatedMarkdown || !streamEnabled() || options.shouldPause?.()) return;
+            for (let i = mutations.length - 1; i >= 0; i -= 1) {
+              const m = mutations[i];
+              const target = m.target instanceof Element ? m.target : m.target.parentElement;
+              const markdown = target?.closest('model-response .markdown, generative-ui-response .markdown');
+              if (!markdown) continue;
+              latestMutatedMarkdown = markdown;
+              kickLoop();
+              break;
+            }
+          });
+        }
+        streamObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+        streamObserving = true;
+      }
+    } else {
+      detachStreamObserver();
     }
   };
 
   // Called synchronously on config changes, even before a scheduled caret read.
   const syncEnabledEffects = () => {
+    syncListenerSubscriptions();
     if (options.shouldPause?.() || (!options.isEnabled() && !options.isMouseTrailEnabled())) {
       clearFxAndStop();
       return;
@@ -541,7 +649,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
 
   const tick = (now = performance.now()) => {
     rafId = 0;
-    if (options.shouldPause?.()) {
+    if (options.shouldPause?.() || prefersReducedMotion()) {
       clearFxAndStop();
       return;
     }
@@ -555,15 +663,25 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
     lastFrameAt = now;
 
     const markdown = latestMutatedMarkdown;
-    latestMutatedMarkdown = null;
-    if (markdown?.isConnected) updateStreamCaret(markdown);
+    if (markdown) {
+      if (now - lastStreamCaretAt >= 80) {
+        latestMutatedMarkdown = null;
+        lastStreamCaretAt = now;
+        if (markdown.isConnected) updateStreamCaret(markdown);
+      }
+    }
 
     const context = ensureCanvas();
     if (!context || !canvas) return;
 
     const w = window.innerWidth;
     const h = window.innerHeight;
-    context.clearRect(0, 0, w, h);
+    if (prevDirtyRect) {
+      context.clearRect(prevDirtyRect.x, prevDirtyRect.y, prevDirtyRect.w, prevDirtyRect.h);
+    } else {
+      context.clearRect(0, 0, w, h);
+    }
+    resetFrameDirty();
 
     const colors = pickFxColors(options.getPalette());
 
@@ -598,6 +716,7 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
           particles.splice(i, 1);
           continue;
         }
+        markDirty(p.x, p.y, p.radius * 2.4 + 2);
         context.fillStyle = p.color;
         if (p.alpha > 0.62 && particles.length <= 40) {
           context.globalAlpha = p.alpha * 0.24;
@@ -613,18 +732,32 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
       context.restore();
     }
 
+    if (dirtyMinX <= dirtyMaxX && dirtyMinY <= dirtyMaxY) {
+      const rx = Math.max(0, Math.floor(dirtyMinX));
+      const ry = Math.max(0, Math.floor(dirtyMinY));
+      const rw = Math.min(w - rx, Math.ceil(dirtyMaxX) - rx);
+      const rh = Math.min(h - ry, Math.ceil(dirtyMaxY) - ry);
+      prevDirtyRect = rw > 0 && rh > 0 ? { x: rx, y: ry, w: rw, h: rh } : null;
+    } else {
+      prevDirtyRect = null;
+    }
+
     const active =
       particles.length > 0 ||
       caretNodes.length > 0 ||
       streamNodes.length > 0 ||
       mouseNodes.length > 0 ||
       headGlowAlpha > MIN_TRAIL_ALPHA ||
-      streamGlowAlpha > MIN_TRAIL_ALPHA;
+      streamGlowAlpha > MIN_TRAIL_ALPHA ||
+      Boolean(latestMutatedMarkdown);
 
     if (active) {
       rafId = window.requestAnimationFrame(tick);
     } else if (canvas) {
-      context.clearRect(0, 0, w, h);
+      if (prevDirtyRect) {
+        context.clearRect(prevDirtyRect.x, prevDirtyRect.y, prevDirtyRect.w, prevDirtyRect.h);
+        prevDirtyRect = null;
+      }
       canvas.style.display = 'none';
     }
   };
@@ -736,121 +869,78 @@ export function startTypingFxEngine(options: TypingFxOptions): (() => void) | un
     }
   };
 
-  document.addEventListener(
-    'input',
-    (e) => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
-      const raw = resolveEventTarget(e);
-      if (isComposerElement(raw)) {
-        scheduleCaretUpdate(raw, 5);
-      }
-    },
-    true
-  );
+  const onDocInput = (e: Event) => {
+    if (options.shouldPause?.() || !options.isEnabled()) return;
+    const raw = resolveEventTarget(e);
+    if (isComposerElement(raw)) {
+      scheduleCaretUpdate(raw, 5);
+    }
+  };
 
-  document.addEventListener(
-    'compositionupdate',
-    (e) => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
-      const raw = resolveEventTarget(e);
-      if (isComposerElement(raw)) {
-        scheduleCaretUpdate(raw, 2);
-      }
-    },
-    true
-  );
+  const onDocComposition = (e: Event) => {
+    if (options.shouldPause?.() || !options.isEnabled()) return;
+    const raw = resolveEventTarget(e);
+    if (isComposerElement(raw)) {
+      scheduleCaretUpdate(raw, 2);
+    }
+  };
 
-  document.addEventListener(
-    'selectionchange',
-    () => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
-      const active = getDeepActiveElement();
-      if (isComposerElement(active)) {
-        scheduleCaretUpdate(active, 0);
-      }
-    },
-    true
-  );
+  const onDocSelection = () => {
+    if (options.shouldPause?.() || !options.isEnabled()) return;
+    const active = getDeepActiveElement();
+    if (isComposerElement(active)) {
+      scheduleCaretUpdate(active, 0);
+    }
+  };
 
-  document.addEventListener(
-    'keyup',
-    (e) => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
-      if (
-        e.key.startsWith('Arrow') ||
-        e.key === 'Backspace' ||
-        e.key === 'Delete' ||
-        e.key === 'Home' ||
-        e.key === 'End' ||
-        e.key === 'Enter'
-      ) {
-        const raw = resolveEventTarget(e);
-        if (isComposerElement(raw)) {
-          scheduleCaretUpdate(raw, 0);
-        }
-      }
-    },
-    true
-  );
-
-  document.addEventListener(
-    'mouseup',
-    (e) => {
-      if (options.shouldPause?.() || !options.isEnabled()) return;
+  const onDocKeyup = (e: KeyboardEvent) => {
+    if (options.shouldPause?.() || !options.isEnabled()) return;
+    if (
+      e.key.startsWith('Arrow') ||
+      e.key === 'Backspace' ||
+      e.key === 'Delete' ||
+      e.key === 'Home' ||
+      e.key === 'End' ||
+      e.key === 'Enter'
+    ) {
       const raw = resolveEventTarget(e);
       if (isComposerElement(raw)) {
         scheduleCaretUpdate(raw, 0);
       }
-    },
-    true
-  );
-
-  window.addEventListener(
-    'pointermove',
-    (e) => {
-      if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
-      const maxMouseNodes = 24;
-      const last = mouseNodes[mouseNodes.length - 1];
-      if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
-        return;
-      }
-      if (mouseNodes.length >= maxMouseNodes) {
-        const node = mouseNodes.shift()!;
-        node.x = e.clientX;
-        node.y = e.clientY;
-        node.alpha = 0.92;
-        mouseNodes.push(node);
-      } else {
-        mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
-      }
-      colorCycleIdx = (colorCycleIdx + 1) % 12;
-      kickLoop();
-    },
-    { passive: true }
-  );
-
-  // Observe active AI streaming responses for trailing stream caret
-  const attachStreamObserver = () => {
-    if (!document.body) return;
-    const observer = new MutationObserver((mutations) => {
-      if (latestMutatedMarkdown || !streamEnabled() || options.shouldPause?.()) return;
-      for (let i = mutations.length - 1; i >= 0; i -= 1) {
-        const m = mutations[i];
-        const target = m.target instanceof Element ? m.target : m.target.parentElement;
-        const markdown = target?.closest('model-response .markdown, generative-ui-response .markdown');
-        if (!markdown) continue;
-        latestMutatedMarkdown = markdown;
-        kickLoop();
-        break;
-      }
-    });
-    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+    }
   };
 
-  if (document.body) {
-    attachStreamObserver();
-  } else {
-    window.addEventListener('DOMContentLoaded', attachStreamObserver, { once: true });
+  const onDocMouseup = (e: Event) => {
+    if (options.shouldPause?.() || !options.isEnabled()) return;
+    const raw = resolveEventTarget(e);
+    if (isComposerElement(raw)) {
+      scheduleCaretUpdate(raw, 0);
+    }
+  };
+
+  const onWindowPointerMove = (e: PointerEvent) => {
+    if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
+    const maxMouseNodes = 24;
+    const last = mouseNodes[mouseNodes.length - 1];
+    if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
+      return;
+    }
+    if (mouseNodes.length >= maxMouseNodes) {
+      const node = mouseNodes.shift()!;
+      node.x = e.clientX;
+      node.y = e.clientY;
+      node.alpha = 0.92;
+      mouseNodes.push(node);
+    } else {
+      mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
+    }
+    colorCycleIdx = (colorCycleIdx + 1) % 12;
+    kickLoop();
+  };
+
+  syncListenerSubscriptions();
+  if (!document.body) {
+    window.addEventListener('DOMContentLoaded', syncListenerSubscriptions, { once: true });
   }
 
   window.addEventListener('resize', resizeCanvas);

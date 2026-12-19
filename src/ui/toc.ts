@@ -590,6 +590,7 @@ export function createTocController(deps: TocDependencies): TocController {
   let flashTimer: number | null = null;
   let windowListenersAttached = false;
   let observedBody: HTMLElement | null = null;
+  let tocObserver: MutationObserver | null = null;
   let mutTimer: number | null = null;
   let scheduleRefreshRef: (() => void) | null = null;
   let pinned = false;
@@ -1106,9 +1107,14 @@ export function createTocController(deps: TocDependencies): TocController {
 
     if (!deps.isEnabled()) {
       hostEl.style.display = 'none';
+      if (tocObserver && observedBody) {
+        tocObserver.disconnect();
+        observedBody = null;
+      }
       resetOutline();
       return;
     }
+    attachListeners();
 
     const liveTurns = afterLive ?? readOutline(document, queryCache);
     if (liveTurns.length === 0) {
@@ -1246,18 +1252,21 @@ export function createTocController(deps: TocDependencies): TocController {
       };
     }
 
-    if (document.body && document.body !== observedBody) {
+    if (deps.isEnabled() && document.body && document.body !== observedBody) {
       observedBody = document.body;
       const scheduleRefresh = scheduleRefreshRef;
-      const observer = new MutationObserver((mutations) => {
-        let changed = false;
-        // Always invalidate every dirty query, even when a refresh is already pending.
-        for (const mutation of mutations) {
-          if (inspectMutation(mutation, queryCache)) changed = true;
-        }
-        if (changed && loadingMode === 'idle') scheduleRefresh();
-      });
-      observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+      if (!tocObserver) {
+        tocObserver = new MutationObserver((mutations) => {
+          if (!deps.isEnabled()) return;
+          let changed = false;
+          // Always invalidate every dirty query, even when a refresh is already pending.
+          for (const mutation of mutations) {
+            if (inspectMutation(mutation, queryCache)) changed = true;
+          }
+          if (changed && loadingMode === 'idle') scheduleRefresh();
+        });
+      }
+      tocObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
     }
 
     if (windowListenersAttached) return;
@@ -1299,11 +1308,12 @@ export function createTocController(deps: TocDependencies): TocController {
     );
     if (typeof window.setInterval === 'function') {
       window.setInterval(() => {
+        if (document.hidden || !deps.isEnabled()) return;
         if (window.location.href !== lastHref) {
           lastHref = window.location.href;
           scheduleRefreshRef?.();
         }
-      }, 1200);
+      }, 2000);
     }
   }
 

@@ -212,6 +212,34 @@ describe('streaming indicator', () => {
     const root2 = createMockElem('main', { children: [inputArea2] });
     assert.equal(detectStreamingReason(root2 as unknown as ParentNode), 'stop-button');
   });
+
+  it('disconnects streaming observer when disabled and ignores unrelated class mutations', (t) => {
+    const { body, timers } = setup(t);
+    stubGlobal(t, 'Element', TestElement);
+    let notify!: (records: object[]) => void;
+    let observeCalls = 0;
+    let disconnectCalls = 0;
+    stubGlobal(t, 'MutationObserver', class {
+      constructor(cb: typeof notify) { notify = cb; }
+      observe() { observeCalls++; }
+      disconnect() { disconnectCalls++; }
+    });
+    const resp = new TestElement('model-response');
+    const unrelated = new TestElement('aside');
+    body.append(resp, unrelated);
+    let enabled = true;
+    const syncObs = observeStreamingState(() => enabled);
+    assert.equal(observeCalls, 1);
+    timers.clear();
+    notify([{ type: 'attributes', attributeName: 'class', target: unrelated, addedNodes: [], removedNodes: [] }]);
+    assert.equal(timers.size, 0, 'unrelated class change should not schedule sync');
+    enabled = false;
+    syncObs();
+    assert.equal(disconnectCalls, 1);
+    enabled = true;
+    syncObs();
+    assert.equal(observeCalls, 2);
+  });
 });
 
 describe('power save & adaptive frame rate', () => {

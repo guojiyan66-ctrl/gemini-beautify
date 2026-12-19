@@ -78,6 +78,13 @@ export class TestElement {
     listeners.push(cb);
     this.listeners.set(name, listeners);
   }
+  removeEventListener(name: string, cb: (event: unknown) => unknown) {
+    const listeners = this.listeners.get(name);
+    if (!listeners) return;
+    const next = listeners.filter((fn) => fn !== cb);
+    if (next.length > 0) this.listeners.set(name, next);
+    else this.listeners.delete(name);
+  }
   click() { return this.fire(); }
   fire(name = 'click', details = {}) {
     const event = { target: this, currentTarget: this, stopPropagation() {}, ...details };

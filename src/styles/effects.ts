@@ -146,7 +146,7 @@ export function buildEffectsCss(cfg: BeautifyConfig): string {
         }
         @scope (:is(${streamingTargets.join(', ')}) .markdown) to (${limits}) {
           ${tail} {
-            animation: ga-rainbow-flow 6s linear infinite;
+            animation: ga-rainbow-flow 8s steps(32) infinite;
             animation-play-state: var(--ga-rainbow-state, running);
           }
           @media (prefers-reduced-motion: reduce) {

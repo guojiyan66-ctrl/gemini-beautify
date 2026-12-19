@@ -122,12 +122,12 @@ function buildDocumentCardCss(
 
   return `
     /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（零嵌套滤镜） */
-    ${scope} ${safeParentGuard}:has(> .chip-lr) {
+    ${scope} div${safeParentGuard}:has(> .chip-lr) {
       max-width: 100% !important;
       width: auto !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) {
+    ${scope} div${safeParentGuard}:has(> .chip-lr + .chip-lr) {
       display: flex !important;
       flex-wrap: wrap !important;
       gap: 12px !important;
@@ -155,7 +155,7 @@ function buildDocumentCardCss(
       transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) > ${cardSelector} {
+    ${scope} div${safeParentGuard}:has(> .chip-lr + .chip-lr) > ${cardSelector} {
       margin: 0 !important;
       flex: 1 1 320px !important;
     }
@@ -166,13 +166,15 @@ function buildDocumentCardCss(
       transform: translateY(-1px) !important;
     }
 
-    ${scope} ${cardSelector} :is(div, span, p, a):not(button):not(button *):not([role="button"]):not([role="button"] *):not([class*="icon"]) {
-      white-space: normal !important;
-      overflow: visible !important;
-      text-overflow: unset !important;
-      word-break: break-word !important;
-      line-height: 1.45 !important;
-      max-width: 100% !important;
+    @scope (${scope} ${cardSelector}) to (button, [role="button"], mat-icon, svg, .google-symbols, .material-icons) {
+      :is(div, span, p, a) {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: unset !important;
+        word-break: break-word !important;
+        line-height: 1.45 !important;
+        max-width: 100% !important;
+      }
     }
 
     ${scope} ${cardSelector} :is(button, [role="button"]) {
@@ -196,17 +198,18 @@ function buildDocumentCardCss(
 function buildCodeAndMathCss(): string {
   return `
     /* 行内代码青色微光胶囊与按键徽章 */
-    .markdown :not(pre):not(.code-block *):not(code-block *) > code,
-    message-content :not(pre):not(.code-block *):not(code-block *) > code {
-      background: var(--ga-inline-code-bg) !important;
-      color: var(--ga-inline-code-text) !important;
-      border: 1px solid var(--ga-border) !important;
-      border-radius: 6px !important;
-      padding: 1.5px 6px !important;
-      vertical-align: 0.03em !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-      font-family: ${MONO_FONT_STACK} !important;
-      font-size: 0.89em !important;
+    @scope (.markdown, message-content) to (pre, code-block, .code-block) {
+      code {
+        background: var(--ga-inline-code-bg) !important;
+        color: var(--ga-inline-code-text) !important;
+        border: 1px solid var(--ga-border) !important;
+        border-radius: 6px !important;
+        padding: 1.5px 6px !important;
+        vertical-align: 0.03em !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+        font-family: ${MONO_FONT_STACK} !important;
+        font-size: 0.89em !important;
+      }
     }
 
     .markdown kbd,
@@ -224,7 +227,6 @@ function buildCodeAndMathCss(): string {
 
     /* 7. 代码块与数学公式精修（消除内层嵌套 backdrop-filter 重绘） */
     .markdown .md-has-block-component:has(code-block),
-    .markdown > :has(code-block),
     response-element:has(> code-block) {
       max-width: 100% !important;
     }
@@ -341,10 +343,8 @@ function buildCodeAndMathCss(): string {
 
     code-block pre::selection,
     code-block code::selection,
-    code-block pre *::selection,
     .code-block pre::selection,
-    .code-block code::selection,
-    .code-block pre *::selection {
+    .code-block code::selection {
       background: rgba(255, 255, 255, 0.16) !important;
     }
 
@@ -383,7 +383,6 @@ function buildCodeAndMathCss(): string {
     .markdown .katex,
     message-content .katex {
       color: var(--ga-text) !important;
-      text-rendering: geometricPrecision !important;
     }
 
     .markdown .math-block .katex,
@@ -693,6 +692,16 @@ export function buildThemeCss(
     }
 
     /* 6. 模型回复面板（烟熏亚克力 + 编辑级排版，避免外层与内层双框叠加） */
+    model-response:not([data-ga-streaming="true"]):not(:last-of-type) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 320px;
+    }
+
+    user-query:not(:last-of-type) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 96px;
+    }
+
     model-response,
     generative-ui-response:not(model-response *),
     .response-container:not(model-response *):not(generative-ui-response *) {

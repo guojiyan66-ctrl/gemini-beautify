@@ -183,19 +183,40 @@ function collectRoots(root: ParentNode, scan: boolean): ParentNode[] {
 
     while (queue.length > 0) {
       const current = queue.shift()!;
-      const allElems = current.querySelectorAll?.('*');
-      if (!allElems) continue;
-      allElems.forEach((el) => {
-        const sr = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-        if (sr && el.id !== UI_HOST_ID && el.id !== TOC_HOST_ID && !visited.has(sr)) {
-          visited.add(sr);
-          roots.push(sr);
-          queue.push(sr);
-          if (isDoc) {
-            cachedShadowRoots.add(sr);
+      // On document, restrict shadow-root discovery to top bars so long conversations
+      // never pay for a full-page document.querySelectorAll('*') scan.
+      let scanScopes: ParentNode[] = [current];
+      if (isDoc && current === root && typeof current.querySelectorAll === 'function') {
+        const bars = Array.from(current.querySelectorAll(TOP_BAR_ANCESTORS));
+        if (bars.length > 0) {
+          scanScopes = bars.filter((bar) => !bar.parentElement?.closest?.(TOP_BAR_ANCESTORS));
+        }
+      }
+      for (const scope of scanScopes) {
+        if (scope !== current && 'shadowRoot' in scope) {
+          const barEl = scope as Element & { shadowRoot?: ShadowRoot | null };
+          const sr = barEl.shadowRoot;
+          if (sr && barEl.id !== UI_HOST_ID && barEl.id !== TOC_HOST_ID && !visited.has(sr)) {
+            visited.add(sr);
+            roots.push(sr);
+            queue.push(sr);
+            if (isDoc) cachedShadowRoots.add(sr);
           }
         }
-      });
+        const allElems = scope.querySelectorAll?.('*');
+        if (!allElems) continue;
+        allElems.forEach((el) => {
+          const sr = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+          if (sr && el.id !== UI_HOST_ID && el.id !== TOC_HOST_ID && !visited.has(sr)) {
+            visited.add(sr);
+            roots.push(sr);
+            queue.push(sr);
+            if (isDoc) {
+              cachedShadowRoots.add(sr);
+            }
+          }
+        });
+      }
     }
 
     if (isDoc) {
@@ -329,11 +350,17 @@ export function syncActiveConversationTag(
   });
 }
 
-export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () => boolean = () => true): void {
+export function observeDomCleanup(
+  shouldHide: () => boolean,
+  shouldGlowConv: () => boolean = () => true
+): () => void {
   let syncTimer: number | null = null;
   let shadowTimer: number | null = null;
   let lastPathname = typeof window !== 'undefined' ? window.location.pathname : '';
   let convTagDirty = true;
+  let observer: MutationObserver | null = null;
+  let observing = false;
+  let clickAttached = false;
 
   const runAllSync = (forceConv = false) => {
     const hideOn = shouldHide();
@@ -359,82 +386,119 @@ export function observeDomCleanup(shouldHide: () => boolean, shouldGlowConv: () 
   };
 
   const runStaggeredSync = () => {
+    if (!shouldHide() && !shouldGlowConv()) return;
     convTagDirty = true;
     scheduleSync();
     setTimeout(() => runAllSync(true), 400);
     setTimeout(() => runAllSync(true), 1500);
   };
 
-  const startObserver = () => {
-    runStaggeredSync();
-    if (!document.body) return;
-
-    const observer = new MutationObserver((mutations) => {
-      if (!shouldHide() && !shouldGlowConv()) return;
-      let shouldSchedule = false;
-      for (const m of mutations) {
-        if (m.type === 'childList' && m.addedNodes.length === 0) continue;
-        if (
-          m.target instanceof Element &&
-          m.target.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container, input-area-v2, input-area, .input-area-container, rich-textarea, .ql-editor`
-          )
-        ) {
-          continue;
-        }
-        if (m.target instanceof Element && m.target.closest('bard-sidenav, mat-sidenav')) {
-          convTagDirty = true;
-        }
-        if (m.type === 'childList' && !shadowScanDirty && shadowTimer === null) {
-          const remaining = 2500 - (Date.now() - lastShadowScanAt);
-          if (remaining <= 0) {
-            shadowScanDirty = true;
-          } else {
-            shadowTimer = window.setTimeout(() => {
-              shadowTimer = null;
-              shadowScanDirty = true;
-              if (shouldHide()) syncCleanUiVisibility(true);
-            }, remaining);
-          }
-        }
-        shouldSchedule = true;
-      }
-      if (shouldSchedule) {
-        scheduleSync();
-      }
-    });
-
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['aria-label', 'title'],
-    });
-
-    window.addEventListener('popstate', runStaggeredSync);
-    window.addEventListener(
-      'click',
-      (e) => {
-        if (!shouldHide() && !shouldGlowConv()) return;
-        const target = e.target;
-        if (
-          target instanceof Element &&
-          target.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, input-area-v2, input-area, rich-textarea`
-          )
-        ) {
-          return;
-        }
-        convTagDirty = true;
-        setTimeout(() => runAllSync(true), 180);
-      },
-      true
-    );
+  const onWindowClick = (e: Event) => {
+    if (!shouldHide() && !shouldGlowConv()) return;
+    const target = e.target;
+    if (
+      target instanceof Element &&
+      target.closest(
+        `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, input-area-v2, input-area, rich-textarea`
+      )
+    ) {
+      return;
+    }
+    convTagDirty = true;
+    setTimeout(() => runAllSync(true), 180);
   };
 
-  if (document.body) {
+  const syncObserverState = () => {
+    const needed = shouldHide() || shouldGlowConv();
+    if (!needed) {
+      if (observing && observer) {
+        observer.disconnect();
+        observing = false;
+      }
+      if (clickAttached && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('click', onWindowClick, true);
+        clickAttached = false;
+      }
+      if (syncTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(syncTimer);
+        syncTimer = null;
+      }
+      if (shadowTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(shadowTimer);
+        shadowTimer = null;
+      }
+      return;
+    }
+
+    if (!document.body) return;
+    if (!observing) {
+      if (!observer) {
+        observer = new MutationObserver((mutations) => {
+          if (!shouldHide() && !shouldGlowConv()) {
+            syncObserverState();
+            return;
+          }
+          let shouldSchedule = false;
+          for (const m of mutations) {
+            if (m.type === 'childList' && m.addedNodes.length === 0) continue;
+            if (
+              m.target instanceof Element &&
+              m.target.closest(
+                `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container, input-area-v2, input-area, .input-area-container, rich-textarea, .ql-editor`
+              )
+            ) {
+              continue;
+            }
+            if (m.target instanceof Element && m.target.closest('bard-sidenav, mat-sidenav')) {
+              convTagDirty = true;
+            }
+            if (m.type === 'childList' && shouldHide() && !shadowScanDirty && shadowTimer === null) {
+              const remaining = 2500 - (Date.now() - lastShadowScanAt);
+              if (remaining <= 0) {
+                shadowScanDirty = true;
+              } else {
+                shadowTimer = window.setTimeout(() => {
+                  shadowTimer = null;
+                  shadowScanDirty = true;
+                  if (shouldHide()) syncCleanUiVisibility(true);
+                }, remaining);
+              }
+            }
+            shouldSchedule = true;
+          }
+          if (shouldSchedule) {
+            scheduleSync();
+          }
+        });
+      }
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-label', 'title'],
+      });
+      observing = true;
+    }
+
+    if (!clickAttached && typeof window !== 'undefined') {
+      window.addEventListener('click', onWindowClick, true);
+      clickAttached = true;
+    }
+  };
+
+  const startObserver = () => {
+    syncObserverState();
+    runStaggeredSync();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('popstate', runStaggeredSync);
+    }
+  };
+
+  if (typeof document !== 'undefined' && document.body) {
     startObserver();
-  } else {
+  } else if (typeof window !== 'undefined') {
     window.addEventListener('DOMContentLoaded', startObserver, { once: true });
   }
+
+  return syncObserverState;
 }

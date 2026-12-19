@@ -127,7 +127,14 @@ export function createWallpaperSpotlightSync() {
   const mount = new MutationObserver((records) => {
     if (pending || document.hidden) return;
     const selector = '.conversation-container, chat-window-content, chat-window';
-    for (const { addedNodes } of records) {
+    for (const { target, addedNodes } of records) {
+      if (addedNodes.length === 0) continue;
+      if (
+        target instanceof Element &&
+        target.closest?.(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query`)
+      ) {
+        continue;
+      }
       for (const node of addedNodes) {
         if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
           schedule();

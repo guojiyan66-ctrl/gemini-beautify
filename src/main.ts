@@ -199,6 +199,20 @@ function bootstrap(): void {
     ) {
       syncEnabledEffects?.();
     }
+    if (
+      config.enabled !== prev.enabled ||
+      config.zenPreset !== prev.zenPreset ||
+      config.glowHalo !== prev.glowHalo
+    ) {
+      syncDomCleanupObserver?.();
+    }
+    if (
+      config.enabled !== prev.enabled ||
+      config.streamingGlow !== prev.streamingGlow ||
+      config.rainbowText !== prev.rainbowText
+    ) {
+      syncStreamingObserver?.();
+    }
 
     applyTheme({ wallpaperDirty, styleDirty, domDirty });
     if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
@@ -335,8 +349,8 @@ function bootstrap(): void {
       toc.mount();
     }
   );
-  observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-  observeStreamingState(shouldTrackStreaming);
+  const syncDomCleanupObserver = observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
+  const syncStreamingObserver = observeStreamingState(shouldTrackStreaming);
   power.start();
   resetAutoSwitchTimer();
   if (typeof window !== 'undefined') {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.3
+// @version      1.11.4
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.3" : "1.11.3";
+  var APP_VERSION = true ? "1.11.4" : "1.11.4";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -1194,7 +1194,11 @@
     const mount = new MutationObserver((records) => {
       if (pending || document.hidden) return;
       const selector = ".conversation-container, chat-window-content, chat-window";
-      for (const { addedNodes } of records) {
+      for (const { target, addedNodes } of records) {
+        if (addedNodes.length === 0) continue;
+        if (target instanceof Element && target.closest?.(`#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query`)) {
+          continue;
+        }
         for (const node of addedNodes) {
           if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
             schedule();
@@ -1403,19 +1407,38 @@
       }
       while (queue.length > 0) {
         const current = queue.shift();
-        const allElems = current.querySelectorAll?.("*");
-        if (!allElems) continue;
-        allElems.forEach((el2) => {
-          const sr = el2.shadowRoot;
-          if (sr && el2.id !== UI_HOST_ID && el2.id !== TOC_HOST_ID && !visited.has(sr)) {
-            visited.add(sr);
-            roots2.push(sr);
-            queue.push(sr);
-            if (isDoc) {
-              cachedShadowRoots.add(sr);
+        let scanScopes = [current];
+        if (isDoc && current === root && typeof current.querySelectorAll === "function") {
+          const bars = Array.from(current.querySelectorAll(TOP_BAR_ANCESTORS));
+          if (bars.length > 0) {
+            scanScopes = bars.filter((bar) => !bar.parentElement?.closest?.(TOP_BAR_ANCESTORS));
+          }
+        }
+        for (const scope of scanScopes) {
+          if (scope !== current && "shadowRoot" in scope) {
+            const barEl = scope;
+            const sr = barEl.shadowRoot;
+            if (sr && barEl.id !== UI_HOST_ID && barEl.id !== TOC_HOST_ID && !visited.has(sr)) {
+              visited.add(sr);
+              roots2.push(sr);
+              queue.push(sr);
+              if (isDoc) cachedShadowRoots.add(sr);
             }
           }
-        });
+          const allElems = scope.querySelectorAll?.("*");
+          if (!allElems) continue;
+          allElems.forEach((el2) => {
+            const sr = el2.shadowRoot;
+            if (sr && el2.id !== UI_HOST_ID && el2.id !== TOC_HOST_ID && !visited.has(sr)) {
+              visited.add(sr);
+              roots2.push(sr);
+              queue.push(sr);
+              if (isDoc) {
+                cachedShadowRoots.add(sr);
+              }
+            }
+          });
+        }
       }
       if (isDoc) {
         shadowScanDirty = false;
@@ -1526,6 +1549,9 @@
     let shadowTimer = null;
     let lastPathname = typeof window !== "undefined" ? window.location.pathname : "";
     let convTagDirty = true;
+    let observer = null;
+    let observing = false;
+    let clickAttached = false;
     const runAllSync = (forceConv = false) => {
       const hideOn = shouldHide();
       const convOn = shouldGlowConv();
@@ -1548,73 +1574,108 @@
       }, 180);
     };
     const runStaggeredSync = () => {
+      if (!shouldHide() && !shouldGlowConv()) return;
       convTagDirty = true;
       scheduleSync();
       setTimeout(() => runAllSync(true), 400);
       setTimeout(() => runAllSync(true), 1500);
     };
-    const startObserver = () => {
-      runStaggeredSync();
-      if (!document.body) return;
-      const observer = new MutationObserver((mutations) => {
-        if (!shouldHide() && !shouldGlowConv()) return;
-        let shouldSchedule = false;
-        for (const m of mutations) {
-          if (m.type === "childList" && m.addedNodes.length === 0) continue;
-          if (m.target instanceof Element && m.target.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container, input-area-v2, input-area, .input-area-container, rich-textarea, .ql-editor`
-          )) {
-            continue;
-          }
-          if (m.target instanceof Element && m.target.closest("bard-sidenav, mat-sidenav")) {
-            convTagDirty = true;
-          }
-          if (m.type === "childList" && !shadowScanDirty && shadowTimer === null) {
-            const remaining = 2500 - (Date.now() - lastShadowScanAt);
-            if (remaining <= 0) {
-              shadowScanDirty = true;
-            } else {
-              shadowTimer = window.setTimeout(() => {
-                shadowTimer = null;
-                shadowScanDirty = true;
-                if (shouldHide()) syncCleanUiVisibility(true);
-              }, remaining);
-            }
-          }
-          shouldSchedule = true;
-        }
-        if (shouldSchedule) {
-          scheduleSync();
-        }
-      });
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["aria-label", "title"]
-      });
-      window.addEventListener("popstate", runStaggeredSync);
-      window.addEventListener(
-        "click",
-        (e) => {
-          if (!shouldHide() && !shouldGlowConv()) return;
-          const target = e.target;
-          if (target instanceof Element && target.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, input-area-v2, input-area, rich-textarea`
-          )) {
-            return;
-          }
-          convTagDirty = true;
-          setTimeout(() => runAllSync(true), 180);
-        },
-        true
-      );
+    const onWindowClick = (e) => {
+      if (!shouldHide() && !shouldGlowConv()) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest(
+        `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, input-area-v2, input-area, rich-textarea`
+      )) {
+        return;
+      }
+      convTagDirty = true;
+      setTimeout(() => runAllSync(true), 180);
     };
-    if (document.body) {
+    const syncObserverState = () => {
+      const needed = shouldHide() || shouldGlowConv();
+      if (!needed) {
+        if (observing && observer) {
+          observer.disconnect();
+          observing = false;
+        }
+        if (clickAttached && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+          window.removeEventListener("click", onWindowClick, true);
+          clickAttached = false;
+        }
+        if (syncTimer !== null && typeof window !== "undefined") {
+          window.clearTimeout(syncTimer);
+          syncTimer = null;
+        }
+        if (shadowTimer !== null && typeof window !== "undefined") {
+          window.clearTimeout(shadowTimer);
+          shadowTimer = null;
+        }
+        return;
+      }
+      if (!document.body) return;
+      if (!observing) {
+        if (!observer) {
+          observer = new MutationObserver((mutations) => {
+            if (!shouldHide() && !shouldGlowConv()) {
+              syncObserverState();
+              return;
+            }
+            let shouldSchedule = false;
+            for (const m of mutations) {
+              if (m.type === "childList" && m.addedNodes.length === 0) continue;
+              if (m.target instanceof Element && m.target.closest(
+                `#${UI_HOST_ID}, #${TOC_HOST_ID}, model-response, user-query, .conversation-container, .cdk-overlay-container, input-area-v2, input-area, .input-area-container, rich-textarea, .ql-editor`
+              )) {
+                continue;
+              }
+              if (m.target instanceof Element && m.target.closest("bard-sidenav, mat-sidenav")) {
+                convTagDirty = true;
+              }
+              if (m.type === "childList" && shouldHide() && !shadowScanDirty && shadowTimer === null) {
+                const remaining = 2500 - (Date.now() - lastShadowScanAt);
+                if (remaining <= 0) {
+                  shadowScanDirty = true;
+                } else {
+                  shadowTimer = window.setTimeout(() => {
+                    shadowTimer = null;
+                    shadowScanDirty = true;
+                    if (shouldHide()) syncCleanUiVisibility(true);
+                  }, remaining);
+                }
+              }
+              shouldSchedule = true;
+            }
+            if (shouldSchedule) {
+              scheduleSync();
+            }
+          });
+        }
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["aria-label", "title"]
+        });
+        observing = true;
+      }
+      if (!clickAttached && typeof window !== "undefined") {
+        window.addEventListener("click", onWindowClick, true);
+        clickAttached = true;
+      }
+    };
+    const startObserver = () => {
+      syncObserverState();
+      runStaggeredSync();
+      if (typeof window !== "undefined") {
+        window.addEventListener("popstate", runStaggeredSync);
+      }
+    };
+    if (typeof document !== "undefined" && document.body) {
       startObserver();
-    } else {
+    } else if (typeof window !== "undefined") {
       window.addEventListener("DOMContentLoaded", startObserver, { once: true });
     }
+    return syncObserverState;
   }
 
   // src/core/power.ts
@@ -1756,7 +1817,10 @@
       window.addEventListener("wheel", notifyActivityThrottled, { passive: true });
       document.addEventListener("keydown", notifyActivity, { passive: true, capture: true });
       if (typeof window.setInterval === "function") {
-        window.setInterval(sync, 1e3);
+        window.setInterval(() => {
+          if (document.hidden && snapshot.paused) return;
+          sync();
+        }, 2e3);
       }
       sync();
     };
@@ -1979,14 +2043,34 @@
     let streamGlowAlpha = 0;
     let colorCycleIdx = 0;
     let latestMutatedMarkdown = null;
+    let lastStreamCaretAt = 0;
     let caretUpdateRaf = 0;
     let pendingCaretTarget = null;
     let pendingBurstCount = 0;
+    let prevDirtyRect = null;
+    let dirtyMinX = Infinity;
+    let dirtyMinY = Infinity;
+    let dirtyMaxX = -Infinity;
+    let dirtyMaxY = -Infinity;
+    const markDirty = (x, y, pad) => {
+      if (x - pad < dirtyMinX) dirtyMinX = x - pad;
+      if (y - pad < dirtyMinY) dirtyMinY = y - pad;
+      if (x + pad > dirtyMaxX) dirtyMaxX = x + pad;
+      if (y + pad > dirtyMaxY) dirtyMaxY = y + pad;
+    };
+    const resetFrameDirty = () => {
+      dirtyMinX = Infinity;
+      dirtyMinY = Infinity;
+      dirtyMaxX = -Infinity;
+      dirtyMaxY = -Infinity;
+    };
+    const prefersReducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const streamEnabled = () => options.isEnabled() && (options.isStreamingGlowEnabled?.() ?? true);
     const resizeCanvas = () => {
       if (!canvas) return;
       canvas.width = Math.max(1, window.innerWidth);
       canvas.height = Math.max(1, window.innerHeight);
+      prevDirtyRect = null;
     };
     const ensureCanvas = () => {
       if (!document.body) return null;
@@ -2040,6 +2124,7 @@
         const t = i / (nodes.length - 1);
         const halfH = Math.max(2, nodes[i].height * 0.44 * Math.pow(t, 1.1));
         ribbonHalfHeights[i] = halfH;
+        markDirty(nodes[i].x, nodes[i].y, halfH + 10);
         const py = nodes[i].y - halfH;
         if (i === 0) context.moveTo(nodes[i].x, py);
         else context.lineTo(nodes[i].x, py);
@@ -2072,6 +2157,7 @@
       if (!head || alpha <= MIN_TRAIL_ALPHA) return;
       const headColor = colors[(colorCycleIdx + idxOffset + 1) % colors.length];
       const halfH = Math.max(7, head.height * 0.48);
+      markDirty(head.x, head.y, halfH + 10);
       context.save();
       context.shadowBlur = 0;
       context.strokeStyle = headColor;
@@ -2093,6 +2179,9 @@
       context.lineCap = "round";
       context.shadowBlur = 0;
       const segments = mouseNodes.length - 1;
+      for (let i = 0; i < mouseNodes.length; i += 1) {
+        markDirty(mouseNodes[i].x, mouseNodes[i].y, 12);
+      }
       for (let pass = 0; pass < 2; pass += 1) {
         const opacity = pass === 0 ? 0.22 : 0.88;
         const baseWidth = pass === 0 ? 4.2 : 0.8;
@@ -2150,15 +2239,85 @@
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = 0;
       lastFrameAt = 0;
+      lastStreamCaretAt = 0;
       clearTyping();
       clearStreaming();
       mouseNodes.length = 0;
       if (ctx && canvas) {
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        if (prevDirtyRect) {
+          ctx.clearRect(prevDirtyRect.x, prevDirtyRect.y, prevDirtyRect.w, prevDirtyRect.h);
+        } else {
+          ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        }
         canvas.style.display = "none";
+      }
+      prevDirtyRect = null;
+    };
+    let typingListenersAttached = false;
+    let mouseListenerAttached = false;
+    let streamObserver = null;
+    let streamObserving = false;
+    const detachStreamObserver = () => {
+      if (streamObserving && streamObserver) {
+        streamObserver.disconnect();
+        streamObserving = false;
+      }
+    };
+    const syncListenerSubscriptions = () => {
+      const typingOn = options.isEnabled();
+      const mouseOn = options.isMouseTrailEnabled();
+      const streamOn = streamEnabled();
+      if (typingOn && !typingListenersAttached) {
+        document.addEventListener("input", onDocInput, true);
+        document.addEventListener("compositionupdate", onDocComposition, true);
+        document.addEventListener("selectionchange", onDocSelection, true);
+        document.addEventListener("keyup", onDocKeyup, true);
+        document.addEventListener("mouseup", onDocMouseup, true);
+        typingListenersAttached = true;
+      } else if (!typingOn && typingListenersAttached) {
+        if (typeof document.removeEventListener === "function") {
+          document.removeEventListener("input", onDocInput, true);
+          document.removeEventListener("compositionupdate", onDocComposition, true);
+          document.removeEventListener("selectionchange", onDocSelection, true);
+          document.removeEventListener("keyup", onDocKeyup, true);
+          document.removeEventListener("mouseup", onDocMouseup, true);
+        }
+        typingListenersAttached = false;
+      }
+      if (mouseOn && !mouseListenerAttached) {
+        window.addEventListener("pointermove", onWindowPointerMove, { passive: true });
+        mouseListenerAttached = true;
+      } else if (!mouseOn && mouseListenerAttached) {
+        if (typeof window.removeEventListener === "function") {
+          window.removeEventListener("pointermove", onWindowPointerMove);
+        }
+        mouseListenerAttached = false;
+      }
+      if (streamOn && document.body) {
+        if (!streamObserving) {
+          if (!streamObserver) {
+            streamObserver = new MutationObserver((mutations) => {
+              if (latestMutatedMarkdown || !streamEnabled() || options.shouldPause?.()) return;
+              for (let i = mutations.length - 1; i >= 0; i -= 1) {
+                const m = mutations[i];
+                const target = m.target instanceof Element ? m.target : m.target.parentElement;
+                const markdown = target?.closest("model-response .markdown, generative-ui-response .markdown");
+                if (!markdown) continue;
+                latestMutatedMarkdown = markdown;
+                kickLoop();
+                break;
+              }
+            });
+          }
+          streamObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+          streamObserving = true;
+        }
+      } else {
+        detachStreamObserver();
       }
     };
     const syncEnabledEffects = () => {
+      syncListenerSubscriptions();
       if (options.shouldPause?.() || !options.isEnabled() && !options.isMouseTrailEnabled()) {
         clearFxAndStop();
         return;
@@ -2169,7 +2328,7 @@
     };
     const tick = (now = performance.now()) => {
       rafId = 0;
-      if (options.shouldPause?.()) {
+      if (options.shouldPause?.() || prefersReducedMotion()) {
         clearFxAndStop();
         return;
       }
@@ -2181,13 +2340,23 @@
       }
       lastFrameAt = now;
       const markdown = latestMutatedMarkdown;
-      latestMutatedMarkdown = null;
-      if (markdown?.isConnected) updateStreamCaret(markdown);
+      if (markdown) {
+        if (now - lastStreamCaretAt >= 80) {
+          latestMutatedMarkdown = null;
+          lastStreamCaretAt = now;
+          if (markdown.isConnected) updateStreamCaret(markdown);
+        }
+      }
       const context = ensureCanvas();
       if (!context || !canvas) return;
       const w = window.innerWidth;
       const h = window.innerHeight;
-      context.clearRect(0, 0, w, h);
+      if (prevDirtyRect) {
+        context.clearRect(prevDirtyRect.x, prevDirtyRect.y, prevDirtyRect.w, prevDirtyRect.h);
+      } else {
+        context.clearRect(0, 0, w, h);
+      }
+      resetFrameDirty();
       const colors = pickFxColors(options.getPalette());
       stepChaser(targetCaret, visualHead, caretNodes);
       headGlowAlpha = Math.max(0, headGlowAlpha - DEFAULT_TRAIL_DECAY);
@@ -2213,6 +2382,7 @@
             particles.splice(i, 1);
             continue;
           }
+          markDirty(p.x, p.y, p.radius * 2.4 + 2);
           context.fillStyle = p.color;
           if (p.alpha > 0.62 && particles.length <= 40) {
             context.globalAlpha = p.alpha * 0.24;
@@ -2227,11 +2397,23 @@
         }
         context.restore();
       }
-      const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > MIN_TRAIL_ALPHA || streamGlowAlpha > MIN_TRAIL_ALPHA;
+      if (dirtyMinX <= dirtyMaxX && dirtyMinY <= dirtyMaxY) {
+        const rx = Math.max(0, Math.floor(dirtyMinX));
+        const ry = Math.max(0, Math.floor(dirtyMinY));
+        const rw = Math.min(w - rx, Math.ceil(dirtyMaxX) - rx);
+        const rh = Math.min(h - ry, Math.ceil(dirtyMaxY) - ry);
+        prevDirtyRect = rw > 0 && rh > 0 ? { x: rx, y: ry, w: rw, h: rh } : null;
+      } else {
+        prevDirtyRect = null;
+      }
+      const active = particles.length > 0 || caretNodes.length > 0 || streamNodes.length > 0 || mouseNodes.length > 0 || headGlowAlpha > MIN_TRAIL_ALPHA || streamGlowAlpha > MIN_TRAIL_ALPHA || Boolean(latestMutatedMarkdown);
       if (active) {
         rafId = window.requestAnimationFrame(tick);
       } else if (canvas) {
-        context.clearRect(0, 0, w, h);
+        if (prevDirtyRect) {
+          context.clearRect(prevDirtyRect.x, prevDirtyRect.y, prevDirtyRect.w, prevDirtyRect.h);
+          prevDirtyRect = null;
+        }
         canvas.style.display = "none";
       }
     };
@@ -2331,106 +2513,65 @@
         caretUpdateRaf = window.requestAnimationFrame(flushCaretUpdate);
       }
     };
-    document.addEventListener(
-      "input",
-      (e) => {
-        if (options.shouldPause?.() || !options.isEnabled()) return;
-        const raw = resolveEventTarget(e);
-        if (isComposerElement(raw)) {
-          scheduleCaretUpdate(raw, 5);
-        }
-      },
-      true
-    );
-    document.addEventListener(
-      "compositionupdate",
-      (e) => {
-        if (options.shouldPause?.() || !options.isEnabled()) return;
-        const raw = resolveEventTarget(e);
-        if (isComposerElement(raw)) {
-          scheduleCaretUpdate(raw, 2);
-        }
-      },
-      true
-    );
-    document.addEventListener(
-      "selectionchange",
-      () => {
-        if (options.shouldPause?.() || !options.isEnabled()) return;
-        const active = getDeepActiveElement();
-        if (isComposerElement(active)) {
-          scheduleCaretUpdate(active, 0);
-        }
-      },
-      true
-    );
-    document.addEventListener(
-      "keyup",
-      (e) => {
-        if (options.shouldPause?.() || !options.isEnabled()) return;
-        if (e.key.startsWith("Arrow") || e.key === "Backspace" || e.key === "Delete" || e.key === "Home" || e.key === "End" || e.key === "Enter") {
-          const raw = resolveEventTarget(e);
-          if (isComposerElement(raw)) {
-            scheduleCaretUpdate(raw, 0);
-          }
-        }
-      },
-      true
-    );
-    document.addEventListener(
-      "mouseup",
-      (e) => {
-        if (options.shouldPause?.() || !options.isEnabled()) return;
+    const onDocInput = (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
+      const raw = resolveEventTarget(e);
+      if (isComposerElement(raw)) {
+        scheduleCaretUpdate(raw, 5);
+      }
+    };
+    const onDocComposition = (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
+      const raw = resolveEventTarget(e);
+      if (isComposerElement(raw)) {
+        scheduleCaretUpdate(raw, 2);
+      }
+    };
+    const onDocSelection = () => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
+      const active = getDeepActiveElement();
+      if (isComposerElement(active)) {
+        scheduleCaretUpdate(active, 0);
+      }
+    };
+    const onDocKeyup = (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
+      if (e.key.startsWith("Arrow") || e.key === "Backspace" || e.key === "Delete" || e.key === "Home" || e.key === "End" || e.key === "Enter") {
         const raw = resolveEventTarget(e);
         if (isComposerElement(raw)) {
           scheduleCaretUpdate(raw, 0);
         }
-      },
-      true
-    );
-    window.addEventListener(
-      "pointermove",
-      (e) => {
-        if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
-        const maxMouseNodes = 24;
-        const last = mouseNodes[mouseNodes.length - 1];
-        if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
-          return;
-        }
-        if (mouseNodes.length >= maxMouseNodes) {
-          const node = mouseNodes.shift();
-          node.x = e.clientX;
-          node.y = e.clientY;
-          node.alpha = 0.92;
-          mouseNodes.push(node);
-        } else {
-          mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
-        }
-        colorCycleIdx = (colorCycleIdx + 1) % 12;
-        kickLoop();
-      },
-      { passive: true }
-    );
-    const attachStreamObserver = () => {
-      if (!document.body) return;
-      const observer = new MutationObserver((mutations) => {
-        if (latestMutatedMarkdown || !streamEnabled() || options.shouldPause?.()) return;
-        for (let i = mutations.length - 1; i >= 0; i -= 1) {
-          const m = mutations[i];
-          const target = m.target instanceof Element ? m.target : m.target.parentElement;
-          const markdown = target?.closest("model-response .markdown, generative-ui-response .markdown");
-          if (!markdown) continue;
-          latestMutatedMarkdown = markdown;
-          kickLoop();
-          break;
-        }
-      });
-      observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+      }
     };
-    if (document.body) {
-      attachStreamObserver();
-    } else {
-      window.addEventListener("DOMContentLoaded", attachStreamObserver, { once: true });
+    const onDocMouseup = (e) => {
+      if (options.shouldPause?.() || !options.isEnabled()) return;
+      const raw = resolveEventTarget(e);
+      if (isComposerElement(raw)) {
+        scheduleCaretUpdate(raw, 0);
+      }
+    };
+    const onWindowPointerMove = (e) => {
+      if (options.shouldPause?.() || !options.isMouseTrailEnabled()) return;
+      const maxMouseNodes = 24;
+      const last = mouseNodes[mouseNodes.length - 1];
+      if (last && distanceSquared(e.clientX - last.x, e.clientY - last.y) < 9) {
+        return;
+      }
+      if (mouseNodes.length >= maxMouseNodes) {
+        const node = mouseNodes.shift();
+        node.x = e.clientX;
+        node.y = e.clientY;
+        node.alpha = 0.92;
+        mouseNodes.push(node);
+      } else {
+        mouseNodes.push({ x: e.clientX, y: e.clientY, alpha: 0.92 });
+      }
+      colorCycleIdx = (colorCycleIdx + 1) % 12;
+      kickLoop();
+    };
+    syncListenerSubscriptions();
+    if (!document.body) {
+      window.addEventListener("DOMContentLoaded", syncListenerSubscriptions, { once: true });
     }
     window.addEventListener("resize", resizeCanvas);
     return syncEnabledEffects;
@@ -2440,6 +2581,7 @@
   var STOP_LABEL_RE = /(?:stop|cancel|停止|中止|暂停)/i;
   var VOICE_EXCLUDE_RE = /(?:voice|mic|record|dictat|语音|麦克风|录音)/i;
   var ACTIVE_RESPONSE_SELECTOR = 'model-response [aria-busy="true"], model-response .streaming, model-response.is-streaming, model-response .generating, model-response mat-progress-bar, model-response .avatar_spinner_animation, model-response .avatar-spinner, model-response lottie-animation[playing], generative-ui-response [aria-busy="true"], .response-container [aria-busy="true"]';
+  var ACTIVE_RESPONSE_LOCAL_SELECTOR = '[aria-busy="true"], .streaming, .generating, mat-progress-bar, .avatar_spinner_animation, .avatar-spinner, lottie-animation[playing]';
   var BUTTON_SELECTOR = 'button, [role="button"]';
   var INPUT_SELECTOR = "input-area-v2, input-area, .bottom-container";
   var RESPONSE_SELECTOR = "model-response, generative-ui-response";
@@ -2455,12 +2597,22 @@
   var STREAMING_BURST_MS = 950;
   var mutationBurstUntil = 0;
   var mutationBurstTimer = null;
-  function detectStreamingReason(root = typeof document !== "undefined" ? document : null) {
+  function isResponseNodeActive(el2) {
+    if (typeof el2.matches === "function" && el2.matches('.is-streaming, [aria-busy="true"]')) {
+      return true;
+    }
+    return Boolean(el2.querySelector(ACTIVE_RESPONSE_LOCAL_SELECTOR));
+  }
+  function detectStreamingReason(root = typeof document !== "undefined" ? document : null, hints) {
     if (!root) return null;
-    if (root.querySelector(ACTIVE_RESPONSE_SELECTOR)) {
+    if (hints?.lastResponse?.isConnected) {
+      if (isResponseNodeActive(hints.lastResponse)) {
+        return "active-marker";
+      }
+    } else if (root.querySelector(ACTIVE_RESPONSE_SELECTOR)) {
       return "active-marker";
     }
-    const inputRegions = root.querySelectorAll(INPUT_SELECTOR);
+    const inputRegions = hints?.inputRegion?.isConnected ? [hints.inputRegion] : root.querySelectorAll(INPUT_SELECTOR);
     for (const region of inputRegions) {
       const buttons = region.querySelectorAll(BUTTON_SELECTOR);
       for (const btn of buttons) {
@@ -2492,28 +2644,36 @@
     }
     return null;
   }
-  function getEffectiveReason(root, includeRuntimeSignals) {
-    const domReason = detectStreamingReason(root);
+  function getEffectiveReason(root, includeRuntimeSignals, hints) {
+    const domReason = detectStreamingReason(root, hints);
     if (domReason) return domReason;
     if (includeRuntimeSignals && Date.now() < mutationBurstUntil) {
       return "mutation-burst";
     }
     return "idle";
   }
-  function syncStreamingTag(enabled, root = typeof document !== "undefined" ? document : null, includeRuntimeSignals = false) {
+  function syncStreamingTag(enabled, root = typeof document !== "undefined" ? document : null, includeRuntimeSignals = false, hints) {
     if (!root) return false;
     const docEl = typeof document !== "undefined" && root === document ? document.documentElement : null;
-    const previous = root.querySelectorAll(`[${STREAMING_ATTR}="true"]`);
-    const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals) : "idle";
+    const reason = enabled ? getEffectiveReason(root, includeRuntimeSignals, hints) : "idle";
     if (!enabled || reason === "idle") {
-      previous.forEach((node) => node.removeAttribute(STREAMING_ATTR));
-      if (docEl) docEl.removeAttribute(STREAMING_ATTR);
+      const hasDocTag = docEl ? docEl.getAttribute(STREAMING_ATTR) === "true" : true;
+      const hasHintTag = hints?.lastResponse?.getAttribute(STREAMING_ATTR) === "true";
+      if (!hints || hasDocTag || hasHintTag) {
+        root.querySelectorAll(`[${STREAMING_ATTR}="true"]`).forEach((node) => {
+          node.removeAttribute(STREAMING_ATTR);
+        });
+      }
+      if (docEl && hasDocTag) docEl.removeAttribute(STREAMING_ATTR);
       return false;
     }
-    const targets = root.querySelectorAll(
-      "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
-    );
-    const target = targets[targets.length - 1];
+    const previous = root.querySelectorAll(`[${STREAMING_ATTR}="true"]`);
+    const target = hints?.lastResponse?.isConnected ? hints.lastResponse : (() => {
+      const targets = root.querySelectorAll(
+        "model-response, generative-ui-response:not(model-response *), .response-container:not(model-response *):not(generative-ui-response *)"
+      );
+      return targets[targets.length - 1];
+    })();
     previous.forEach((node) => {
       if (node !== target && node !== docEl) {
         node.removeAttribute(STREAMING_ATTR);
@@ -2531,19 +2691,35 @@
     const startedAt = Date.now();
     let syncTimer = null;
     let lastSyncedAt = 0;
-    let hadEnabledOnce = false;
     let cachedLastResponse = null;
+    let cachedInputRegion = null;
+    let observer = null;
+    let observing = false;
     const refreshLastResponse = () => {
       const responses = document.querySelectorAll(RESPONSE_SELECTOR);
       cachedLastResponse = responses[responses.length - 1] ?? null;
       return cachedLastResponse;
     };
+    const getInputRegion = () => {
+      if (!cachedInputRegion?.isConnected) {
+        cachedInputRegion = document.querySelector(INPUT_SELECTOR);
+      }
+      return cachedInputRegion;
+    };
     const runSync = () => {
       lastSyncedAt = Date.now();
       const enabled = isEnabled();
-      if (!enabled) cachedLastResponse = null;
-      else if (!cachedLastResponse?.isConnected) refreshLastResponse();
-      syncStreamingTag(enabled, document, true);
+      if (!enabled) {
+        cachedLastResponse = null;
+        cachedInputRegion = null;
+        syncStreamingTag(false, document, true);
+        return;
+      }
+      if (!cachedLastResponse?.isConnected) refreshLastResponse();
+      syncStreamingTag(true, document, true, {
+        lastResponse: cachedLastResponse,
+        inputRegion: getInputRegion()
+      });
     };
     const bumpMutationBurst = () => {
       mutationBurstUntil = Date.now() + STREAMING_BURST_MS;
@@ -2558,56 +2734,83 @@
     const scheduleSync = () => {
       if (syncTimer !== null) return;
       const elapsed = Date.now() - lastSyncedAt;
-      const delayMs = elapsed >= 160 ? 24 : 160 - elapsed;
+      const delayMs = elapsed >= 240 ? 32 : 240 - elapsed;
       syncTimer = window.setTimeout(() => {
         syncTimer = null;
         runSync();
       }, delayMs);
     };
-    const start = () => {
-      runSync();
+    const detachObserver = () => {
+      if (observing && observer) {
+        observer.disconnect();
+        observing = false;
+      }
+      if (syncTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(syncTimer);
+        syncTimer = null;
+      }
+    };
+    const ensureObserver = () => {
       if (!document.body) return;
-      const observer = new MutationObserver((mutations) => {
-        const streamOn = isEnabled();
-        if (!streamOn) {
-          if (hadEnabledOnce) {
-            hadEnabledOnce = false;
+      if (!isEnabled()) {
+        detachObserver();
+        runSync();
+        return;
+      }
+      if (observing) return;
+      if (!observer) {
+        observer = new MutationObserver((mutations) => {
+          if (!isEnabled()) {
+            detachObserver();
             runSync();
+            return;
           }
-          return;
-        }
-        hadEnabledOnce = true;
-        let sawExternalMutation = false;
-        const canDetectBurst = Date.now() - startedAt >= 1200;
-        if (cachedLastResponse && mutations.some(
-          (m) => m.type === "childList" && (containsMatch(m.addedNodes, RESPONSE_SELECTOR) || containsMatch(m.removedNodes, RESPONSE_SELECTOR))
-        )) {
-          cachedLastResponse = null;
-        }
-        let lastResponse = cachedLastResponse;
-        for (const m of mutations) {
-          const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
-          if (!targetEl || targetEl.closest(
-            `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
-          )) continue;
-          if (targetEl.closest(INPUT_SELECTOR) && !targetEl.closest(BUTTON_SELECTOR)) {
-            if (m.attributeName !== "role" && !containsMatch(m.addedNodes, BUTTON_SELECTOR) && !containsMatch(m.removedNodes, BUTTON_SELECTOR)) continue;
+          let sawExternalMutation = false;
+          const canDetectBurst = Date.now() - startedAt >= 1200;
+          if (cachedLastResponse && mutations.some(
+            (m) => m.type === "childList" && (containsMatch(m.addedNodes, RESPONSE_SELECTOR) || containsMatch(m.removedNodes, RESPONSE_SELECTOR))
+          )) {
+            cachedLastResponse = null;
           }
-          sawExternalMutation = true;
-          if (!canDetectBurst) break;
-          if (m.type !== "characterData" && !m.addedNodes.length) continue;
-          const markdown = targetEl.closest("model-response .markdown, generative-ui-response .markdown");
-          if (!markdown) continue;
-          if (!lastResponse?.isConnected) lastResponse = refreshLastResponse();
-          if (lastResponse?.contains(markdown)) {
-            bumpMutationBurst();
-            break;
+          let lastResponse = cachedLastResponse;
+          const inputRegion = getInputRegion();
+          for (const m of mutations) {
+            const targetEl = m.target instanceof Element ? m.target : m.target.parentElement;
+            if (!targetEl || targetEl.closest(
+              `#${UI_HOST_ID}, #${TOC_HOST_ID}, rich-textarea, .ql-editor, [contenteditable="true"], textarea`
+            )) {
+              continue;
+            }
+            const inInput = inputRegion?.isConnected ? inputRegion.contains(targetEl) : Boolean(targetEl.closest(INPUT_SELECTOR));
+            if (inInput && !targetEl.closest(BUTTON_SELECTOR)) {
+              if (m.attributeName !== "role" && !containsMatch(m.addedNodes, BUTTON_SELECTOR) && !containsMatch(m.removedNodes, BUTTON_SELECTOR)) {
+                continue;
+              }
+            }
+            if (m.type === "attributes" && !inInput) {
+              if (!lastResponse?.isConnected) lastResponse = refreshLastResponse();
+              if (!lastResponse?.contains(targetEl)) continue;
+            }
+            if (!inInput && lastResponse?.isConnected && !lastResponse.contains(targetEl)) {
+              const anyResponse = targetEl.closest(RESPONSE_SELECTOR);
+              if (anyResponse && anyResponse !== lastResponse) continue;
+            }
+            sawExternalMutation = true;
+            if (!canDetectBurst) break;
+            if (m.type !== "characterData" && !m.addedNodes.length) continue;
+            const markdown = targetEl.closest("model-response .markdown, generative-ui-response .markdown");
+            if (!markdown) continue;
+            if (!lastResponse?.isConnected) lastResponse = refreshLastResponse();
+            if (lastResponse?.contains(markdown)) {
+              bumpMutationBurst();
+              break;
+            }
           }
-        }
-        if (sawExternalMutation) {
-          scheduleSync();
-        }
-      });
+          if (sawExternalMutation) {
+            scheduleSync();
+          }
+        });
+      }
       observer.observe(document.body, {
         childList: true,
         subtree: true,
@@ -2627,12 +2830,22 @@
           "playing"
         ]
       });
+      observing = true;
+    };
+    const start = () => {
+      runSync();
+      ensureObserver();
     };
     if (typeof document !== "undefined" && document.body) {
       start();
     } else if (typeof window !== "undefined") {
       window.addEventListener("DOMContentLoaded", start, { once: true });
     }
+    return () => {
+      if (typeof document !== "undefined" && document.body) {
+        ensureObserver();
+      }
+    };
   }
 
   // src/styles/color.ts
@@ -2795,7 +3008,7 @@
         }
         @scope (:is(${streamingTargets.join(", ")}) .markdown) to (${limits}) {
           ${tail} {
-            animation: ga-rainbow-flow 6s linear infinite;
+            animation: ga-rainbow-flow 8s steps(32) infinite;
             animation-play-state: var(--ga-rainbow-state, running);
           }
           @media (prefers-reduced-motion: reduce) {
@@ -3249,12 +3462,12 @@ ${CINEMA_EXTRA_RULES}`;
     const safeParentGuard = ":not(.markdown):not(message-content):not(model-response):not(generative-ui-response):not(.response-container)";
     return `
     /* 对话内嵌文档/附件卡片（Google 文档 / Canvas / Workspace 卡片）烟熏玻璃与排版精修（零嵌套滤镜） */
-    ${scope} ${safeParentGuard}:has(> .chip-lr) {
+    ${scope} div${safeParentGuard}:has(> .chip-lr) {
       max-width: 100% !important;
       width: auto !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) {
+    ${scope} div${safeParentGuard}:has(> .chip-lr + .chip-lr) {
       display: flex !important;
       flex-wrap: wrap !important;
       gap: 12px !important;
@@ -3282,7 +3495,7 @@ ${CINEMA_EXTRA_RULES}`;
       transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease !important;
     }
 
-    ${scope} ${safeParentGuard}:has(> .chip-lr + .chip-lr) > ${cardSelector} {
+    ${scope} div${safeParentGuard}:has(> .chip-lr + .chip-lr) > ${cardSelector} {
       margin: 0 !important;
       flex: 1 1 320px !important;
     }
@@ -3293,13 +3506,15 @@ ${CINEMA_EXTRA_RULES}`;
       transform: translateY(-1px) !important;
     }
 
-    ${scope} ${cardSelector} :is(div, span, p, a):not(button):not(button *):not([role="button"]):not([role="button"] *):not([class*="icon"]) {
-      white-space: normal !important;
-      overflow: visible !important;
-      text-overflow: unset !important;
-      word-break: break-word !important;
-      line-height: 1.45 !important;
-      max-width: 100% !important;
+    @scope (${scope} ${cardSelector}) to (button, [role="button"], mat-icon, svg, .google-symbols, .material-icons) {
+      :is(div, span, p, a) {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: unset !important;
+        word-break: break-word !important;
+        line-height: 1.45 !important;
+        max-width: 100% !important;
+      }
     }
 
     ${scope} ${cardSelector} :is(button, [role="button"]) {
@@ -3322,17 +3537,18 @@ ${CINEMA_EXTRA_RULES}`;
   function buildCodeAndMathCss() {
     return `
     /* 行内代码青色微光胶囊与按键徽章 */
-    .markdown :not(pre):not(.code-block *):not(code-block *) > code,
-    message-content :not(pre):not(.code-block *):not(code-block *) > code {
-      background: var(--ga-inline-code-bg) !important;
-      color: var(--ga-inline-code-text) !important;
-      border: 1px solid var(--ga-border) !important;
-      border-radius: 6px !important;
-      padding: 1.5px 6px !important;
-      vertical-align: 0.03em !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-      font-family: ${MONO_FONT_STACK} !important;
-      font-size: 0.89em !important;
+    @scope (.markdown, message-content) to (pre, code-block, .code-block) {
+      code {
+        background: var(--ga-inline-code-bg) !important;
+        color: var(--ga-inline-code-text) !important;
+        border: 1px solid var(--ga-border) !important;
+        border-radius: 6px !important;
+        padding: 1.5px 6px !important;
+        vertical-align: 0.03em !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+        font-family: ${MONO_FONT_STACK} !important;
+        font-size: 0.89em !important;
+      }
     }
 
     .markdown kbd,
@@ -3350,7 +3566,6 @@ ${CINEMA_EXTRA_RULES}`;
 
     /* 7. 代码块与数学公式精修（消除内层嵌套 backdrop-filter 重绘） */
     .markdown .md-has-block-component:has(code-block),
-    .markdown > :has(code-block),
     response-element:has(> code-block) {
       max-width: 100% !important;
     }
@@ -3467,10 +3682,8 @@ ${CINEMA_EXTRA_RULES}`;
 
     code-block pre::selection,
     code-block code::selection,
-    code-block pre *::selection,
     .code-block pre::selection,
-    .code-block code::selection,
-    .code-block pre *::selection {
+    .code-block code::selection {
       background: rgba(255, 255, 255, 0.16) !important;
     }
 
@@ -3509,7 +3722,6 @@ ${CINEMA_EXTRA_RULES}`;
     .markdown .katex,
     message-content .katex {
       color: var(--ga-text) !important;
-      text-rendering: geometricPrecision !important;
     }
 
     .markdown .math-block .katex,
@@ -3791,6 +4003,16 @@ ${CINEMA_EXTRA_RULES}`;
     }
 
     /* 6. 模型回复面板（烟熏亚克力 + 编辑级排版，避免外层与内层双框叠加） */
+    model-response:not([data-ga-streaming="true"]):not(:last-of-type) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 320px;
+    }
+
+    user-query:not(:last-of-type) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 96px;
+    }
+
     model-response,
     generative-ui-response:not(model-response *),
     .response-container:not(model-response *):not(generative-ui-response *) {
@@ -6779,6 +7001,7 @@ ${CINEMA_EXTRA_RULES}`;
     let flashTimer = null;
     let windowListenersAttached = false;
     let observedBody = null;
+    let tocObserver = null;
     let mutTimer = null;
     let scheduleRefreshRef = null;
     let pinned = false;
@@ -7227,9 +7450,14 @@ ${CINEMA_EXTRA_RULES}`;
       applyAnchorPosition();
       if (!deps.isEnabled()) {
         hostEl.style.display = "none";
+        if (tocObserver && observedBody) {
+          tocObserver.disconnect();
+          observedBody = null;
+        }
         resetOutline();
         return;
       }
+      attachListeners();
       const liveTurns = afterLive ?? readOutline(document, queryCache);
       if (liveTurns.length === 0) {
         hostEl.style.display = "none";
@@ -7344,17 +7572,20 @@ ${CINEMA_EXTRA_RULES}`;
           }, 520);
         };
       }
-      if (document.body && document.body !== observedBody) {
+      if (deps.isEnabled() && document.body && document.body !== observedBody) {
         observedBody = document.body;
         const scheduleRefresh = scheduleRefreshRef;
-        const observer = new MutationObserver((mutations) => {
-          let changed = false;
-          for (const mutation of mutations) {
-            if (inspectMutation(mutation, queryCache)) changed = true;
-          }
-          if (changed && loadingMode === "idle") scheduleRefresh();
-        });
-        observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+        if (!tocObserver) {
+          tocObserver = new MutationObserver((mutations) => {
+            if (!deps.isEnabled()) return;
+            let changed = false;
+            for (const mutation of mutations) {
+              if (inspectMutation(mutation, queryCache)) changed = true;
+            }
+            if (changed && loadingMode === "idle") scheduleRefresh();
+          });
+        }
+        tocObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
       }
       if (windowListenersAttached) return;
       windowListenersAttached = true;
@@ -7394,11 +7625,12 @@ ${CINEMA_EXTRA_RULES}`;
       );
       if (typeof window.setInterval === "function") {
         window.setInterval(() => {
+          if (document.hidden || !deps.isEnabled()) return;
           if (window.location.href !== lastHref) {
             lastHref = window.location.href;
             scheduleRefreshRef?.();
           }
-        }, 1200);
+        }, 2e3);
       }
     }
     function mount() {
@@ -7581,6 +7813,12 @@ ${CINEMA_EXTRA_RULES}`;
       if (config.enabled !== prev.enabled || config.typingFx !== prev.typingFx || config.mouseTrail !== prev.mouseTrail || config.streamingGlow !== prev.streamingGlow) {
         syncEnabledEffects?.();
       }
+      if (config.enabled !== prev.enabled || config.zenPreset !== prev.zenPreset || config.glowHalo !== prev.glowHalo) {
+        syncDomCleanupObserver?.();
+      }
+      if (config.enabled !== prev.enabled || config.streamingGlow !== prev.streamingGlow || config.rainbowText !== prev.rainbowText) {
+        syncStreamingObserver?.();
+      }
       applyTheme({ wallpaperDirty, styleDirty, domDirty });
       if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
         syncBackground();
@@ -7701,8 +7939,8 @@ ${CINEMA_EXTRA_RULES}`;
         toc.mount();
       }
     );
-    observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
-    observeStreamingState(shouldTrackStreaming);
+    const syncDomCleanupObserver = observeDomCleanup(shouldHideTopDistractions, shouldGlowActiveConv);
+    const syncStreamingObserver = observeStreamingState(shouldTrackStreaming);
     power.start();
     resetAutoSwitchTimer();
     if (typeof window !== "undefined") {

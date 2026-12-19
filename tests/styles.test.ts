@@ -398,6 +398,11 @@ describe('buildThemeCss', () => {
     assert.doesNotMatch(extThemeCss, /background-attachment:\s*fixed/);
     assert.doesNotMatch(extThemeCss, /backdrop-filter:\s*blur\(/);
     assert.doesNotMatch(buildPanelCss({ ...DEFAULT_CONFIG, blurPx: 0 }), /backdrop-filter: blur/);
+    assert.match(extThemeCss, /model-response:not\(\[data-ga-streaming="true"\]\):not\(:last-of-type\)\s*\{\s*content-visibility:\s*auto;/);
+    assert.match(extThemeCss, /user-query:not\(:last-of-type\)\s*\{\s*content-visibility:\s*auto;/);
+    assert.match(extThemeCss, /animation:\s*ga-rainbow-flow 8s steps\(32\) infinite;/);
+    assert.doesNotMatch(extThemeCss, /text-rendering:\s*geometricPrecision/);
+    assert.doesNotMatch(extThemeCss, /\.markdown > :has\(code-block\)/);
   });
 });
 

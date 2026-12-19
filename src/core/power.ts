@@ -200,7 +200,10 @@ export function createPowerSaveController(opts?: {
     document.addEventListener('keydown', notifyActivity, { passive: true, capture: true });
 
     if (typeof window.setInterval === 'function') {
-      window.setInterval(sync, 1000);
+      window.setInterval(() => {
+        if (document.hidden && snapshot.paused) return;
+        sync();
+      }, 2000);
     }
 
     sync();
