@@ -5,7 +5,12 @@ import {
   BG_LAYER_ID, DEFAULT_CONFIG, GALLERY_STORAGE_KEY, STYLE_ELEMENT_ID, TOC_CACHE_STORAGE_KEY,
   TOC_FLASH_ATTR, TOC_HOST_ID, UI_HOST_ID, WALLPAPER_STORAGE_KEY, WALLPAPER_STYLE_ID,
 } from '../src/constants';
-import { createWallpaperSpotlightSync, syncBackgroundWallpaperImage } from '../src/core/injector';
+import {
+  createWallpaperSpotlightSync,
+  releaseBackgroundLayer,
+  startBackgroundCrossfade,
+  syncBackgroundWallpaperImage,
+} from '../src/core/injector';
 import { loadConversationTocCache, saveConversationTocCache } from '../src/storage';
 import { createTocController, extractConversationOutline, findChatScrollContainer } from '../src/ui/toc';
 import { setup, TestElement } from './ui-fixture';
@@ -33,6 +38,100 @@ it('caches only sanitized images and initializes a replacement background indepe
     assert.equal(bg.style.getPropertyValue('--ga-wall-image'), 'none');
     assert.equal(writes.mock.callCount(), 2);
   }
+});
+
+it('converts large wallpapers to Blob URLs, defers revocation during crossfade, and cleans up overlays', (t) => {
+  const { body, doc, win, timers } = setup(t);
+  const bg = new TestElement('div');
+  body.append(bg);
+
+  const created: string[] = [];
+  const revoked: string[] = [];
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  t.after(() => {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  });
+  URL.createObjectURL = () => {
+    const id = `blob:https://gemini.google.com/mock-${created.length + 1}`;
+    created.push(id);
+    return id;
+  };
+  URL.revokeObjectURL = (url: string) => {
+    revoked.push(url);
+  };
+
+  let reducedMotion = false;
+  const frames: Array<() => void> = [];
+  Object.assign(win, {
+    getComputedStyle: () => ({
+      backgroundImage: bg.style.getPropertyValue('--ga-wall-image') || 'none',
+      backgroundColor: 'rgb(17, 13, 31)',
+      backgroundPosition: 'center',
+      backgroundSize: 'cover',
+      backgroundRepeat: 'no-repeat',
+    }),
+    matchMedia: () => ({ matches: reducedMotion }),
+    requestAnimationFrame: (cb: () => void) => {
+      frames.push(cb);
+      return frames.length;
+    },
+    cancelAnimationFrame: () => {},
+  });
+
+  const wall1 = 'data:image/webp;base64,' + 'A'.repeat(8192);
+  const wall2 = 'data:image/webp;base64,' + 'B'.repeat(8192);
+
+  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall1);
+  assert.equal(created.length, 1);
+  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), `url("${created[0]}")`);
+
+  // Identical wallpaper does not recreate or leak a Blob URL
+  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall1);
+  assert.equal(created.length, 1);
+  assert.equal(revoked.length, 0);
+
+  // Switching with crossfade keeps outgoing Blob URL alive until transition finishes
+  const triggerFade = startBackgroundCrossfade(bg as unknown as HTMLElement);
+  assert.ok(triggerFade, 'crossfade should create a fade overlay when background is painted');
+  assert.equal(bg.querySelectorAll('.ga-bg-fade-out').length, 1);
+  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall2);
+  assert.equal(created.length, 2);
+  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), `url("${created[1]}")`);
+  assert.equal(revoked.length, 0, 'outgoing blob URL must stay alive during fade');
+
+  triggerFade!();
+  // Double-rAF triggers opacity -> 0
+  frames.shift()!();
+  frames.shift()!();
+  const overlay = bg.querySelector('.ga-bg-fade-out');
+  assert.equal(overlay.style.opacity, '0');
+  assert.ok(timers.has(360));
+
+  // Transition completion removes overlay and revokes outgoing Blob URL
+  overlay.fire('transitionend', { propertyName: 'opacity' });
+  assert.equal(bg.querySelectorAll('.ga-bg-fade-out').length, 0);
+  assert.deepEqual(revoked, [created[0]]);
+  assert.equal(timers.has(360), false);
+
+  // Skips crossfade under reduced motion or hidden tab
+  reducedMotion = true;
+  assert.equal(startBackgroundCrossfade(bg as unknown as HTMLElement), null);
+  reducedMotion = false;
+  doc.hidden = true;
+  assert.equal(startBackgroundCrossfade(bg as unknown as HTMLElement), null);
+  doc.hidden = false;
+
+  // Switching to Aurora revokes the active Blob URL immediately when no crossfade is active
+  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, '');
+  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), 'none');
+  assert.deepEqual(revoked, [created[0], created[1]]);
+
+  // Releasing a background layer revokes any active Blob URL
+  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall1);
+  releaseBackgroundLayer(bg as unknown as HTMLElement);
+  assert.equal(revoked.length, 3);
 });
 
 it('tracks the reading column on resize and skips hidden, centered and inactive measurements', (t) => {
@@ -205,8 +304,9 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   stubGlobal(t, 'setTimeout', () => 0);
   const a = 'data:image/gif;base64,AAAA';
   const b = 'data:image/gif;base64,' + 'B'.repeat(2 ** 21);
+  const bThumb = 'data:image/webp;base64,THUMBB';
   const gallery = {
-    presets: [{ id: 'a', dataUrl: a }, { id: 'b', dataUrl: b }],
+    presets: [{ id: 'a', dataUrl: a }, { id: 'b', dataUrl: b, thumbDataUrl: bThumb }],
     activeId: 'a', themeBindings: { 'cyber-grid': 'b' },
   };
   const gm = new Map<string, unknown>([[WALLPAPER_STORAGE_KEY, a], [GALLERY_STORAGE_KEY, gallery]]);
@@ -254,7 +354,7 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), b);
   assert.equal((gm.get(GALLERY_STORAGE_KEY) as typeof gallery).activeId, 'b');
   assert.equal(imageWrites(), 1);
-  assert.ok(bg.style.getPropertyValue('--ga-wall-image') === 'url("' + b + '")');
+  assert.match(bg.style.getPropertyValue('--ga-wall-image'), /^url\("blob:[^"]+"\)$/);
 
   await t.test('updates only overlay CSS for dim and guard and retains both while disabled', (sub) => {
     const lookups = sub.mock.method(doc, 'getElementById');
@@ -293,6 +393,11 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   openGallery();
   await setImmediate();
   assert.equal(ui.querySelectorAll('.gallery-card').length, 2);
+  const thumbs = ui.querySelectorAll('.gallery-thumb');
+  assert.equal(thumbs[0].getAttribute('src'), a);
+  assert.equal(thumbs[1].getAttribute('src'), bThumb);
+  assert.equal(thumbs[1].getAttribute('loading'), 'lazy');
+  assert.equal(thumbs[1].getAttribute('decoding'), 'async');
 
   await t.test('activates cards with Enter or Space and leaves nested controls alone', async () => {
     for (const [index, key, url] of [[0, 'Enter', a], [1, ' ', b]] as const) {

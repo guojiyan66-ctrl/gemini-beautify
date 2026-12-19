@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.5
+// @version      1.11.6
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.5" : "1.11.5";
+  var APP_VERSION = true ? "1.11.6" : "1.11.6";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -647,13 +647,18 @@
       seenIds.add(rawId);
       const bytes = typeof rec.bytes === "number" && Number.isFinite(rec.bytes) && rec.bytes >= 0 ? Math.round(rec.bytes) : estimateDataUrlBytes(safeUrl);
       const createdAt = typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now();
-      presets.push({
+      const safeThumb = sanitizeWallpaperDataUrl(rec.thumbDataUrl);
+      const preset = {
         id: rawId,
         name: cleanPresetName(rec.name, `壁纸 #${presets.length + 1}`),
         dataUrl: safeUrl,
         bytes,
         createdAt
-      });
+      };
+      if (safeThumb && safeThumb.length < safeUrl.length) {
+        preset.thumbDataUrl = safeThumb;
+      }
+      presets.push(preset);
     }
     const activeId = typeof input.activeId === "string" && presets.some((p) => p.id === input.activeId) ? input.activeId : null;
     const themeBindings = {};
@@ -681,10 +686,16 @@
     if (!safeUrl) {
       return { ok: false, reason: "invalid", library: lib };
     }
+    const rawThumb = sanitizeWallpaperDataUrl(input.thumbDataUrl);
+    const safeThumb = rawThumb && rawThumb.length < safeUrl.length ? rawThumb : void 0;
     const existing = lib.presets.find((p) => p.dataUrl === safeUrl);
     if (existing) {
       const nextName = input.name ? cleanPresetName(input.name, existing.name) : existing.name;
-      const updated = { ...existing, name: nextName };
+      const updated = {
+        ...existing,
+        name: nextName,
+        ...safeThumb ? { thumbDataUrl: safeThumb } : {}
+      };
       const nextPresets = lib.presets.map((p) => p.id === existing.id ? updated : p);
       return {
         ok: true,
@@ -702,6 +713,7 @@
       id,
       name: cleanPresetName(input.name, `壁纸 #${lib.presets.length + 1}`),
       dataUrl: safeUrl,
+      ...safeThumb ? { thumbDataUrl: safeThumb } : {},
       bytes: typeof input.bytes === "number" && Number.isFinite(input.bytes) && input.bytes >= 0 ? Math.round(input.bytes) : estimateDataUrlBytes(safeUrl),
       createdAt: now
     };
@@ -716,6 +728,18 @@
       preset,
       activeUrl: preset.dataUrl
     };
+  }
+  function patchWallpaperThumb(lib, presetId, thumbDataUrl) {
+    const safeThumb = sanitizeWallpaperDataUrl(thumbDataUrl);
+    if (!safeThumb) return { library: lib, changed: false };
+    const target = lib.presets.find((p) => p.id === presetId);
+    if (!target || safeThumb.length >= target.dataUrl.length || target.thumbDataUrl === safeThumb) {
+      return { library: lib, changed: false };
+    }
+    const nextPresets = lib.presets.map(
+      (p) => p.id === presetId ? { ...p, thumbDataUrl: safeThumb } : p
+    );
+    return { library: { ...lib, presets: nextPresets }, changed: true };
   }
   function selectWallpaperPreset(lib, id) {
     if (id === null) {
@@ -1125,20 +1149,175 @@
       document.body.appendChild(bg);
     }
     if (!enabled) {
+      const state = wallpaperStates.get(bg);
+      if (state) cancelFadeOverlay(state);
       bg.style.display = "none";
     } else if (bg.style.display === "none") {
       bg.style.removeProperty("display");
     }
     return bg;
   }
-  var wallpaperImages = /* @__PURE__ */ new WeakMap();
+  var BLOB_URL_MIN_LENGTH = 4096;
+  var CROSSFADE_DURATION_MS = 280;
+  var CROSSFADE_FALLBACK_MS = 360;
+  var wallpaperStates = /* @__PURE__ */ new WeakMap();
+  function getOrCreateLayerState(bg) {
+    let state = wallpaperStates.get(bg);
+    if (!state) {
+      state = {
+        rawUrl: "",
+        objectUrl: null,
+        cssUrl: "",
+        fadeEl: null,
+        fadeTimer: null,
+        fadeRaf: null,
+        pendingRevokeUrl: null
+      };
+      wallpaperStates.set(bg, state);
+    }
+    return state;
+  }
+  function revokeObjectUrlSafe(url) {
+    if (!url) return;
+    try {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+    }
+  }
+  function dataUrlToBlob(dataUrl) {
+    if (typeof Blob === "undefined") return null;
+    const commaIdx = dataUrl.indexOf(",");
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const payload = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = /^data:([^;,]+)/i.exec(header);
+    const mime = mimeMatch?.[1] || "application/octet-stream";
+    try {
+      if (/;base64$/i.test(header) || /;base64;/i.test(header)) {
+        if (typeof atob !== "function") return null;
+        const binary = atob(payload);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new Blob([bytes], { type: mime });
+      }
+      return new Blob([decodeURIComponent(payload)], { type: mime });
+    } catch {
+      return null;
+    }
+  }
+  function createBlobUrlForWallpaper(safeUrl) {
+    if (safeUrl.length < BLOB_URL_MIN_LENGTH || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+      return null;
+    }
+    const blob = dataUrlToBlob(safeUrl);
+    if (!blob) return null;
+    try {
+      const objectUrl = URL.createObjectURL(blob);
+      return typeof objectUrl === "string" && objectUrl ? objectUrl : null;
+    } catch {
+      return null;
+    }
+  }
+  function cancelFadeOverlay(state) {
+    if (state.fadeRaf !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(state.fadeRaf);
+      state.fadeRaf = null;
+    }
+    if (state.fadeTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(state.fadeTimer);
+      state.fadeTimer = null;
+    }
+    if (state.fadeEl) {
+      state.fadeEl.remove?.();
+      state.fadeEl = null;
+    }
+    if (state.pendingRevokeUrl && state.pendingRevokeUrl !== state.objectUrl) {
+      revokeObjectUrlSafe(state.pendingRevokeUrl);
+    }
+    state.pendingRevokeUrl = null;
+  }
+  function prefersReducedMotion() {
+    try {
+      return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  }
+  function startBackgroundCrossfade(bg) {
+    if (!bg || typeof window === "undefined" || typeof document === "undefined" || document.hidden || bg.style?.display === "none" || prefersReducedMotion() || typeof window.getComputedStyle !== "function" || typeof document.createElement !== "function") {
+      return null;
+    }
+    const computed = window.getComputedStyle(bg);
+    const bgImage = computed?.backgroundImage ?? "";
+    const bgColor = computed?.backgroundColor ?? "";
+    const hasVisiblePaint = bgImage && bgImage !== "none" || bgColor && bgColor !== "transparent" && bgColor !== "rgba(0, 0, 0, 0)";
+    if (!hasVisiblePaint) return null;
+    const state = getOrCreateLayerState(bg);
+    cancelFadeOverlay(state);
+    state.pendingRevokeUrl = state.objectUrl;
+    const overlay = document.createElement("div");
+    overlay.className = "ga-bg-fade-out";
+    overlay.setAttribute("aria-hidden", "true");
+    overlay.style.position = "absolute";
+    overlay.style.inset = "0";
+    overlay.style.pointerEvents = "none";
+    overlay.style.zIndex = "1";
+    overlay.style.backgroundImage = bgImage || "none";
+    overlay.style.backgroundColor = bgColor || "transparent";
+    overlay.style.backgroundPosition = computed.backgroundPosition || "center";
+    overlay.style.backgroundSize = computed.backgroundSize || "cover";
+    overlay.style.backgroundRepeat = computed.backgroundRepeat || "no-repeat";
+    overlay.style.opacity = "1";
+    overlay.style.willChange = "opacity";
+    overlay.style.transition = `opacity ${CROSSFADE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+    bg.appendChild(overlay);
+    state.fadeEl = overlay;
+    const cleanup = () => {
+      if (state.fadeEl !== overlay) return;
+      cancelFadeOverlay(state);
+    };
+    overlay.addEventListener?.("transitionend", (ev) => {
+      const prop = ev.propertyName;
+      if (!prop || prop === "opacity") cleanup();
+    });
+    return () => {
+      if (state.fadeEl !== overlay) return;
+      const triggerFade = () => {
+        if (state.fadeEl !== overlay) return;
+        state.fadeRaf = null;
+        overlay.style.opacity = "0";
+        state.fadeTimer = window.setTimeout(cleanup, CROSSFADE_FALLBACK_MS);
+      };
+      if (typeof window.requestAnimationFrame === "function") {
+        state.fadeRaf = window.requestAnimationFrame(() => {
+          if (state.fadeEl !== overlay) return;
+          state.fadeRaf = window.requestAnimationFrame(triggerFade);
+        });
+      } else {
+        triggerFade();
+      }
+    };
+  }
   function syncBackgroundWallpaperImage(bg, url) {
-    const previous = wallpaperImages.get(bg);
-    if (previous === url) return;
+    const existing = wallpaperStates.get(bg);
+    if (existing && existing.rawUrl === url) return;
     const safeUrl = sanitizeWallpaperDataUrl(url);
-    if (previous === safeUrl) return;
-    bg.style?.setProperty?.("--ga-wall-image", safeUrl ? `url("${safeUrl}")` : "none");
-    wallpaperImages.set(bg, safeUrl);
+    if (existing && existing.rawUrl === safeUrl) return;
+    const state = existing ?? getOrCreateLayerState(bg);
+    const prevObjectUrl = state.objectUrl;
+    const nextObjectUrl = safeUrl ? createBlobUrlForWallpaper(safeUrl) : null;
+    const nextCssUrl = nextObjectUrl ?? safeUrl;
+    bg.style?.setProperty?.("--ga-wall-image", nextCssUrl ? `url("${nextCssUrl}")` : "none");
+    state.rawUrl = safeUrl;
+    state.objectUrl = nextObjectUrl;
+    state.cssUrl = nextCssUrl;
+    if (prevObjectUrl && prevObjectUrl !== state.pendingRevokeUrl) {
+      revokeObjectUrlSafe(prevObjectUrl);
+    }
   }
   function createWallpaperSpotlightSync() {
     let background = null;
@@ -2064,7 +2243,7 @@
       dirtyMaxX = -Infinity;
       dirtyMaxY = -Infinity;
     };
-    const prefersReducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const prefersReducedMotion2 = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const streamEnabled = () => options.isEnabled() && (options.isStreamingGlowEnabled?.() ?? true);
     const resizeCanvas = () => {
       if (!canvas) return;
@@ -2328,7 +2507,7 @@
     };
     const tick = (now = performance.now()) => {
       rafId = 0;
-      if (options.shouldPause?.() || prefersReducedMotion()) {
+      if (options.shouldPause?.() || prefersReducedMotion2()) {
         clearFxAndStop();
         return;
       }
@@ -5130,6 +5309,8 @@ ${CINEMA_EXTRA_RULES}`;
 
   // src/ui/wallpaper.ts
   var MAX_EDGE_PX = 2560;
+  var THUMB_MAX_EDGE_PX = 320;
+  var THUMB_MIN_SOURCE_BYTES = 24 * 1024;
   var DIRECT_THRESHOLD_BYTES = 1.2 * 1024 * 1024;
   var VECTOR_MAX_BYTES = 4 * 1024 * 1024;
   function formatBytes(bytes) {
@@ -5152,20 +5333,55 @@ ${CINEMA_EXTRA_RULES}`;
       reader.readAsDataURL(file);
     });
   }
-  function loadImage(file) {
+  function loadImageFromUrl(src) {
     return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
       const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        resolve(img);
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        reject(new Error("图片解码失败，请更换文件"));
-      };
-      img.src = url;
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("图片解码失败，请更换文件"));
+      img.src = src;
     });
+  }
+  function loadImage(file) {
+    const url = URL.createObjectURL(file);
+    return loadImageFromUrl(url).finally(() => URL.revokeObjectURL(url));
+  }
+  function createThumbnailFromImage(img, sourceDataUrl) {
+    if (typeof document === "undefined") return void 0;
+    const { naturalWidth, naturalHeight } = img;
+    const maxDim = Math.max(naturalWidth, naturalHeight);
+    if (maxDim <= 0) return void 0;
+    if (maxDim <= THUMB_MAX_EDGE_PX && estimateDataUrlBytes(sourceDataUrl) < THUMB_MIN_SOURCE_BYTES) {
+      return void 0;
+    }
+    const scale = maxDim > THUMB_MAX_EDGE_PX ? THUMB_MAX_EDGE_PX / maxDim : 1;
+    const targetW = Math.max(1, Math.round(naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return void 0;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "medium";
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    let thumb = canvas.toDataURL("image/webp", 0.72);
+    if (!thumb.startsWith("data:image/webp")) {
+      thumb = canvas.toDataURL("image/jpeg", 0.74);
+    }
+    return thumb && thumb.length < sourceDataUrl.length ? thumb : void 0;
+  }
+  async function createThumbnailFromDataUrl(dataUrl) {
+    if (typeof Image === "undefined" || typeof document === "undefined") return void 0;
+    if (!dataUrl || dataUrl.startsWith("data:image/svg+xml") || dataUrl.startsWith("data:image/gif")) {
+      return void 0;
+    }
+    if (estimateDataUrlBytes(dataUrl) < THUMB_MIN_SOURCE_BYTES) return void 0;
+    try {
+      const img = await loadImageFromUrl(dataUrl);
+      return createThumbnailFromImage(img, dataUrl);
+    } catch {
+      return void 0;
+    }
   }
   async function processWallpaperFile(file) {
     if (!file.type.startsWith("image/")) {
@@ -5191,6 +5407,7 @@ ${CINEMA_EXTRA_RULES}`;
       const dataUrl2 = await readAsDataUrl(file);
       return {
         dataUrl: dataUrl2,
+        thumbDataUrl: createThumbnailFromImage(img, dataUrl2),
         originalBytes: file.size,
         finalBytes: estimateDataUrlBytes(dataUrl2),
         compressed: false
@@ -5216,6 +5433,7 @@ ${CINEMA_EXTRA_RULES}`;
     const finalBytes = estimateDataUrlBytes(dataUrl);
     return {
       dataUrl,
+      thumbDataUrl: createThumbnailFromImage(img, dataUrl),
       originalBytes: file.size,
       finalBytes,
       compressed: true
@@ -5869,6 +6087,7 @@ ${CINEMA_EXTRA_RULES}`;
             ]
           );
           bindSelect.value = boundTheme ?? "";
+          const thumbUrl = sanitizeWallpaperDataUrl(preset.thumbDataUrl) || safeUrl;
           const card = el(
             "div",
             {
@@ -5899,7 +6118,13 @@ ${CINEMA_EXTRA_RULES}`;
               }
             },
             [
-              el("img", { class: "gallery-thumb", src: safeUrl, alt: preset.name }),
+              el("img", {
+                class: "gallery-thumb",
+                src: thumbUrl,
+                alt: preset.name,
+                loading: "lazy",
+                decoding: "async"
+              }),
               isActive ? el("span", { class: "gallery-badge" }, ["使用中"]) : null,
               delBtn,
               el("div", { class: "gallery-meta" }, [
@@ -5912,12 +6137,33 @@ ${CINEMA_EXTRA_RULES}`;
           galleryGrid.appendChild(card);
         }
       };
+      const thumbBackfillAttempted = /* @__PURE__ */ new Set();
+      let thumbBackfillRunning = false;
+      const backfillMissingThumbs = async () => {
+        if (thumbBackfillRunning || !deps.backfillWallpaperThumb) return;
+        thumbBackfillRunning = true;
+        try {
+          const snapshot = deps.getWallpaperLibrary().presets.filter(
+            (p) => !p.thumbDataUrl && !thumbBackfillAttempted.has(p.id)
+          );
+          for (const preset of snapshot) {
+            thumbBackfillAttempted.add(preset.id);
+            const thumb = await createThumbnailFromDataUrl(preset.dataUrl);
+            if (thumb) {
+              await deps.backfillWallpaperThumb(preset.id, thumb);
+            }
+          }
+        } finally {
+          thumbBackfillRunning = false;
+        }
+      };
       refreshGalleryRef = refreshGallery;
       refreshGallery();
       bindSubwindow(galleryWin, presetWallBtn, closeGalleryBtn, () => {
         clearPendingDelete();
         renderGallery(deps.getWallpaperLibrary());
         setGalleryStatus(getActiveWallpaperLabel(), "neutral");
+        void backfillMissingThumbs();
       });
       auroraBgBtn.addEventListener("click", () => {
         void runGalleryMutation(async () => {
@@ -5941,6 +6187,7 @@ ${CINEMA_EXTRA_RULES}`;
             const saveRes = await deps.addWallpaperToLibrary({
               name: file.name,
               dataUrl: processed.dataUrl,
+              thumbDataUrl: processed.thumbDataUrl,
               bytes: processed.finalBytes
             });
             if (!saveRes.ok) {
@@ -7739,9 +7986,14 @@ ${CINEMA_EXTRA_RULES}`;
       const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
       syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
     };
-    const applyWallpaperLayer = () => {
-      syncBackground();
+    const applyWallpaperLayer = (opts) => {
+      const bg = ensureBackgroundLayer(config.enabled);
+      const finishFade = opts?.crossfade && config.enabled ? startBackgroundCrossfade(bg) : null;
+      if (bg) syncBackgroundWallpaperImage(bg, wallpaperDataUrl);
+      const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
+      syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
       injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl, { externalImageVar: true }));
+      finishFade?.();
     };
     const applyStyleOnly = () => {
       injectStyle(buildThemeCss(config, "", { externalWallpaperLayer: true }));
@@ -7759,7 +8011,7 @@ ${CINEMA_EXTRA_RULES}`;
         applyStyleOnly();
       }
       if (opts?.wallpaperDirty !== false) {
-        applyWallpaperLayer();
+        applyWallpaperLayer({ crossfade: opts?.wallpaperCrossfade });
       }
       if (opts?.domDirty !== false) {
         applyDomState();
@@ -7794,9 +8046,10 @@ ${CINEMA_EXTRA_RULES}`;
       }
     };
     const persistLibraryChange = async (nextLib, nextUrl) => {
+      const imageChanged = nextUrl !== wallpaperDataUrl;
       galleryState = nextLib;
       wallpaperDataUrl = nextUrl;
-      applyWallpaperLayer();
+      applyWallpaperLayer({ crossfade: imageChanged });
       const [, libRes] = await Promise.all([
         saveWallpaper(nextUrl),
         saveWallpaperLibrary(nextLib)
@@ -7807,16 +8060,19 @@ ${CINEMA_EXTRA_RULES}`;
       const prev = config;
       config = sanitizeConfig({ ...config, ...patch });
       const themeChanged = config.theme !== prev.theme;
+      let wallpaperUrlChanged = false;
       if (themeChanged && libraryHydrated) {
         const synced = syncLibraryForTheme(galleryState, config.theme);
         if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
+          wallpaperUrlChanged = synced.activeUrl !== wallpaperDataUrl;
           galleryState = synced.library;
           wallpaperDataUrl = synced.activeUrl;
           void saveWallpaper(synced.activeUrl);
           void saveWallpaperLibrary(synced.library);
         }
       }
-      const wallpaperDirty = config.enabled !== prev.enabled || themeChanged || config.wallpaperDim !== prev.wallpaperDim || config.wallpaperReadingGuard !== prev.wallpaperReadingGuard;
+      const wallpaperDirty = config.enabled !== prev.enabled || themeChanged || wallpaperUrlChanged || config.wallpaperDim !== prev.wallpaperDim || config.wallpaperReadingGuard !== prev.wallpaperReadingGuard;
+      const wallpaperCrossfade = prev.enabled && config.enabled && (themeChanged || wallpaperUrlChanged);
       const styleDirty = Object.keys(patch).some(
         (key) => key !== "wallpaperDim" && key !== "wallpaperReadingGuard" && key !== "autoSwitch" && config[key] !== prev[key]
       );
@@ -7831,7 +8087,7 @@ ${CINEMA_EXTRA_RULES}`;
       if (config.enabled !== prev.enabled || config.streamingGlow !== prev.streamingGlow || config.rainbowText !== prev.rainbowText) {
         syncStreamingObserver?.();
       }
-      applyTheme({ wallpaperDirty, styleDirty, domDirty });
+      applyTheme({ wallpaperDirty, wallpaperCrossfade, styleDirty, domDirty });
       if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
         syncBackground();
       }
@@ -7886,6 +8142,13 @@ ${CINEMA_EXTRA_RULES}`;
         }
         const res = await persistLibraryChange(added.library, added.activeUrl);
         return { ok: res.ok, via: res.via };
+      },
+      backfillWallpaperThumb: async (presetId, thumbDataUrl) => {
+        await libraryReady;
+        const patched = patchWallpaperThumb(galleryState, presetId, thumbDataUrl);
+        if (!patched.changed) return;
+        galleryState = patched.library;
+        await saveWallpaperLibrary(patched.library);
       },
       selectWallpaperFromLibrary: async (id) => {
         await libraryReady;

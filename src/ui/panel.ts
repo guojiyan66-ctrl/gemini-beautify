@@ -21,7 +21,7 @@ import type {
 } from '../types';
 import { el } from './dom';
 import { buildPanelCss } from './panel-styles';
-import { formatBytes, processWallpaperFile } from './wallpaper';
+import { createThumbnailFromDataUrl, formatBytes, processWallpaperFile } from './wallpaper';
 
 export interface PanelController {
   mount(): void;
@@ -39,8 +39,10 @@ export interface PanelDependencies {
   addWallpaperToLibrary(input: {
     name: string;
     dataUrl: string;
+    thumbDataUrl?: string;
     bytes: number;
   }): Promise<{ ok: boolean; reason?: 'invalid' | 'full'; via?: string }>;
+  backfillWallpaperThumb?(presetId: string, thumbDataUrl: string): Promise<void>;
   selectWallpaperFromLibrary(id: string | null): Promise<{ ok: boolean; via: string }>;
   bindWallpaperTheme(
     presetId: string,
@@ -789,6 +791,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
         ) as HTMLSelectElement;
         bindSelect.value = boundTheme ?? '';
 
+        const thumbUrl = sanitizeWallpaperDataUrl(preset.thumbDataUrl) || safeUrl;
         const card = el(
           'div',
           {
@@ -819,7 +822,13 @@ export function createPanelController(deps: PanelDependencies): PanelController 
             },
           },
           [
-            el('img', { class: 'gallery-thumb', src: safeUrl, alt: preset.name }),
+            el('img', {
+              class: 'gallery-thumb',
+              src: thumbUrl,
+              alt: preset.name,
+              loading: 'lazy',
+              decoding: 'async',
+            }),
             isActive ? el('span', { class: 'gallery-badge' }, ['使用中']) : null,
             delBtn,
             el('div', { class: 'gallery-meta' }, [
@@ -833,6 +842,27 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       }
     };
 
+    const thumbBackfillAttempted = new Set<string>();
+    let thumbBackfillRunning = false;
+    const backfillMissingThumbs = async (): Promise<void> => {
+      if (thumbBackfillRunning || !deps.backfillWallpaperThumb) return;
+      thumbBackfillRunning = true;
+      try {
+        const snapshot = deps.getWallpaperLibrary().presets.filter(
+          (p) => !p.thumbDataUrl && !thumbBackfillAttempted.has(p.id)
+        );
+        for (const preset of snapshot) {
+          thumbBackfillAttempted.add(preset.id);
+          const thumb = await createThumbnailFromDataUrl(preset.dataUrl);
+          if (thumb) {
+            await deps.backfillWallpaperThumb(preset.id, thumb);
+          }
+        }
+      } finally {
+        thumbBackfillRunning = false;
+      }
+    };
+
     refreshGalleryRef = refreshGallery;
     refreshGallery();
 
@@ -841,6 +871,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
       clearPendingDelete();
       renderGallery(deps.getWallpaperLibrary());
       setGalleryStatus(getActiveWallpaperLabel(), 'neutral');
+      void backfillMissingThumbs();
     });
 
     auroraBgBtn.addEventListener('click', () => {
@@ -871,6 +902,7 @@ export function createPanelController(deps: PanelDependencies): PanelController 
           const saveRes = await deps.addWallpaperToLibrary({
             name: file.name,
             dataUrl: processed.dataUrl,
+            thumbDataUrl: processed.thumbDataUrl,
             bytes: processed.finalBytes,
           });
           if (!saveRes.ok) {

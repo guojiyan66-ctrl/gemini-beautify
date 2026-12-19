@@ -8,6 +8,7 @@ export class TestElement {
   private properties = new Map<string, string>();
   style = {
     display: '',
+    opacity: '',
     setProperty: (name: string, value: string) => { this.properties.set(name, value); },
     getPropertyValue: (name: string) => this.properties.get(name) ?? '',
     removeProperty: (name: string) => {
@@ -55,6 +56,12 @@ export class TestElement {
   attachShadow() { return this.shadowRoot = new TestElement('shadow'); }
   appendChild(el: TestElement) { this.children.push(el); el.parentElement = this; }
   append(...els: TestElement[]) { els.forEach(el => this.appendChild(el)); }
+  remove() {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx !== -1) this.parentElement.children.splice(idx, 1);
+    this.parentElement = undefined;
+  }
   matches(selector: string): boolean {
     return selector.split(',').some(part => {
       const key = part.trim();

@@ -1,6 +1,9 @@
 export {
   createWallpaperSpotlightSync,
+  dataUrlToBlob,
   ensureBackgroundLayer,
+  releaseBackgroundLayer,
+  startBackgroundCrossfade,
   syncBackgroundWallpaperImage,
   injectStyle,
   injectWallpaperStyle,

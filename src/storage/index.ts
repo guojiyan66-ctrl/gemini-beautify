@@ -10,6 +10,7 @@ export {
   sanitizeWallpaperLibrary,
   getActiveWallpaperUrl,
   upsertWallpaperPreset,
+  patchWallpaperThumb,
   selectWallpaperPreset,
   removeWallpaperPreset,
   bindWallpaperToTheme,

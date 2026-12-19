@@ -9,6 +9,7 @@ import {
   getActiveWallpaperUrl,
   getNextAutoSwitchTheme,
   loadConfigAndMigrateWallpaper,
+  patchWallpaperThumb,
   removeWallpaperPreset,
   sanitizeAutoSwitchConfig,
   sanitizeConfig,
@@ -344,6 +345,44 @@ describe('wallpaper library management', () => {
     });
     assert.equal(overflow.ok, false);
     if (!overflow.ok) assert.equal(overflow.reason, 'full');
+  });
+
+  it('stores, sanitizes, and backfills lightweight gallery thumbnails without overriding full dataUrl', () => {
+    const fullUrl = 'data:image/webp;base64,' + 'A'.repeat(400);
+    const smallThumb = 'data:image/webp;base64,BBBB';
+    const oversizedThumb = 'data:image/webp;base64,' + 'C'.repeat(500);
+
+    const added = upsertWallpaperPreset(sanitizeWallpaperLibrary(null), {
+      name: 'eva.png',
+      dataUrl: fullUrl,
+      thumbDataUrl: smallThumb,
+    });
+    assert.equal(added.ok, true);
+    if (!added.ok) return;
+    assert.equal(added.preset.thumbDataUrl, smallThumb);
+
+    // Sanitizing rejects oversized or unsafe thumbnails
+    const sanitized = sanitizeWallpaperLibrary({
+      presets: [
+        { id: 'p1', dataUrl: fullUrl, thumbDataUrl: oversizedThumb },
+        { id: 'p2', dataUrl: fullUrl, thumbDataUrl: 'javascript:alert(1)' },
+        { id: 'p3', dataUrl: fullUrl, thumbDataUrl: smallThumb },
+      ],
+      activeId: 'p1',
+      auroraMode: true,
+    });
+    assert.equal(sanitized.presets[0].thumbDataUrl, undefined);
+    assert.equal(sanitized.presets[1].thumbDataUrl, undefined);
+    assert.equal(sanitized.presets[2].thumbDataUrl, smallThumb);
+
+    // Backfilling a legacy preset preserves activeId & auroraMode and ignores oversized/duplicate thumbs
+    const patched = patchWallpaperThumb(sanitized, 'p1', smallThumb);
+    assert.equal(patched.changed, true);
+    assert.equal(patched.library.presets[0].thumbDataUrl, smallThumb);
+    assert.equal(patched.library.activeId, 'p1');
+    assert.equal(patched.library.auroraMode, true);
+    assert.equal(patchWallpaperThumb(patched.library, 'p1', smallThumb).changed, false);
+    assert.equal(patchWallpaperThumb(patched.library, 'p1', oversizedThumb).changed, false);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   observeDomCleanup,
   observeDomIntegrity,
   observeStreamingState,
+  startBackgroundCrossfade,
   startTypingFxEngine,
   syncActiveConversationTag,
   syncBackgroundWallpaperImage,
@@ -20,6 +21,7 @@ import {
   loadConfigAndMigrateWallpaper,
   loadWallpaperAsync,
   loadWallpaperLibrary,
+  patchWallpaperThumb,
   removeWallpaperPreset,
   sanitizeConfig,
   saveConfig,
@@ -65,9 +67,14 @@ function bootstrap(): void {
     syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
   };
 
-  const applyWallpaperLayer = (): void => {
-    syncBackground();
+  const applyWallpaperLayer = (opts?: { crossfade?: boolean }): void => {
+    const bg = ensureBackgroundLayer(config.enabled);
+    const finishFade = opts?.crossfade && config.enabled ? startBackgroundCrossfade(bg) : null;
+    if (bg) syncBackgroundWallpaperImage(bg, wallpaperDataUrl);
+    const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
+    syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
     injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl, { externalImageVar: true }));
+    finishFade?.();
   };
 
   const applyStyleOnly = (): void => {
@@ -85,6 +92,7 @@ function bootstrap(): void {
 
   const applyTheme = (opts?: {
     wallpaperDirty?: boolean;
+    wallpaperCrossfade?: boolean;
     styleDirty?: boolean;
     domDirty?: boolean;
   }): void => {
@@ -92,7 +100,7 @@ function bootstrap(): void {
       applyStyleOnly();
     }
     if (opts?.wallpaperDirty !== false) {
-      applyWallpaperLayer();
+      applyWallpaperLayer({ crossfade: opts?.wallpaperCrossfade });
     }
     if (opts?.domDirty !== false) {
       applyDomState();
@@ -137,9 +145,10 @@ function bootstrap(): void {
     nextLib: WallpaperLibraryState,
     nextUrl: string
   ): Promise<{ ok: boolean; via: string }> => {
+    const imageChanged = nextUrl !== wallpaperDataUrl;
     galleryState = nextLib;
     wallpaperDataUrl = nextUrl;
-    applyWallpaperLayer();
+    applyWallpaperLayer({ crossfade: imageChanged });
     const [, libRes] = await Promise.all([
       saveWallpaper(nextUrl),
       saveWallpaperLibrary(nextLib),
@@ -156,9 +165,11 @@ function bootstrap(): void {
     config = sanitizeConfig({ ...config, ...patch });
 
     const themeChanged = config.theme !== prev.theme;
+    let wallpaperUrlChanged = false;
     if (themeChanged && libraryHydrated) {
       const synced = syncLibraryForTheme(galleryState, config.theme);
       if (synced.changed || synced.activeUrl !== wallpaperDataUrl) {
+        wallpaperUrlChanged = synced.activeUrl !== wallpaperDataUrl;
         galleryState = synced.library;
         wallpaperDataUrl = synced.activeUrl;
         void saveWallpaper(synced.activeUrl);
@@ -169,8 +180,11 @@ function bootstrap(): void {
     const wallpaperDirty =
       config.enabled !== prev.enabled ||
       themeChanged ||
+      wallpaperUrlChanged ||
       config.wallpaperDim !== prev.wallpaperDim ||
       config.wallpaperReadingGuard !== prev.wallpaperReadingGuard;
+    const wallpaperCrossfade =
+      prev.enabled && config.enabled && (themeChanged || wallpaperUrlChanged);
 
     const styleDirty = (Object.keys(patch) as Array<keyof BeautifyConfig>).some(
       (key) =>
@@ -214,7 +228,7 @@ function bootstrap(): void {
       syncStreamingObserver?.();
     }
 
-    applyTheme({ wallpaperDirty, styleDirty, domDirty });
+    applyTheme({ wallpaperDirty, wallpaperCrossfade, styleDirty, domDirty });
     if (!wallpaperDirty && (config.zenPreset !== prev.zenPreset || config.chatWidth !== prev.chatWidth)) {
       syncBackground();
     }
@@ -281,6 +295,13 @@ function bootstrap(): void {
       }
       const res = await persistLibraryChange(added.library, added.activeUrl);
       return { ok: res.ok, via: res.via };
+    },
+    backfillWallpaperThumb: async (presetId, thumbDataUrl) => {
+      await libraryReady;
+      const patched = patchWallpaperThumb(galleryState, presetId, thumbDataUrl);
+      if (!patched.changed) return;
+      galleryState = patched.library;
+      await saveWallpaperLibrary(patched.library);
     },
     selectWallpaperFromLibrary: async (id) => {
       await libraryReady;

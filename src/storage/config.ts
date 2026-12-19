@@ -419,13 +419,18 @@ export function sanitizeWallpaperLibrary(raw: unknown): WallpaperLibraryState {
         ? rec.createdAt
         : Date.now();
 
-    presets.push({
+    const safeThumb = sanitizeWallpaperDataUrl(rec.thumbDataUrl);
+    const preset: WallpaperPreset = {
       id: rawId,
       name: cleanPresetName(rec.name, `壁纸 #${presets.length + 1}`),
       dataUrl: safeUrl,
       bytes,
       createdAt,
-    });
+    };
+    if (safeThumb && safeThumb.length < safeUrl.length) {
+      preset.thumbDataUrl = safeThumb;
+    }
+    presets.push(preset);
   }
 
   const activeId =
@@ -462,7 +467,7 @@ export function getActiveWallpaperUrl(lib: WallpaperLibraryState): string {
 
 export function upsertWallpaperPreset(
   lib: WallpaperLibraryState,
-  input: { name?: string; dataUrl: string; bytes?: number }
+  input: { name?: string; dataUrl: string; thumbDataUrl?: string; bytes?: number }
 ):
   | { ok: true; library: WallpaperLibraryState; preset: WallpaperPreset; activeUrl: string }
   | { ok: false; reason: 'invalid' | 'full'; library: WallpaperLibraryState } {
@@ -470,11 +475,17 @@ export function upsertWallpaperPreset(
   if (!safeUrl) {
     return { ok: false, reason: 'invalid', library: lib };
   }
+  const rawThumb = sanitizeWallpaperDataUrl(input.thumbDataUrl);
+  const safeThumb = rawThumb && rawThumb.length < safeUrl.length ? rawThumb : undefined;
 
   const existing = lib.presets.find((p) => p.dataUrl === safeUrl);
   if (existing) {
     const nextName = input.name ? cleanPresetName(input.name, existing.name) : existing.name;
-    const updated: WallpaperPreset = { ...existing, name: nextName };
+    const updated: WallpaperPreset = {
+      ...existing,
+      name: nextName,
+      ...(safeThumb ? { thumbDataUrl: safeThumb } : {}),
+    };
     const nextPresets = lib.presets.map((p) => (p.id === existing.id ? updated : p));
     return {
       ok: true,
@@ -494,6 +505,7 @@ export function upsertWallpaperPreset(
     id,
     name: cleanPresetName(input.name, `壁纸 #${lib.presets.length + 1}`),
     dataUrl: safeUrl,
+    ...(safeThumb ? { thumbDataUrl: safeThumb } : {}),
     bytes:
       typeof input.bytes === 'number' && Number.isFinite(input.bytes) && input.bytes >= 0
         ? Math.round(input.bytes)
@@ -512,6 +524,23 @@ export function upsertWallpaperPreset(
     preset,
     activeUrl: preset.dataUrl,
   };
+}
+
+export function patchWallpaperThumb(
+  lib: WallpaperLibraryState,
+  presetId: string,
+  thumbDataUrl: string
+): { library: WallpaperLibraryState; changed: boolean } {
+  const safeThumb = sanitizeWallpaperDataUrl(thumbDataUrl);
+  if (!safeThumb) return { library: lib, changed: false };
+  const target = lib.presets.find((p) => p.id === presetId);
+  if (!target || safeThumb.length >= target.dataUrl.length || target.thumbDataUrl === safeThumb) {
+    return { library: lib, changed: false };
+  }
+  const nextPresets = lib.presets.map((p) =>
+    p.id === presetId ? { ...p, thumbDataUrl: safeThumb } : p
+  );
+  return { library: { ...lib, presets: nextPresets }, changed: true };
 }
 
 export function selectWallpaperPreset(

@@ -86,6 +86,7 @@ export interface WallpaperPreset {
   id: string;
   name: string;
   dataUrl: string;
+  thumbDataUrl?: string;
   bytes: number;
   createdAt: number;
 }
