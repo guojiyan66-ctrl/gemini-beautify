@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Aurora Beautify - 界面美化套件
 // @namespace    https://gemini.google.com/
-// @version      1.11.6
+// @version      1.11.7
 // @description  为 Gemini 网页版与 Edge PWA 提供多套高颜值主题、毛玻璃质感、宽屏布局调节、卡片透明度与自定义壁纸面板。
 // @author       Antigravity
 // @homepageURL  https://github.com/guojiyan66-ctrl/gemini-beautify
@@ -20,7 +20,7 @@
 "use strict";
 (() => {
   // src/constants.ts
-  var APP_VERSION = true ? "1.11.6" : "1.11.6";
+  var APP_VERSION = true ? "1.11.7" : "1.11.7";
   var DEFAULT_SWITCH_ORDER = [
     "woodfish",
     "emerald-abyss",
@@ -1157,72 +1157,26 @@
     }
     return bg;
   }
-  var BLOB_URL_MIN_LENGTH = 4096;
   var CROSSFADE_DURATION_MS = 280;
   var CROSSFADE_FALLBACK_MS = 360;
+  var PREDECODE_TIMEOUT_MS = 120;
   var wallpaperStates = /* @__PURE__ */ new WeakMap();
   function getOrCreateLayerState(bg) {
     let state = wallpaperStates.get(bg);
     if (!state) {
       state = {
         rawUrl: "",
-        objectUrl: null,
-        cssUrl: "",
         fadeEl: null,
         fadeTimer: null,
         fadeRaf: null,
-        pendingRevokeUrl: null
+        fadeGen: 0
       };
       wallpaperStates.set(bg, state);
     }
     return state;
   }
-  function revokeObjectUrlSafe(url) {
-    if (!url) return;
-    try {
-      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-        URL.revokeObjectURL(url);
-      }
-    } catch {
-    }
-  }
-  function dataUrlToBlob(dataUrl) {
-    if (typeof Blob === "undefined") return null;
-    const commaIdx = dataUrl.indexOf(",");
-    if (commaIdx === -1) return null;
-    const header = dataUrl.slice(0, commaIdx);
-    const payload = dataUrl.slice(commaIdx + 1);
-    const mimeMatch = /^data:([^;,]+)/i.exec(header);
-    const mime = mimeMatch?.[1] || "application/octet-stream";
-    try {
-      if (/;base64$/i.test(header) || /;base64;/i.test(header)) {
-        if (typeof atob !== "function") return null;
-        const binary = atob(payload);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        return new Blob([bytes], { type: mime });
-      }
-      return new Blob([decodeURIComponent(payload)], { type: mime });
-    } catch {
-      return null;
-    }
-  }
-  function createBlobUrlForWallpaper(safeUrl) {
-    if (safeUrl.length < BLOB_URL_MIN_LENGTH || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
-      return null;
-    }
-    const blob = dataUrlToBlob(safeUrl);
-    if (!blob) return null;
-    try {
-      const objectUrl = URL.createObjectURL(blob);
-      return typeof objectUrl === "string" && objectUrl ? objectUrl : null;
-    } catch {
-      return null;
-    }
-  }
   function cancelFadeOverlay(state) {
+    state.fadeGen += 1;
     if (state.fadeRaf !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
       window.cancelAnimationFrame(state.fadeRaf);
       state.fadeRaf = null;
@@ -1235,16 +1189,43 @@
       state.fadeEl.remove?.();
       state.fadeEl = null;
     }
-    if (state.pendingRevokeUrl && state.pendingRevokeUrl !== state.objectUrl) {
-      revokeObjectUrlSafe(state.pendingRevokeUrl);
-    }
-    state.pendingRevokeUrl = null;
   }
   function prefersReducedMotion() {
     try {
       return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     } catch {
       return false;
+    }
+  }
+  function waitForImageReady(url, onReady) {
+    if (!url || typeof Image === "undefined" || typeof window === "undefined") {
+      onReady();
+      return;
+    }
+    let settled = false;
+    let timeoutId = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      onReady();
+    };
+    timeoutId = window.setTimeout(finish, PREDECODE_TIMEOUT_MS);
+    try {
+      const img = new Image();
+      img.onload = finish;
+      img.onerror = finish;
+      img.src = url;
+      if (typeof img.decode === "function") {
+        void img.decode().then(finish, finish);
+      } else if (img.complete) {
+        finish();
+      }
+    } catch {
+      finish();
     }
   }
   function startBackgroundCrossfade(bg) {
@@ -1258,7 +1239,7 @@
     if (!hasVisiblePaint) return null;
     const state = getOrCreateLayerState(bg);
     cancelFadeOverlay(state);
-    state.pendingRevokeUrl = state.objectUrl;
+    const gen = state.fadeGen;
     const overlay = document.createElement("div");
     overlay.className = "ga-bg-fade-out";
     overlay.setAttribute("aria-hidden", "true");
@@ -1272,33 +1253,41 @@
     overlay.style.backgroundSize = computed.backgroundSize || "cover";
     overlay.style.backgroundRepeat = computed.backgroundRepeat || "no-repeat";
     overlay.style.opacity = "1";
-    overlay.style.willChange = "opacity";
     overlay.style.transition = `opacity ${CROSSFADE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
     bg.appendChild(overlay);
     state.fadeEl = overlay;
     const cleanup = () => {
-      if (state.fadeEl !== overlay) return;
+      if (state.fadeEl !== overlay || state.fadeGen !== gen) return;
       cancelFadeOverlay(state);
     };
     overlay.addEventListener?.("transitionend", (ev) => {
       const prop = ev.propertyName;
       if (!prop || prop === "opacity") cleanup();
     });
-    return () => {
-      if (state.fadeEl !== overlay) return;
-      const triggerFade = () => {
-        if (state.fadeEl !== overlay) return;
-        state.fadeRaf = null;
-        overlay.style.opacity = "0";
-        state.fadeTimer = window.setTimeout(cleanup, CROSSFADE_FALLBACK_MS);
+    return (nextWallpaperUrl) => {
+      if (state.fadeEl !== overlay || state.fadeGen !== gen) return;
+      const startFadeOut = () => {
+        if (state.fadeEl !== overlay || state.fadeGen !== gen) return;
+        const triggerFade = () => {
+          if (state.fadeEl !== overlay || state.fadeGen !== gen) return;
+          state.fadeRaf = null;
+          overlay.style.opacity = "0";
+          state.fadeTimer = window.setTimeout(cleanup, CROSSFADE_FALLBACK_MS);
+        };
+        if (typeof window.requestAnimationFrame === "function") {
+          state.fadeRaf = window.requestAnimationFrame(() => {
+            if (state.fadeEl !== overlay || state.fadeGen !== gen) return;
+            state.fadeRaf = window.requestAnimationFrame(triggerFade);
+          });
+        } else {
+          triggerFade();
+        }
       };
-      if (typeof window.requestAnimationFrame === "function") {
-        state.fadeRaf = window.requestAnimationFrame(() => {
-          if (state.fadeEl !== overlay) return;
-          state.fadeRaf = window.requestAnimationFrame(triggerFade);
-        });
+      const safeNext = sanitizeWallpaperDataUrl(nextWallpaperUrl);
+      if (safeNext) {
+        waitForImageReady(safeNext, startFadeOut);
       } else {
-        triggerFade();
+        startFadeOut();
       }
     };
   }
@@ -1308,16 +1297,8 @@
     const safeUrl = sanitizeWallpaperDataUrl(url);
     if (existing && existing.rawUrl === safeUrl) return;
     const state = existing ?? getOrCreateLayerState(bg);
-    const prevObjectUrl = state.objectUrl;
-    const nextObjectUrl = safeUrl ? createBlobUrlForWallpaper(safeUrl) : null;
-    const nextCssUrl = nextObjectUrl ?? safeUrl;
-    bg.style?.setProperty?.("--ga-wall-image", nextCssUrl ? `url("${nextCssUrl}")` : "none");
+    bg.style?.setProperty?.("--ga-wall-image", safeUrl ? `url("${safeUrl}")` : "none");
     state.rawUrl = safeUrl;
-    state.objectUrl = nextObjectUrl;
-    state.cssUrl = nextCssUrl;
-    if (prevObjectUrl && prevObjectUrl !== state.pendingRevokeUrl) {
-      revokeObjectUrlSafe(prevObjectUrl);
-    }
   }
   function createWallpaperSpotlightSync() {
     let background = null;
@@ -7993,7 +7974,7 @@ ${CINEMA_EXTRA_RULES}`;
       const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
       syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
       injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl, { externalImageVar: true }));
-      finishFade?.();
+      finishFade?.(wallpaperDataUrl);
     };
     const applyStyleOnly = () => {
       injectStyle(buildThemeCss(config, "", { externalWallpaperLayer: true }));

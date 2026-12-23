@@ -74,7 +74,7 @@ function bootstrap(): void {
     const active = config.enabled && wallpaperDataUrl && config.wallpaperDim > 0;
     syncSpotlight(bg, active ? config.zenPreset : null, config.chatWidth);
     injectWallpaperStyle(buildWallpaperCss(config, wallpaperDataUrl, { externalImageVar: true }));
-    finishFade?.();
+    finishFade?.(wallpaperDataUrl);
   };
 
   const applyStyleOnly = (): void => {

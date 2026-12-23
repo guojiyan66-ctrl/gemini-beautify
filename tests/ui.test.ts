@@ -7,7 +7,6 @@ import {
 } from '../src/constants';
 import {
   createWallpaperSpotlightSync,
-  releaseBackgroundLayer,
   startBackgroundCrossfade,
   syncBackgroundWallpaperImage,
 } from '../src/core/injector';
@@ -40,27 +39,25 @@ it('caches only sanitized images and initializes a replacement background indepe
   }
 });
 
-it('converts large wallpapers to Blob URLs, defers revocation during crossfade, and cleans up overlays', (t) => {
+it('keeps direct data URLs on background layer, waits for image decode before crossfade, and cleans up overlays', async (t) => {
   const { body, doc, win, timers } = setup(t);
   const bg = new TestElement('div');
   body.append(bg);
 
-  const created: string[] = [];
-  const revoked: string[] = [];
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  t.after(() => {
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
+  let resolveDecode!: () => void;
+  let decodeRequestedFor = '';
+  stubGlobal(t, 'Image', class {
+    src = '';
+    complete = false;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    decode() {
+      decodeRequestedFor = this.src;
+      return new Promise<void>((resolve) => {
+        resolveDecode = resolve;
+      });
+    }
   });
-  URL.createObjectURL = () => {
-    const id = `blob:https://gemini.google.com/mock-${created.length + 1}`;
-    created.push(id);
-    return id;
-  };
-  URL.revokeObjectURL = (url: string) => {
-    revoked.push(url);
-  };
 
   let reducedMotion = false;
   const frames: Array<() => void> = [];
@@ -84,35 +81,33 @@ it('converts large wallpapers to Blob URLs, defers revocation during crossfade, 
   const wall2 = 'data:image/webp;base64,' + 'B'.repeat(8192);
 
   syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall1);
-  assert.equal(created.length, 1);
-  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), `url("${created[0]}")`);
+  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), `url("${wall1}")`);
 
-  // Identical wallpaper does not recreate or leak a Blob URL
-  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall1);
-  assert.equal(created.length, 1);
-  assert.equal(revoked.length, 0);
-
-  // Switching with crossfade keeps outgoing Blob URL alive until transition finishes
+  // Switching with crossfade keeps old overlay opaque until incoming wallpaper finishes decoding
   const triggerFade = startBackgroundCrossfade(bg as unknown as HTMLElement);
   assert.ok(triggerFade, 'crossfade should create a fade overlay when background is painted');
   assert.equal(bg.querySelectorAll('.ga-bg-fade-out').length, 1);
   syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall2);
-  assert.equal(created.length, 2);
-  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), `url("${created[1]}")`);
-  assert.equal(revoked.length, 0, 'outgoing blob URL must stay alive during fade');
+  assert.equal(bg.style.getPropertyValue('--ga-wall-image'), `url("${wall2}")`);
 
-  triggerFade!();
+  triggerFade!(wall2);
+  assert.equal(decodeRequestedFor, wall2);
+  const overlay = bg.querySelector('.ga-bg-fade-out');
+  assert.equal(overlay.style.opacity, '1', 'overlay must stay opaque while incoming image decodes');
+  assert.equal(frames.length, 0);
+
+  resolveDecode();
+  await setImmediate();
+  assert.equal(frames.length, 1);
   // Double-rAF triggers opacity -> 0
   frames.shift()!();
   frames.shift()!();
-  const overlay = bg.querySelector('.ga-bg-fade-out');
   assert.equal(overlay.style.opacity, '0');
   assert.ok(timers.has(360));
 
-  // Transition completion removes overlay and revokes outgoing Blob URL
+  // Transition completion removes overlay cleanly
   overlay.fire('transitionend', { propertyName: 'opacity' });
   assert.equal(bg.querySelectorAll('.ga-bg-fade-out').length, 0);
-  assert.deepEqual(revoked, [created[0]]);
   assert.equal(timers.has(360), false);
 
   // Skips crossfade under reduced motion or hidden tab
@@ -123,15 +118,9 @@ it('converts large wallpapers to Blob URLs, defers revocation during crossfade, 
   assert.equal(startBackgroundCrossfade(bg as unknown as HTMLElement), null);
   doc.hidden = false;
 
-  // Switching to Aurora revokes the active Blob URL immediately when no crossfade is active
+  // Switching to Aurora clears --ga-wall-image cleanly
   syncBackgroundWallpaperImage(bg as unknown as HTMLElement, '');
   assert.equal(bg.style.getPropertyValue('--ga-wall-image'), 'none');
-  assert.deepEqual(revoked, [created[0], created[1]]);
-
-  // Releasing a background layer revokes any active Blob URL
-  syncBackgroundWallpaperImage(bg as unknown as HTMLElement, wall1);
-  releaseBackgroundLayer(bg as unknown as HTMLElement);
-  assert.equal(revoked.length, 3);
 });
 
 it('tracks the reading column on resize and skips hidden, centered and inactive measurements', (t) => {
@@ -354,7 +343,7 @@ it('defers theme sync until hydration, reports failed gallery saves and refreshe
   assert.equal(gm.get(WALLPAPER_STORAGE_KEY), b);
   assert.equal((gm.get(GALLERY_STORAGE_KEY) as typeof gallery).activeId, 'b');
   assert.equal(imageWrites(), 1);
-  assert.match(bg.style.getPropertyValue('--ga-wall-image'), /^url\("blob:[^"]+"\)$/);
+  assert.ok(bg.style.getPropertyValue('--ga-wall-image') === 'url("' + b + '")');
 
   await t.test('updates only overlay CSS for dim and guard and retains both while disabled', (sub) => {
     const lookups = sub.mock.method(doc, 'getElementById');
